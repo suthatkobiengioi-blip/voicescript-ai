@@ -1,6 +1,7 @@
 export type PlanTier = 'free' | 'pro' | 'unlimited';
 
 export type OutputLanguage = 'vi' | 'en';
+export type ContentInputType = 'audio' | 'text' | 'image';
 
 export interface PlanPolicy {
   tier: PlanTier;
@@ -54,6 +55,7 @@ export interface QuotaSnapshot {
 export interface GeneratedScriptItem {
   id: string;
   uid: string;
+  inputType?: ContentInputType;
   outputLanguage: OutputLanguage;
   durationSeconds: number;
   transcript: string;

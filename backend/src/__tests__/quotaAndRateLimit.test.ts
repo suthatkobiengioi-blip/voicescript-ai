@@ -441,4 +441,123 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(third.status).toBe(403);
     expect(third.body.error.code).toBe('QUOTA_EXCEEDED');
   });
+
+  it('supports POST /api/content/process for raw text & OCR images with 5 MB cap, MIME validation, shared Free quota & rate limit, and Admin bypass', async () => {
+    const { app, advanceSeconds } = createTestHarness({
+      adminTestEmails: 'admin.ocr@example.com'
+    });
+
+    const userToken = await loginTestUser(app, 'content.free@example.com');
+
+    // 1. Reject too-short text
+    const shortRes = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ text: 'ab', outputLanguage: 'vi' });
+    expect(shortRes.status).toBe(400);
+    expect(shortRes.body.error.code).toBe('INVALID_INPUT');
+
+    // Advance past rate limit window after the 400 request
+    advanceSeconds(61);
+
+    // 2. Valid text submission consumes 1st Free slot
+    const textRes = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        text: '3 mẹo giúp quay video ngắn tự nhiên mà không cần học thuộc kịch bản.',
+        outputLanguage: 'vi'
+      });
+    expect(textRes.status).toBe(200);
+    expect(textRes.body.script.inputType).toBe('text');
+    expect(textRes.body.script.durationSeconds).toBe(0);
+    expect(textRes.body.script.videoScript60s).toContain('HOOK');
+    expect(textRes.body.quota.used).toBe(1);
+    expect(textRes.body.quota.remaining).toBe(1);
+
+    // 3. Immediate follow-up image request hits 429 RATE_LIMITED
+    const rateLimited = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .field('outputLanguage', 'en')
+      .attach('image', Buffer.from('fake-png-bytes'), {
+        filename: 'note.png',
+        contentType: 'image/png'
+      });
+    expect(rateLimited.status).toBe(429);
+    expect(rateLimited.body.error.code).toBe('RATE_LIMITED');
+
+    // 4. Reject unsupported MIME type (image/gif)
+    advanceSeconds(61);
+    const badMime = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .field('outputLanguage', 'en')
+      .attach('image', Buffer.from('GIF89a'), {
+        filename: 'anim.gif',
+        contentType: 'image/gif'
+      });
+    expect(badMime.status).toBe(400);
+    expect(badMime.body.error.code).toBe('INVALID_INPUT');
+
+    // 5. Reject image > 5 MB with 413 FILE_TOO_LARGE
+    advanceSeconds(61);
+    const oversized = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .field('outputLanguage', 'en')
+      .attach('image', Buffer.alloc(5 * 1024 * 1024 + 128, 1), {
+        filename: 'huge.jpg',
+        contentType: 'image/jpeg'
+      });
+    expect(oversized.status).toBe(413);
+    expect(oversized.body.error.code).toBe('FILE_TOO_LARGE');
+
+    // 6. Valid image upload consumes 2nd Free slot
+    advanceSeconds(61);
+    const imageRes = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .field('outputLanguage', 'en')
+      .attach('image', Buffer.from('fake-jpeg-bytes'), {
+        filename: 'whiteboard.jpg',
+        contentType: 'image/jpeg'
+      });
+    expect(imageRes.status).toBe(200);
+    expect(imageRes.body.script.inputType).toBe('image');
+    expect(imageRes.body.script.outputLanguage).toBe('en');
+    expect(imageRes.body.quota.used).toBe(2);
+    expect(imageRes.body.quota.isExhausted).toBe(true);
+
+    // 7. 3rd request (mixed with audio or text) hits 403 QUOTA_EXCEEDED
+    advanceSeconds(61);
+    const overQuota = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ text: 'Another note after quota exhausted', outputLanguage: 'en' });
+    expect(overQuota.status).toBe(403);
+    expect(overQuota.body.error.code).toBe('QUOTA_EXCEEDED');
+
+    // 8. Admin test email can call text + image back-to-back with no rate limit or quota cap
+    const adminToken = await loginTestUser(app, 'admin.ocr@example.com');
+    const adminText = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ text: 'Admin test note 1', outputLanguage: 'vi' });
+    expect(adminText.status).toBe(200);
+    expect(adminText.body.quota.isUnlimited).toBe(true);
+
+    const adminImage = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .field('outputLanguage', 'vi')
+      .attach('image', Buffer.from('fake-webp-bytes'), {
+        filename: 'slide.webp',
+        contentType: 'image/webp'
+      });
+    expect(adminImage.status).toBe(200);
+    expect(adminImage.body.script.inputType).toBe('image');
+    expect(adminImage.body.quota.used).toBe(2);
+    expect(adminImage.body.quota.isExhausted).toBe(false);
+  });
 });

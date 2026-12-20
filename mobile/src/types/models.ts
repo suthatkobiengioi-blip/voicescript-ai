@@ -1,6 +1,7 @@
 export type PlanTier = 'free' | 'pro' | 'unlimited';
 export type OutputLanguage = 'vi' | 'en';
 export type UiLanguage = 'vi' | 'en';
+export type ContentInputType = 'audio' | 'text' | 'image';
 
 export interface UserAccount {
   uid: string;
@@ -32,6 +33,7 @@ export interface QuotaSnapshot {
 export interface GeneratedScriptItem {
   id: string;
   uid: string;
+  inputType?: ContentInputType;
   outputLanguage: OutputLanguage;
   durationSeconds: number;
   transcript: string;

@@ -4,6 +4,13 @@ export const DEFAULT_GCP_PROJECT_ID = 'project-06e7aa23-67ed-4e16-802';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
 export const RATE_LIMIT_WINDOW_MS = 60_000; // 1 AI request per minute per account
 export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB hard upload ceiling
+export const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024; // 5 MB hard image upload ceiling
+export const MAX_TEXT_INPUT_CHARS = 8000;
+export const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp'
+]);
 export const UNLIMITED_QUOTA_LIMIT = 999_999;
 export const UNLIMITED_MAX_DURATION_SECONDS = 600; // 10 minutes for admin/test accounts
 

@@ -1,0 +1,105 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../config/appConfig', () => ({
+  APP_CONFIG: {
+    defaultApiBaseUrl: 'https://voicescript-ai.cloud.run'
+  }
+}));
+
+import { VoiceScriptApiClient } from '../services/apiClient';
+
+describe('VoiceScriptApiClient — text & image OCR upload', () => {
+  const originalFetch = globalThis.fetch;
+  const originalXhr = globalThis.XMLHttpRequest;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.XMLHttpRequest = originalXhr;
+    vi.restoreAllMocks();
+  });
+
+  it('sends raw text as JSON to POST /api/content/process', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        script: { id: 'scr_1', inputType: 'text', outputLanguage: 'vi' },
+        quota: { used: 1, limit: 2 }
+      })
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const client = new VoiceScriptApiClient('https://voicescript-ai.cloud.run');
+    client.setToken('tok_123');
+
+    const res = await client.processTextContent({
+      text: 'Ghi chú ý tưởng video 60 giây',
+      outputLanguage: 'vi'
+    });
+
+    expect(res.script.id).toBe('scr_1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://voicescript-ai.cloud.run/api/content/process');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer tok_123'
+    });
+    expect(JSON.parse(String(init.body))).toEqual({
+      text: 'Ghi chú ý tưởng video 60 giây',
+      outputLanguage: 'vi'
+    });
+  });
+
+  it('uploads native file:// images via XMLHttpRequest instead of expo/fetch', async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const sentHeaders: Record<string, string> = {};
+    let openedUrl = '';
+    let sentBody: unknown = null;
+
+    class MockXMLHttpRequest {
+      status = 200;
+      timeout = 0;
+      responseText = JSON.stringify({
+        script: { id: 'scr_img_1', inputType: 'image', outputLanguage: 'en' },
+        quota: { used: 1, limit: 2 }
+      });
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      ontimeout: (() => void) | null = null;
+
+      open(_method: string, url: string) {
+        openedUrl = url;
+      }
+      setRequestHeader(name: string, value: string) {
+        sentHeaders[name] = value;
+      }
+      send(body: unknown) {
+        sentBody = body;
+        this.onload?.();
+      }
+    }
+
+    globalThis.XMLHttpRequest =
+      MockXMLHttpRequest as unknown as typeof XMLHttpRequest;
+
+    const client = new VoiceScriptApiClient('https://voicescript-ai.cloud.run');
+    client.setToken('tok_img');
+
+    const res = await client.processImageContent({
+      imageUri: '/var/mobile/Containers/photo.jpg',
+      mimeType: 'image/jpg',
+      fileName: 'photo.jpg',
+      outputLanguage: 'en'
+    });
+
+    expect(res.script.id).toBe('scr_img_1');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(openedUrl).toBe('https://voicescript-ai.cloud.run/api/content/process');
+    expect(sentHeaders.Authorization).toBe('Bearer tok_img');
+    expect(sentBody).toBeInstanceOf(FormData);
+  });
+});

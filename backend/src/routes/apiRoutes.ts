@@ -3,8 +3,11 @@ import { NextFunction, Request, RequestHandler, Response, Router } from 'express
 import multer from 'multer';
 import { z } from 'zod';
 import {
+  ALLOWED_IMAGE_MIME_TYPES,
   AppConfig,
   MAX_AUDIO_FILE_BYTES,
+  MAX_IMAGE_FILE_BYTES,
+  MAX_TEXT_INPUT_CHARS,
   PLAN_POLICIES
 } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
@@ -13,7 +16,11 @@ import { AccountService } from '../services/accountService';
 import { GeminiGenerator } from '../services/geminiService';
 import { QuotaError, QuotaService } from '../services/quotaService';
 import { StorageRepository } from '../storage/storageRepository';
-import { GeneratedScriptItem, OutputLanguage } from '../types/domain';
+import {
+  ContentInputType,
+  GeneratedScriptItem,
+  OutputLanguage
+} from '../types/domain';
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>
@@ -31,6 +38,14 @@ const upload = multer({
   }
 });
 
+const imageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_IMAGE_FILE_BYTES,
+    files: 1
+  }
+});
+
 const localSessionSchema = z.object({
   email: z.string().email(),
   displayName: z.string().min(1).max(80).optional()
@@ -40,6 +55,11 @@ const processBodySchema = z.object({
   outputLanguage: z.enum(['vi', 'en']).default('vi'),
   durationSeconds: z.coerce.number().positive(),
   demoTranscript: z.string().max(4000).optional()
+});
+
+const contentBodySchema = z.object({
+  outputLanguage: z.enum(['vi', 'en']).default('vi'),
+  text: z.string().optional()
 });
 
 const iapSyncSchema = z.object({
@@ -301,6 +321,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const item: GeneratedScriptItem = {
           id: `scr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
           uid: user.uid,
+          inputType: 'audio',
           outputLanguage,
           durationSeconds,
           transcript: aiResult.transcript,
@@ -341,6 +362,187 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
             code: 'AI_PROCESSING_FAILED',
             message:
               'Không thể xử lý âm thanh bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
+            messageEn:
+              'AI processing failed. Your monthly quota was not charged; please try again.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * Multi-modal content-to-script endpoint supporting:
+   * - Raw text / pasted notes (application/json or multipart/form-data)
+   * - Images containing text for OCR via Gemini Flash (image/jpeg, image/png, image/webp, <= 5 MB)
+   * Enforces the same Rate Limit, monthly Free/Pro quotas, and ADMIN_TEST_EMAILS bypass.
+   */
+  router.post(
+    '/content/process',
+    rateLimiter.middleware(),
+    (req: Request, res: Response, next) => {
+      if (!req.is('multipart/form-data')) {
+        next();
+        return;
+      }
+      imageUpload.single('image')(req, res, (err: unknown) => {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message:
+                'Hình ảnh vượt quá giới hạn 5 MB. Vui lòng chọn ảnh có dung lượng nhỏ hơn.',
+              messageEn:
+                'Image file exceeds the 5 MB limit. Please choose a smaller image.'
+            }
+          });
+          return;
+        }
+        if (err) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'Không thể đọc tệp hình ảnh tải lên.',
+              messageEn: 'Failed to read uploaded image file.'
+            }
+          });
+          return;
+        }
+        next();
+      });
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = contentBodySchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Ngôn ngữ đầu ra không hợp lệ (chỉ hỗ trợ vi hoặc en).',
+            messageEn: 'Invalid outputLanguage (must be vi or en).'
+          }
+        });
+        return;
+      }
+
+      const outputLanguage: OutputLanguage = parsed.data.outputLanguage;
+      const imageFile = req.file;
+      const trimmedText = (parsed.data.text ?? '').trim();
+
+      let inputType: ContentInputType;
+      let normalizedImageMime = '';
+
+      if (imageFile) {
+        const rawMime = (imageFile.mimetype || '').split(';')[0].trim().toLowerCase();
+        normalizedImageMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+
+        if (!ALLOWED_IMAGE_MIME_TYPES.has(normalizedImageMime)) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message:
+                'Định dạng ảnh không được hỗ trợ. Vui lòng dùng ảnh JPG, PNG hoặc WebP.',
+              messageEn:
+                'Unsupported image format. Please upload a JPG, PNG, or WebP image.'
+            }
+          });
+          return;
+        }
+        inputType = 'image';
+      } else {
+        if (trimmedText.length < 3) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message:
+                'Vui lòng nhập ít nhất 3 ký tự văn bản hoặc tải lên một hình ảnh.',
+              messageEn:
+                'Please enter at least 3 characters of text or upload an image.'
+            }
+          });
+          return;
+        }
+        if (trimmedText.length > MAX_TEXT_INPUT_CHARS) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message: `Văn bản vượt quá giới hạn ${MAX_TEXT_INPUT_CHARS} ký tự.`,
+              messageEn: `Text exceeds the ${MAX_TEXT_INPUT_CHARS}-character limit.`
+            }
+          });
+          return;
+        }
+        inputType = 'text';
+      }
+
+      let reservedMonthKey: string | null = null;
+
+      try {
+        const reservation = await quotaService.reserveContentQuota(user);
+        reservedMonthKey = reservation.monthKey;
+
+        let aiResult;
+        if (inputType === 'image' && imageFile) {
+          if (!geminiService.generateFromImage) {
+            throw new Error('Gemini image OCR service is not configured.');
+          }
+          aiResult = await geminiService.generateFromImage({
+            imageBuffer: imageFile.buffer,
+            mimeType: normalizedImageMime,
+            outputLanguage
+          });
+        } else {
+          if (!geminiService.generateFromText) {
+            throw new Error('Gemini text generation service is not configured.');
+          }
+          aiResult = await geminiService.generateFromText({
+            text: trimmedText,
+            outputLanguage
+          });
+        }
+
+        const item: GeneratedScriptItem = {
+          id: `scr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          uid: user.uid,
+          inputType,
+          outputLanguage,
+          durationSeconds: 0,
+          transcript: aiResult.transcript,
+          videoScript60s: aiResult.videoScript60s,
+          socialPost: aiResult.socialPost,
+          modelUsed: aiResult.modelUsed,
+          createdAt: new Date().toISOString()
+        };
+
+        await storage.saveScript(item);
+
+        res.status(200).json({
+          script: item,
+          quota: reservation.snapshot
+        });
+      } catch (err: unknown) {
+        if (err instanceof QuotaError) {
+          res.status(err.statusCode).json({
+            error: {
+              code: err.code,
+              message: err.messageVi,
+              messageEn: err.messageEn,
+              details: err.details
+            }
+          });
+          return;
+        }
+
+        console.error('[VoiceScript AI Backend] /content/process error:', err);
+
+        if (reservedMonthKey) {
+          await quotaService.releaseQuota(user.uid, reservedMonthKey);
+        }
+
+        res.status(502).json({
+          error: {
+            code: 'AI_PROCESSING_FAILED',
+            message:
+              'Không thể xử lý nội dung bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
             messageEn:
               'AI processing failed. Your monthly quota was not charged; please try again.'
           }

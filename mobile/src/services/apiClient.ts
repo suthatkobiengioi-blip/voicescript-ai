@@ -132,11 +132,11 @@ export class VoiceScriptApiClient {
       };
 
       xhr.onerror = () => {
-        reject(new Error('Network error while uploading audio recording.'));
+        reject(new Error('Network error while uploading file.'));
       };
 
       xhr.ontimeout = () => {
-        reject(new Error('Audio upload timed out. Please try again.'));
+        reject(new Error('File upload timed out. Please try again.'));
       };
 
       xhr.send(formData);
@@ -215,6 +215,102 @@ export class VoiceScriptApiClient {
       body: formData
     });
 
+    return this.parseJsonOrThrow(res);
+  }
+
+  async processTextContent(params: {
+    text: string;
+    outputLanguage: OutputLanguage;
+  }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+    const res = await fetch(`${this.baseUrl}/api/content/process`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...this.authHeaders()
+      },
+      body: JSON.stringify({
+        text: params.text,
+        outputLanguage: params.outputLanguage
+      })
+    });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async processImageContent(params: {
+    imageUri: string;
+    mimeType?: string | null;
+    fileName?: string | null;
+    outputLanguage: OutputLanguage;
+  }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+    const endpoint = `${this.baseUrl}/api/content/process`;
+    const formData = new FormData();
+    formData.append('outputLanguage', params.outputLanguage);
+
+    const cleanUri = params.imageUri.trim();
+    const withoutQuery = cleanUri.split('?')[0];
+    const extCandidate = withoutQuery.includes('.')
+      ? withoutQuery.split('.').pop()?.toLowerCase()
+      : undefined;
+
+    const rawMime = (params.mimeType || '').split(';')[0].trim().toLowerCase();
+    const normalizedInputMime =
+      rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+
+    let resolvedMime = 'image/jpeg';
+    if (
+      normalizedInputMime === 'image/jpeg' ||
+      normalizedInputMime === 'image/png' ||
+      normalizedInputMime === 'image/webp'
+    ) {
+      resolvedMime = normalizedInputMime;
+    } else if (extCandidate === 'png') {
+      resolvedMime = 'image/png';
+    } else if (extCandidate === 'webp') {
+      resolvedMime = 'image/webp';
+    }
+
+    const extension =
+      resolvedMime === 'image/png'
+        ? 'png'
+        : resolvedMime === 'image/webp'
+          ? 'webp'
+          : 'jpg';
+    const fileName = params.fileName?.trim() || `image.${extension}`;
+
+    // Web browsers return blob: or data: URIs from expo-image-picker
+    if (cleanUri.startsWith('blob:') || cleanUri.startsWith('data:')) {
+      const blobRes = await fetch(cleanUri);
+      const imageBlob = await blobRes.blob();
+      formData.append('image', imageBlob, fileName);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: formData
+      });
+      return this.parseJsonOrThrow(res);
+    }
+
+    const normalizedUri = cleanUri.startsWith('/')
+      ? `file://${cleanUri}`
+      : cleanUri;
+
+    formData.append('image', {
+      uri: normalizedUri,
+      name: fileName,
+      type: resolvedMime
+    } as unknown as Blob);
+
+    // Must use XMLHttpRequest on Expo SDK 58 native to avoid expo/fetch
+    // rejecting React Native { uri, name, type } FormData parts.
+    if (typeof XMLHttpRequest !== 'undefined') {
+      return this.uploadMultipartViaXhr(endpoint, formData);
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: this.authHeaders(),
+      body: formData
+    });
     return this.parseJsonOrThrow(res);
   }
 

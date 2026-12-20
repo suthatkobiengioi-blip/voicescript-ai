@@ -141,7 +141,12 @@ export function HistoryScreen({
                     {item.outputLanguage.toUpperCase()}
                   </Text>
                   <Text style={styles.dateText}>
-                    {dateStr} • {formatSeconds(item.durationSeconds)}
+                    {dateStr} •{' '}
+                    {item.inputType === 'text'
+                      ? t.result.badgeText
+                      : item.inputType === 'image'
+                        ? t.result.badgeImage
+                        : formatSeconds(item.durationSeconds)}
                   </Text>
                 </View>
                 <TouchableOpacity

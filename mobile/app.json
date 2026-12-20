@@ -12,14 +12,17 @@
       "bundleIdentifier": "com.voicescriptai.app",
       "buildNumber": "1",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "VoiceScript AI cần quyền truy cập Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Microphone access to record your voice and turn it into 60-second video scripts and social posts."
+        "NSMicrophoneUsageDescription": "VoiceScript AI cần quyền truy cập Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Microphone access to record your voice and turn it into 60-second video scripts and social posts.",
+        "NSCameraUsageDescription": "VoiceScript AI cần quyền Camera để chụp ảnh tài liệu/ghi chú có chữ và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Camera access to photograph text notes and convert them into 60-second video scripts and social posts.",
+        "NSPhotoLibraryUsageDescription": "VoiceScript AI cần quyền Thư viện ảnh để chọn hình ảnh chứa văn bản và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Photo Library access to pick images containing text for AI script generation."
       }
     },
     "android": {
       "package": "com.voicescriptai.app",
       "versionCode": 1,
       "permissions": [
-        "RECORD_AUDIO"
+        "RECORD_AUDIO",
+        "CAMERA"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#0B1020",
@@ -37,6 +40,13 @@
         "expo-audio",
         {
           "microphonePermission": "VoiceScript AI cần quyền Micro để ghi âm giọng nói và tạo kịch bản AI. / VoiceScript AI needs Microphone access to record audio for AI script generation."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "VoiceScript AI cần quyền Thư viện ảnh để chọn ảnh có chữ và tạo kịch bản AI. / VoiceScript AI needs Photo Library access to select images containing text for AI script generation.",
+          "cameraPermission": "VoiceScript AI cần quyền Camera để chụp ảnh có chữ và tạo kịch bản AI. / VoiceScript AI needs Camera access to capture images containing text for AI script generation."
         }
       ],
       "expo-secure-store"

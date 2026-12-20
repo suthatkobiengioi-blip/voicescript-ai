@@ -113,6 +113,22 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
     );
   };
 
+  const sourceMetaLabel =
+    script.inputType === 'text'
+      ? t.result.badgeText
+      : script.inputType === 'image'
+        ? t.result.badgeImage
+        : formatSeconds(script.durationSeconds);
+
+  const transcriptHeading =
+    script.inputType === 'image'
+      ? t.result.transcriptTitleImage
+      : script.inputType === 'text'
+        ? t.result.transcriptTitleText
+        : t.result.transcriptTitle;
+
+  const isNonAudio = script.inputType === 'text' || script.inputType === 'image';
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -122,8 +138,7 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
         </TouchableOpacity>
         <View style={styles.metaPill}>
           <Text style={styles.metaText}>
-            {script.outputLanguage.toUpperCase()} •{' '}
-            {formatSeconds(script.durationSeconds)}
+            {script.outputLanguage.toUpperCase()} • {sourceMetaLabel}
           </Text>
         </View>
       </View>
@@ -177,15 +192,21 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
 
         {script.transcript ? (
           <View style={styles.transcriptCard}>
-            <Text style={styles.transcriptTitle}>{t.result.transcriptTitle}</Text>
+            <Text style={styles.transcriptTitle}>{transcriptHeading}</Text>
             <Text style={styles.transcriptBody}>{script.transcript}</Text>
             <Text style={styles.modelTag}>AI: {script.modelUsed}</Text>
           </View>
         ) : null}
 
         <TouchableOpacity style={styles.newBtn} onPress={handleBack}>
-          <Ionicons name="mic" size={18} color={THEME.white} />
-          <Text style={styles.newBtnText}>{t.result.recordNewBtn}</Text>
+          <Ionicons
+            name={isNonAudio ? 'add-circle-outline' : 'mic'}
+            size={18}
+            color={THEME.white}
+          />
+          <Text style={styles.newBtnText}>
+            {isNonAudio ? t.result.createNewBtn : t.result.recordNewBtn}
+          </Text>
         </TouchableOpacity>
       </ScrollView>
     </View>

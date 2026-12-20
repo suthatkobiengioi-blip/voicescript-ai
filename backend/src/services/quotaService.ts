@@ -115,13 +115,10 @@ export class QuotaService {
     }
   }
 
-  async reserveQuota(
-    user: UserAccount,
-    durationSeconds: number
+  private async reserveMonthlySlot(
+    user: UserAccount
   ): Promise<{ monthKey: string; snapshot: QuotaSnapshot }> {
     const effectivePlan = this.resolveEffectivePlan(user);
-    this.validateDuration(effectivePlan, durationSeconds);
-
     const policy = PLAN_POLICIES[effectivePlan];
     const monthKey = getMonthKey(this.nowFn());
     const reservationLimit =
@@ -190,6 +187,21 @@ export class QuotaService {
         fairUsePolicyNote: policy.fairUsePolicyNote
       }
     };
+  }
+
+  async reserveQuota(
+    user: UserAccount,
+    durationSeconds: number
+  ): Promise<{ monthKey: string; snapshot: QuotaSnapshot }> {
+    const effectivePlan = this.resolveEffectivePlan(user);
+    this.validateDuration(effectivePlan, durationSeconds);
+    return this.reserveMonthlySlot(user);
+  }
+
+  async reserveContentQuota(
+    user: UserAccount
+  ): Promise<{ monthKey: string; snapshot: QuotaSnapshot }> {
+    return this.reserveMonthlySlot(user);
   }
 
   async releaseQuota(uid: string, monthKey: string): Promise<void> {

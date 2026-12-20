@@ -19,6 +19,9 @@ export const STRINGS = {
       legalNote: 'Khi tiếp tục, bạn đồng ý với Chính sách bảo mật và Điều khoản sử dụng.'
     },
     home: {
+      modeAudio: 'Ghi âm',
+      modeText: 'Văn bản',
+      modeImage: 'Hình ảnh',
       outputLanguageLabel: 'Ngôn ngữ kết quả đầu ra',
       viLabel: 'Tiếng Việt',
       enLabel: 'English',
@@ -26,11 +29,36 @@ export const STRINGS = {
       tapToStop: 'Đang ghi âm — Nhấn để dừng & tạo kịch bản',
       processingTitle: 'Gemini Flash đang tạo nội dung...',
       processingSubtitle: 'Đang chuyển giọng nói thành kịch bản video 60s và bài đăng mạng xã hội',
+      processingTextSubtitle: 'Đang chuyển văn bản thành kịch bản video 60s và bài đăng mạng xã hội',
+      processingImageSubtitle: 'Đang đọc chữ trong ảnh (OCR) và tạo kịch bản video 60s',
       maxDurationHint: (mins: number) => `Tối đa ${mins} phút / bản ghi`,
       rateLimitNotice: (sec: number) =>
         `Chống spam: vui lòng đợi ${sec}s trước khi gửi yêu cầu AI tiếp theo.`,
       quotaExhaustedCta: 'Hết lượt miễn phí — Nâng cấp Pro',
-      upgradeNow: 'Nâng cấp Pro'
+      upgradeNow: 'Nâng cấp Pro',
+      textInputLabel: 'Gõ hoặc dán văn bản / ghi chú',
+      textInputPlaceholder:
+        'Nhập hoặc dán ghi chú, ý tưởng, đoạn bài viết của bạn vào đây...',
+      textTooShort: 'Vui lòng nhập ít nhất 3 ký tự để tạo kịch bản.',
+      generateBtn: 'Tạo kịch bản',
+      imageCardTitle: 'Nhập hình ảnh có chữ (OCR bằng AI)',
+      imageCardHint:
+        'Hỗ trợ JPG, PNG, WebP (tối đa 5 MB). Gemini Flash sẽ đọc chữ trong ảnh và xuất ra 2 kết quả.',
+      pickImageBtn: 'Chọn từ thư viện',
+      takePhotoBtn: 'Chụp ảnh',
+      clearImageBtn: 'Đổi ảnh',
+      generateFromImageBtn: 'Đọc ảnh & Tạo kịch bản',
+      imageRequired: 'Vui lòng chọn hoặc chụp một hình ảnh có chữ trước.',
+      imageTooLarge:
+        'Hình ảnh vượt quá giới hạn 5 MB. Vui lòng chọn ảnh có dung lượng nhỏ hơn.',
+      photoPermissionTitle: 'Chưa có quyền Thư viện ảnh',
+      photoPermissionBody:
+        'Vui lòng cho phép VoiceScript AI truy cập Thư viện ảnh trong Cài đặt để chọn hình ảnh.',
+      cameraPermissionTitle: 'Chưa có quyền Camera',
+      cameraPermissionBody:
+        'Vui lòng cho phép VoiceScript AI sử dụng Camera trong Cài đặt để chụp ảnh tài liệu/ghi chú.',
+      openSettingsBtn: 'Mở Cài đặt',
+      cancelBtn: 'Đóng'
     },
     micPermission: {
       title: 'Cho phép sử dụng Micro',
@@ -47,6 +75,10 @@ export const STRINGS = {
       videoCardTitle: '1. Kịch bản Video ngắn 60 giây (Có Hook)',
       socialCardTitle: '2. Bài đăng Mạng xã hội (3–4 câu)',
       transcriptTitle: 'Bản gỡ băng giọng nói',
+      transcriptTitleText: 'Nội dung văn bản đầu vào',
+      transcriptTitleImage: 'Nội dung đọc từ ảnh (OCR)',
+      badgeText: 'VĂN BẢN',
+      badgeImage: 'HÌNH ẢNH',
       copyBtn: 'Sao chép',
       copiedBtn: 'Đã sao chép!',
       listenBtn: 'Nghe audio',
@@ -55,7 +87,8 @@ export const STRINGS = {
       stopBtn: 'Dừng',
       speakingLabel: 'Đang đọc...',
       pausedLabel: 'Đã tạm dừng',
-      recordNewBtn: 'Ghi âm bản mới'
+      recordNewBtn: 'Ghi âm bản mới',
+      createNewBtn: 'Tạo nội dung mới'
     },
     history: {
       title: 'Lịch sử kịch bản',
@@ -131,6 +164,9 @@ export const STRINGS = {
       legalNote: 'By continuing, you agree to our Privacy Policy and Terms of Use.'
     },
     home: {
+      modeAudio: 'Record',
+      modeText: 'Text',
+      modeImage: 'Image',
       outputLanguageLabel: 'Output Language',
       viLabel: 'Tiếng Việt',
       enLabel: 'English',
@@ -138,11 +174,36 @@ export const STRINGS = {
       tapToStop: 'Recording — Tap to stop & generate',
       processingTitle: 'Gemini Flash is crafting your scripts...',
       processingSubtitle: 'Transcribing audio into a 60s video script & social post',
+      processingTextSubtitle: 'Turning your text into a 60s video script & social post',
+      processingImageSubtitle: 'Reading text from your image (OCR) & writing scripts',
       maxDurationHint: (mins: number) => `Max ${mins} mins / recording`,
       rateLimitNotice: (sec: number) =>
         `Rate limit: please wait ${sec}s before your next AI request.`,
       quotaExhaustedCta: 'Free limit reached — Upgrade to Pro',
-      upgradeNow: 'Upgrade Pro'
+      upgradeNow: 'Upgrade Pro',
+      textInputLabel: 'Type or paste text / notes',
+      textInputPlaceholder:
+        'Type or paste your idea, raw notes, or draft content here...',
+      textTooShort: 'Please enter at least 3 characters to generate scripts.',
+      generateBtn: 'Generate Scripts',
+      imageCardTitle: 'Upload Image with Text (AI OCR)',
+      imageCardHint:
+        'Supports JPG, PNG, WebP (up to 5 MB). Gemini Flash reads the text and writes both outputs.',
+      pickImageBtn: 'Photo Library',
+      takePhotoBtn: 'Camera',
+      clearImageBtn: 'Change Image',
+      generateFromImageBtn: 'Scan Image & Generate',
+      imageRequired: 'Please pick or capture an image with text first.',
+      imageTooLarge:
+        'Image exceeds the 5 MB limit. Please choose a smaller image.',
+      photoPermissionTitle: 'Photo Library Access Denied',
+      photoPermissionBody:
+        'Please allow Photo Library access in Device Settings to select an image.',
+      cameraPermissionTitle: 'Camera Access Denied',
+      cameraPermissionBody:
+        'Please allow Camera access in Device Settings to capture a photo.',
+      openSettingsBtn: 'Open Settings',
+      cancelBtn: 'Close'
     },
     micPermission: {
       title: 'Allow Microphone Access',
@@ -159,6 +220,10 @@ export const STRINGS = {
       videoCardTitle: '1. 60-Second Short Video Script (With Hook)',
       socialCardTitle: '2. Social Media Post (3–4 Sentences)',
       transcriptTitle: 'Voice Transcript',
+      transcriptTitleText: 'Source Text Input',
+      transcriptTitleImage: 'Extracted Image Text (OCR)',
+      badgeText: 'TEXT',
+      badgeImage: 'IMAGE',
       copyBtn: 'Copy',
       copiedBtn: 'Copied!',
       listenBtn: 'Listen',
@@ -167,7 +232,8 @@ export const STRINGS = {
       stopBtn: 'Stop',
       speakingLabel: 'Speaking...',
       pausedLabel: 'Paused',
-      recordNewBtn: 'Record Another'
+      recordNewBtn: 'Record Another',
+      createNewBtn: 'Create Another'
     },
     history: {
       title: 'Script History',
