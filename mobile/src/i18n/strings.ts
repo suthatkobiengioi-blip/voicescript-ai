@@ -1,0 +1,214 @@
+import { UiLanguage } from '../types/models';
+
+export const STRINGS = {
+  vi: {
+    appTitle: 'VoiceScript AI',
+    tagline: 'Nói ra ý tưởng — Nhận ngay kịch bản 60s & bài đăng mạng xã hội',
+    tabs: {
+      home: 'Ghi âm',
+      history: 'Lịch sử',
+      settings: 'Cài đặt'
+    },
+    auth: {
+      welcome: 'Bắt đầu với VoiceScript AI',
+      subtitle: 'Đăng nhập nhanh để lưu lịch sử kịch bản và đồng bộ hạn mức hàng tháng.',
+      emailPlaceholder: 'Nhập email của bạn (VD: ban@gmail.com)',
+      namePlaceholder: 'Tên hiển thị (không bắt buộc)',
+      serverLabel: 'Địa chỉ Backend API (nâng cao / Expo Go LAN)',
+      continueBtn: 'Tiếp tục',
+      legalNote: 'Khi tiếp tục, bạn đồng ý với Chính sách bảo mật và Điều khoản sử dụng.'
+    },
+    home: {
+      outputLanguageLabel: 'Ngôn ngữ kết quả đầu ra',
+      viLabel: 'Tiếng Việt',
+      enLabel: 'English',
+      tapToRecord: 'Nhấn để bắt đầu ghi âm',
+      tapToStop: 'Đang ghi âm — Nhấn để dừng & tạo kịch bản',
+      processingTitle: 'Gemini Flash đang tạo nội dung...',
+      processingSubtitle: 'Đang chuyển giọng nói thành kịch bản video 60s và bài đăng mạng xã hội',
+      maxDurationHint: (mins: number) => `Tối đa ${mins} phút / bản ghi`,
+      rateLimitNotice: (sec: number) =>
+        `Chống spam: vui lòng đợi ${sec}s trước khi gửi yêu cầu AI tiếp theo.`,
+      quotaExhaustedCta: 'Hết lượt miễn phí — Nâng cấp Pro',
+      upgradeNow: 'Nâng cấp Pro'
+    },
+    micPermission: {
+      title: 'Cho phép sử dụng Micro',
+      body: 'VoiceScript AI cần quyền Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video ngắn cùng bài đăng mạng xã hội. Âm thanh chỉ dùng để xử lý AI tức thời và không lưu trữ lâu dài.',
+      allowBtn: 'Cho phép Micro',
+      cancelBtn: 'Để sau',
+      deniedTitle: 'Chưa có quyền Micro',
+      deniedBody: 'Bạn đã từ chối quyền Micro. Vui lòng mở Cài đặt điện thoại để bật quyền Micro cho VoiceScript AI.',
+      openSettingsBtn: 'Mở Cài đặt'
+    },
+    result: {
+      title: 'Kết quả AI đã sẵn sàng',
+      back: 'Quay lại',
+      videoCardTitle: '1. Kịch bản Video ngắn 60 giây (Có Hook)',
+      socialCardTitle: '2. Bài đăng Mạng xã hội (3–4 câu)',
+      transcriptTitle: 'Bản gỡ băng giọng nói',
+      copyBtn: 'Sao chép',
+      copiedBtn: 'Đã sao chép!',
+      recordNewBtn: 'Ghi âm bản mới'
+    },
+    history: {
+      title: 'Lịch sử kịch bản',
+      emptyTitle: 'Chưa có bản ghi nào',
+      emptySubtitle: 'Quay lại màn hình Ghi âm và nói ý tưởng đầu tiên của bạn!',
+      copyScript: 'Copy Kịch bản',
+      copyPost: 'Copy Bài đăng',
+      copied: 'Đã copy!',
+      deleteConfirmTitle: 'Xóa bản ghi này?',
+      deleteConfirmBody: 'Bản ghi sẽ bị xóa khỏi lịch sử của bạn.',
+      cancel: 'Hủy',
+      delete: 'Xóa'
+    },
+    settings: {
+      title: 'Cài đặt & Gói cước',
+      accountSection: 'Tài khoản',
+      planSection: 'Gói dịch vụ hiện tại',
+      freeBadge: 'GÓI MIỄN PHÍ (FREE)',
+      proBadge: 'GÓI PRO',
+      upgradeBtn: 'Nâng cấp lên Pro ($9.99 AUD/tháng)',
+      manageProBtn: 'Quản lý gói Pro (Apple / Google Store)',
+      restoreBtn: 'Khôi phục giao dịch (Restore Purchases)',
+      uiLangSection: 'Ngôn ngữ giao diện',
+      legalSection: 'Pháp lý & Chính sách',
+      privacyPolicy: 'Chính sách bảo mật (Privacy Policy)',
+      termsOfUse: 'Điều khoản sử dụng (Terms of Use)',
+      signOutBtn: 'Đăng xuất',
+      dangerSection: 'Vùng nguy hiểm',
+      deleteAccountBtn: 'Xóa tài khoản vĩnh viễn'
+    },
+    upgrade: {
+      title: 'Nâng cấp VoiceScript AI Pro',
+      price: '$9.99 AUD / tháng',
+      subtitle: 'Thanh toán an toàn qua Apple App Store / Google Play (In-App Purchase). Hủy bất cứ lúc nào.',
+      feature1: '100 bản ghi mỗi tháng (gấp 50 lần gói Free)',
+      feature2: 'Thời lượng ghi âm 3–5 phút mỗi bản (tối đa 5 phút)',
+      feature3: 'Ưu tiên tốc độ xử lý siêu nhanh với Gemini Flash',
+      fairUseTitle: 'Chính sách Sử dụng Hợp lý (Fair Use Policy)',
+      fairUseBody:
+        'Gói Pro bao gồm tối đa 100 bản ghi/tháng, thời lượng tối đa 5 phút/bản và giới hạn chống spam 1 yêu cầu/phút để đảm bảo dịch vụ ổn định cho mọi người dùng.',
+      subscribeBtn: 'Đăng ký Pro qua Store',
+      restoreBtn: 'Khôi phục giao dịch',
+      closeBtn: 'Đóng'
+    },
+    deleteAccount: {
+      title: 'Xóa tài khoản vĩnh viễn?',
+      warning:
+        'Hành động này sẽ xóa vĩnh viễn tài khoản, toàn bộ lịch sử kịch bản và dữ liệu hạn mức của bạn. Nếu bạn đang đăng ký gói Pro, hãy nhớ hủy gia hạn trong phần Cài đặt của Apple ID / Google Play.',
+      inputHint: 'Nhập chính xác chữ XOA để xác nhận:',
+      confirmWord: 'XOA',
+      confirmBtn: 'Xác nhận xóa vĩnh viễn',
+      cancelBtn: 'Hủy'
+    }
+  },
+  en: {
+    appTitle: 'VoiceScript AI',
+    tagline: 'Speak your idea — Get a 60s video script & social post instantly',
+    tabs: {
+      home: 'Record',
+      history: 'History',
+      settings: 'Settings'
+    },
+    auth: {
+      welcome: 'Welcome to VoiceScript AI',
+      subtitle: 'Quick sign-in to sync your monthly quota and saved script history.',
+      emailPlaceholder: 'Enter your email (e.g. you@gmail.com)',
+      namePlaceholder: 'Display name (optional)',
+      serverLabel: 'Backend API URL (advanced / Expo Go LAN)',
+      continueBtn: 'Continue',
+      legalNote: 'By continuing, you agree to our Privacy Policy and Terms of Use.'
+    },
+    home: {
+      outputLanguageLabel: 'Output Language',
+      viLabel: 'Tiếng Việt',
+      enLabel: 'English',
+      tapToRecord: 'Tap to start recording',
+      tapToStop: 'Recording — Tap to stop & generate',
+      processingTitle: 'Gemini Flash is crafting your scripts...',
+      processingSubtitle: 'Transcribing audio into a 60s video script & social post',
+      maxDurationHint: (mins: number) => `Max ${mins} mins / recording`,
+      rateLimitNotice: (sec: number) =>
+        `Rate limit: please wait ${sec}s before your next AI request.`,
+      quotaExhaustedCta: 'Free limit reached — Upgrade to Pro',
+      upgradeNow: 'Upgrade Pro'
+    },
+    micPermission: {
+      title: 'Allow Microphone Access',
+      body: 'VoiceScript AI needs Microphone access to record your voice and turn it into a 60-second short video script and social media post. Audio is processed immediately and not stored long-term.',
+      allowBtn: 'Allow Microphone',
+      cancelBtn: 'Not Now',
+      deniedTitle: 'Microphone Access Denied',
+      deniedBody: 'Microphone permission is turned off. Please open Device Settings to enable Microphone access for VoiceScript AI.',
+      openSettingsBtn: 'Open Settings'
+    },
+    result: {
+      title: 'AI Results Ready',
+      back: 'Back',
+      videoCardTitle: '1. 60-Second Short Video Script (With Hook)',
+      socialCardTitle: '2. Social Media Post (3–4 Sentences)',
+      transcriptTitle: 'Voice Transcript',
+      copyBtn: 'Copy',
+      copiedBtn: 'Copied!',
+      recordNewBtn: 'Record Another'
+    },
+    history: {
+      title: 'Script History',
+      emptyTitle: 'No scripts yet',
+      emptySubtitle: 'Head to Record and speak your first content idea!',
+      copyScript: 'Copy Script',
+      copyPost: 'Copy Post',
+      copied: 'Copied!',
+      deleteConfirmTitle: 'Delete this item?',
+      deleteConfirmBody: 'This script will be permanently removed from your history.',
+      cancel: 'Cancel',
+      delete: 'Delete'
+    },
+    settings: {
+      title: 'Settings & Subscription',
+      accountSection: 'Account',
+      planSection: 'Current Plan',
+      freeBadge: 'FREE PLAN',
+      proBadge: 'PRO PLAN',
+      upgradeBtn: 'Upgrade to Pro ($9.99 AUD/month)',
+      manageProBtn: 'Manage Pro Plan (Apple / Google Store)',
+      restoreBtn: 'Restore Purchases',
+      uiLangSection: 'App Interface Language',
+      legalSection: 'Legal & Policies',
+      privacyPolicy: 'Privacy Policy',
+      termsOfUse: 'Terms of Use',
+      signOutBtn: 'Sign Out',
+      dangerSection: 'Danger Zone',
+      deleteAccountBtn: 'Delete Account Permanently'
+    },
+    upgrade: {
+      title: 'Upgrade to VoiceScript AI Pro',
+      price: '$9.99 AUD / month',
+      subtitle: 'Secure In-App Purchase billed via Apple App Store or Google Play. Cancel anytime.',
+      feature1: '100 recordings per month (50x Free tier)',
+      feature2: '3–5 minutes per recording (5-minute cap)',
+      feature3: 'Fast, low-latency Gemini Flash AI generation',
+      fairUseTitle: 'Fair Use Policy',
+      fairUseBody:
+        'Pro includes up to 100 recordings/month, up to 5 minutes per recording, and a 1 request/minute anti-spam limit to guarantee reliable performance for all users.',
+      subscribeBtn: 'Subscribe via Store',
+      restoreBtn: 'Restore Purchases',
+      closeBtn: 'Close'
+    },
+    deleteAccount: {
+      title: 'Permanently delete account?',
+      warning:
+        'This permanently deletes your account, all saved scripts, and quota data. If you have an active Pro subscription, remember to cancel renewal in your Apple ID or Google Play settings.',
+      inputHint: 'Type DELETE to confirm:',
+      confirmWord: 'DELETE',
+      confirmBtn: 'Confirm Permanent Deletion',
+      cancelBtn: 'Cancel'
+    }
+  }
+} as const;
+
+export function getStrings(lang: UiLanguage) {
+  return STRINGS[lang];
+}

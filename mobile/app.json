@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "VoiceScript AI",
+    "slug": "voicescript-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.voicescriptai.app",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "VoiceScript AI cần quyền truy cập Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Microphone access to record your voice and turn it into 60-second video scripts and social posts."
+      }
+    },
+    "android": {
+      "package": "com.voicescriptai.app",
+      "versionCode": 1,
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1020",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "VoiceScript AI cần quyền Micro để ghi âm giọng nói và tạo kịch bản AI. / VoiceScript AI needs Microphone access to record audio for AI script generation."
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "extra": {
+      "gcpProjectId": "project-06e7aa23-67ed-4e16-802",
+      "privacyPolicyUrl": "https://voicescript-ai.example.com/privacy",
+      "termsOfUseUrl": "https://voicescript-ai.example.com/terms"
+    }
+  }
+}

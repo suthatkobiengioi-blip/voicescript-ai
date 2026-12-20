@@ -1,0 +1,9 @@
+.git/
+.env
+.env.*
+src/__tests__/
+node_modules/.cache/
+.cache/
+*.log
+Dockerfile
+cloudbuild.yaml

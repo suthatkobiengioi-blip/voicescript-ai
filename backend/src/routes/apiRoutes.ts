@@ -1,0 +1,445 @@
+import crypto from 'node:crypto';
+import { Router, Request, Response } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import {
+  AppConfig,
+  MAX_AUDIO_FILE_BYTES,
+  PLAN_POLICIES
+} from '../config/env';
+import { AuthService } from '../middleware/authMiddleware';
+import { AiRateLimiter } from '../middleware/rateLimitMiddleware';
+import { AccountService } from '../services/accountService';
+import { GeminiGenerator } from '../services/geminiService';
+import { QuotaError, QuotaService } from '../services/quotaService';
+import { StorageRepository } from '../storage/storageRepository';
+import { GeneratedScriptItem, OutputLanguage } from '../types/domain';
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_AUDIO_FILE_BYTES,
+    files: 1
+  }
+});
+
+const localSessionSchema = z.object({
+  email: z.string().email(),
+  displayName: z.string().min(1).max(80).optional()
+});
+
+const processBodySchema = z.object({
+  outputLanguage: z.enum(['vi', 'en']).default('vi'),
+  durationSeconds: z.coerce.number().positive(),
+  demoTranscript: z.string().max(4000).optional()
+});
+
+const iapSyncSchema = z.object({
+  provider: z.enum(['apple', 'google', 'revenuecat', 'sandbox']),
+  plan: z.enum(['free', 'pro']),
+  entitlementId: z.string().min(1).optional(),
+  expiresAt: z.string().datetime().nullable().optional()
+});
+
+export interface ApiRouterDeps {
+  config: AppConfig;
+  storage: StorageRepository;
+  authService: AuthService;
+  quotaService: QuotaService;
+  rateLimiter: AiRateLimiter;
+  geminiService: GeminiGenerator;
+  accountService: AccountService;
+}
+
+export function createApiRouter(deps: ApiRouterDeps): Router {
+  const router = Router();
+  const {
+    config,
+    storage,
+    authService,
+    quotaService,
+    rateLimiter,
+    geminiService,
+    accountService
+  } = deps;
+
+  /**
+   * Local/sandbox authentication endpoint for Expo Go & automated QA tests.
+   * Production Google Cloud deployments verify Firebase Auth ID tokens directly.
+   */
+  router.post('/auth/session', async (req: Request, res: Response) => {
+    if (config.authMode === 'firebase') {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_INPUT',
+          message:
+            'Môi trường Production sử dụng Firebase Auth. Vui lòng gửi Firebase ID Token.',
+          messageEn:
+            'Production uses Firebase Auth. Please authenticate with a Firebase ID Token.'
+        }
+      });
+      return;
+    }
+
+    const parsed = localSessionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_INPUT',
+          message: 'Địa chỉ email không hợp lệ.',
+          messageEn: 'Please provide a valid email address.'
+        }
+      });
+      return;
+    }
+
+    const { user, token } = await authService.createOrSignInLocalUser(
+      parsed.data.email,
+      parsed.data.displayName
+    );
+    const quota = await quotaService.getQuotaSnapshot(user);
+
+    res.status(200).json({
+      token,
+      user,
+      quota,
+      policies: PLAN_POLICIES,
+      legal: {
+        privacyPolicyUrl: config.privacyPolicyUrl,
+        termsOfUseUrl: config.termsOfUseUrl
+      }
+    });
+  });
+
+  /**
+   * Public RevenueCat server-to-server webhook for Apple App Store & Google Play
+   * In-App Purchase subscription lifecycle events.
+   */
+  router.post(
+    '/subscription/webhook/revenuecat',
+    async (req: Request, res: Response) => {
+      if (config.revenueCatWebhookSecret) {
+        const authHeader = req.headers.authorization || '';
+        if (authHeader !== `Bearer ${config.revenueCatWebhookSecret}`) {
+          res.status(401).json({
+            error: {
+              code: 'UNAUTHORIZED',
+              message: 'Webhook secret không hợp lệ.',
+              messageEn: 'Invalid webhook secret.'
+            }
+          });
+          return;
+        }
+      }
+
+      const event = req.body?.event as
+        | {
+            app_user_id?: string;
+            type?: string;
+            expiration_at_ms?: number;
+          }
+        | undefined;
+
+      if (!event?.app_user_id || !event?.type) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Dữ liệu webhook không hợp lệ.',
+            messageEn: 'Invalid webhook payload.'
+          }
+        });
+        return;
+      }
+
+      const activeTypes = new Set([
+        'INITIAL_PURCHASE',
+        'RENEWAL',
+        'UNCANCELLATION',
+        'PRODUCT_CHANGE'
+      ]);
+      const expiredTypes = new Set(['EXPIRATION', 'BILLING_ISSUE']);
+
+      if (activeTypes.has(event.type)) {
+        const expiresAt = event.expiration_at_ms
+          ? new Date(event.expiration_at_ms).toISOString()
+          : null;
+        await storage.updateUserPlan(
+          event.app_user_id,
+          'pro',
+          'revenuecat',
+          expiresAt
+        );
+      } else if (expiredTypes.has(event.type)) {
+        await storage.updateUserPlan(event.app_user_id, 'free', 'revenuecat', null);
+      }
+
+      res.status(200).json({ received: true });
+    }
+  );
+
+  // All routes below require authenticated user
+  router.use(authService.middleware());
+
+  router.get('/me', async (req: Request, res: Response) => {
+    const user = req.authUser!;
+    const quota = await quotaService.getQuotaSnapshot(user);
+
+    res.status(200).json({
+      user,
+      quota,
+      policies: PLAN_POLICIES,
+      legal: {
+        privacyPolicyUrl: config.privacyPolicyUrl,
+        termsOfUseUrl: config.termsOfUseUrl
+      }
+    });
+  });
+
+  /**
+   * Core AI voice-to-script endpoint:
+   * 1. Enforces Rate Limit (max 1 AI request/minute/account)
+   * 2. Validates audio size (<= 10 MB) & duration (Free <= 2m, Pro <= 5m)
+   * 3. Atomically reserves monthly quota (Free <= 2/mo, Pro <= 100/mo)
+   * 4. Invokes Gemini Flash on Google Cloud backend
+   * 5. Releases quota slot automatically if AI processing fails
+   * 6. Saves generated dual output to History and returns result
+   */
+  router.post(
+    '/voice/process',
+    rateLimiter.middleware(),
+    (req: Request, res: Response, next) => {
+      upload.single('audio')(req, res, (err: unknown) => {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message:
+                'Tệp âm thanh vượt quá giới hạn 10 MB. Vui lòng ghi âm ngắn hơn.',
+              messageEn:
+                'Audio file exceeds the 10 MB limit. Please record a shorter clip.'
+            }
+          });
+          return;
+        }
+        if (err) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'Không thể đọc tệp âm thanh tải lên.',
+              messageEn: 'Failed to read uploaded audio file.'
+            }
+          });
+          return;
+        }
+        next();
+      });
+    },
+    async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = processBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Thiếu thông tin thời lượng hoặc ngôn ngữ đầu ra (vi hoặc en).',
+            messageEn:
+              'Missing valid durationSeconds or outputLanguage (vi or en).'
+          }
+        });
+        return;
+      }
+
+      const outputLanguage: OutputLanguage = parsed.data.outputLanguage;
+      const durationSeconds = parsed.data.durationSeconds;
+      const audioFile = req.file;
+
+      if (!audioFile && !parsed.data.demoTranscript) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Vui lòng gửi tệp âm thanh đã ghi âm.',
+            messageEn: 'Please upload a recorded audio file.'
+          }
+        });
+        return;
+      }
+
+      let reservedMonthKey: string | null = null;
+
+      try {
+        const reservation = await quotaService.reserveQuota(
+          user,
+          durationSeconds
+        );
+        reservedMonthKey = reservation.monthKey;
+
+        const aiResult = await geminiService.generateFromAudio({
+          audioBuffer: audioFile?.buffer,
+          mimeType: audioFile?.mimetype,
+          demoTranscript: parsed.data.demoTranscript,
+          outputLanguage,
+          durationSeconds
+        });
+
+        const item: GeneratedScriptItem = {
+          id: `scr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          uid: user.uid,
+          outputLanguage,
+          durationSeconds,
+          transcript: aiResult.transcript,
+          videoScript60s: aiResult.videoScript60s,
+          socialPost: aiResult.socialPost,
+          modelUsed: aiResult.modelUsed,
+          createdAt: new Date().toISOString()
+        };
+
+        await storage.saveScript(item);
+
+        res.status(200).json({
+          script: item,
+          quota: reservation.snapshot
+        });
+      } catch (err: unknown) {
+        if (err instanceof QuotaError) {
+          res.status(err.statusCode).json({
+            error: {
+              code: err.code,
+              message: err.messageVi,
+              messageEn: err.messageEn,
+              details: err.details
+            }
+          });
+          return;
+        }
+
+        // Roll back quota slot if Gemini failed after reservation
+        if (reservedMonthKey) {
+          await quotaService.releaseQuota(user.uid, reservedMonthKey);
+        }
+
+        res.status(502).json({
+          error: {
+            code: 'AI_PROCESSING_FAILED',
+            message:
+              'Không thể xử lý âm thanh bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
+            messageEn:
+              'AI processing failed. Your monthly quota was not charged; please try again.'
+          }
+        });
+      }
+    }
+  );
+
+  router.get('/history', async (req: Request, res: Response) => {
+    const user = req.authUser!;
+    const items = await storage.listScripts(user.uid, 100);
+    res.status(200).json({ items });
+  });
+
+  router.get('/history/:id', async (req: Request, res: Response) => {
+    const user = req.authUser!;
+    const item = await storage.getScript(user.uid, String(req.params.id));
+    if (!item) {
+      res.status(404).json({
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Không tìm thấy bản ghi này.',
+          messageEn: 'Script not found.'
+        }
+      });
+      return;
+    }
+    res.status(200).json({ item });
+  });
+
+  router.delete('/history/:id', async (req: Request, res: Response) => {
+    const user = req.authUser!;
+    const deleted = await storage.deleteScript(user.uid, String(req.params.id));
+    if (!deleted) {
+      res.status(404).json({
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Không tìm thấy bản ghi để xóa.',
+          messageEn: 'Script not found.'
+        }
+      });
+      return;
+    }
+    res.status(200).json({ deleted: true });
+  });
+
+  /**
+   * Synchronize In-App Purchase entitlement from Apple App Store / Google Play / RevenueCat.
+   * Strictly rejects external payment gateways; sandbox mode is disabled in production.
+   */
+  router.post('/subscription/sync', async (req: Request, res: Response) => {
+    const user = req.authUser!;
+    const parsed = iapSyncSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_INPUT',
+          message:
+            'Chỉ hỗ trợ thanh toán In-App Purchase chuẩn của Apple App Store và Google Play.',
+          messageEn:
+            'Only official Apple App Store and Google Play In-App Purchases are supported.'
+        }
+      });
+      return;
+    }
+
+    if (parsed.data.provider === 'sandbox' && config.nodeEnv === 'production') {
+      res.status(403).json({
+        error: {
+          code: 'UNAUTHORIZED',
+          message: 'Không cho phép chế độ nâng cấp thử nghiệm trên môi trường Production.',
+          messageEn: 'Sandbox plan switching is disabled in production.'
+        }
+      });
+      return;
+    }
+
+    const updatedUser = await storage.updateUserPlan(
+      user.uid,
+      parsed.data.plan,
+      parsed.data.provider,
+      parsed.data.expiresAt ?? null
+    );
+
+    if (!updatedUser) {
+      res.status(404).json({
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Không tìm thấy tài khoản.',
+          messageEn: 'Account not found.'
+        }
+      });
+      return;
+    }
+
+    const quota = await quotaService.getQuotaSnapshot(updatedUser);
+    res.status(200).json({
+      user: updatedUser,
+      quota
+    });
+  });
+
+  /**
+   * Permanent Account Deletion (Apple Guideline 5.1.1(v) & Google Play compliant).
+   */
+  router.delete('/account', async (req: Request, res: Response) => {
+    const user = req.authUser!;
+    await accountService.deleteAccount(user.uid);
+    res.status(200).json({
+      deleted: true,
+      message:
+        'Tài khoản và toàn bộ lịch sử dữ liệu của bạn đã được xóa vĩnh viễn.',
+      messageEn:
+        'Your account and all associated data have been permanently deleted.'
+    });
+  });
+
+  return router;
+}

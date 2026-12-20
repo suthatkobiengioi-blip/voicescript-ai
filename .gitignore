@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+backend/dist/
+mobile/dist/
+mobile/.expo/
+mobile/web-build/
+
+# Secrets & local environment files (NEVER commit)
+.env
+.env.*
+!.env.example
+google-play-service-account.json
+
+# OS & Logs
+.DS_Store
+*.log
+npm-debug.log*

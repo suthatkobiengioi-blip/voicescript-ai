@@ -1,0 +1,35 @@
+# Google Cloud Build pipeline for VoiceScript AI Backend
+# Project ID: project-06e7aa23-67ed-4e16-802
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      [
+        'build',
+        '-t',
+        'australia-southeast1-docker.pkg.dev/project-06e7aa23-67ed-4e16-802/voicescript/backend:$COMMIT_SHA',
+        '.'
+      ]
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      [
+        'push',
+        'australia-southeast1-docker.pkg.dev/project-06e7aa23-67ed-4e16-802/voicescript/backend:$COMMIT_SHA'
+      ]
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      [
+        'run',
+        'deploy',
+        'voicescript-ai-backend',
+        '--image=australia-southeast1-docker.pkg.dev/project-06e7aa23-67ed-4e16-802/voicescript/backend:$COMMIT_SHA',
+        '--region=australia-southeast1',
+        '--platform=managed',
+        '--allow-unauthenticated',
+        '--max-instances=5',
+        '--memory=512Mi',
+        '--set-env-vars=NODE_ENV=production,GOOGLE_CLOUD_PROJECT=project-06e7aa23-67ed-4e16-802,GOOGLE_CLOUD_LOCATION=australia-southeast1,GEMINI_MODEL=gemini-2.5-flash,AI_MODE=live,STORAGE_MODE=firestore,AUTH_MODE=firebase',
+        '--set-secrets=GEMINI_API_KEY=GEMINI_API_KEY:latest'
+      ]

@@ -1,0 +1,16 @@
+{
+  "name": "voicescript-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VoiceScript AI — Expo (React Native) mobile app + Google Cloud Gemini Flash backend",
+  "scripts": {
+    "backend:dev": "npm --prefix backend run dev",
+    "backend:build": "npm --prefix backend run build",
+    "backend:test": "npm --prefix backend run test",
+    "backend:lint": "npm --prefix backend run lint",
+    "mobile:start": "npm --prefix mobile run start",
+    "mobile:typecheck": "npm --prefix mobile run typecheck",
+    "mobile:test": "npm --prefix mobile run test",
+    "qa:all": "npm run backend:lint && npm --prefix backend run typecheck && npm run backend:test && npm run mobile:typecheck && npm run mobile:test"
+  }
+}

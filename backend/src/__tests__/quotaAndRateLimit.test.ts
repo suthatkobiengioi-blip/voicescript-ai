@@ -1,0 +1,363 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { createVoiceScriptApp } from '../app';
+import { loadConfig } from '../config/env';
+import { GeminiGenerator } from '../services/geminiService';
+
+function createTestHarness(overrides?: {
+  nodeEnv?: string;
+  geminiService?: GeminiGenerator;
+  startIso?: string;
+}) {
+  let currentMs = new Date(
+    overrides?.startIso ?? '2026-12-10T00:00:00.000Z'
+  ).getTime();
+
+  const config = loadConfig({
+    NODE_ENV: overrides?.nodeEnv ?? 'test',
+    GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+    GEMINI_MODEL: 'gemini-2.5-flash',
+    AI_MODE: 'mock',
+    STORAGE_MODE: 'memory',
+    AUTH_MODE: 'local',
+    GEMINI_API_KEY: 'test-secret-do-not-leak'
+  });
+
+  const bundle = createVoiceScriptApp({
+    config,
+    geminiService: overrides?.geminiService,
+    nowFn: () => new Date(currentMs),
+    nowMsFn: () => currentMs
+  });
+
+  return {
+    ...bundle,
+    advanceSeconds: (sec: number) => {
+      currentMs += sec * 1000;
+    },
+    setDateIso: (iso: string) => {
+      currentMs = new Date(iso).getTime();
+    }
+  };
+}
+
+async function loginTestUser(
+  app: ReturnType<typeof createTestHarness>['app'],
+  email = 'owner@voicescript.au'
+) {
+  const res = await request(app)
+    .post('/api/auth/session')
+    .send({ email, displayName: 'Project Owner' });
+  expect(res.status).toBe(200);
+  return res.body.token as string;
+}
+
+describe('VoiceScript AI — QA Automated Suite', () => {
+  it('enforces Free plan monthly quota (2 recordings/month) and triggers Pro upgrade prompt on 3rd attempt', async () => {
+    const { app, advanceSeconds } = createTestHarness();
+    const token = await loginTestUser(app);
+
+    // 1st Free recording (Vietnamese output)
+    const first = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '45')
+      .attach('audio', Buffer.from('fake-audio-1'), 'clip1.m4a');
+
+    expect(first.status).toBe(200);
+    expect(first.body.quota.used).toBe(1);
+    expect(first.body.quota.limit).toBe(2);
+    expect(first.body.quota.remaining).toBe(1);
+    expect(first.body.script.outputLanguage).toBe('vi');
+    expect(first.body.script.videoScript60s).toContain('HOOK');
+    expect(first.body.script.socialPost.length).toBeGreaterThan(20);
+
+    // Advance past 60s rate limit window
+    advanceSeconds(61);
+
+    // 2nd Free recording (English output)
+    const second = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'en')
+      .field('durationSeconds', '120')
+      .attach('audio', Buffer.from('fake-audio-2'), 'clip2.m4a');
+
+    expect(second.status).toBe(200);
+    expect(second.body.quota.used).toBe(2);
+    expect(second.body.quota.remaining).toBe(0);
+    expect(second.body.quota.isExhausted).toBe(true);
+    expect(second.body.script.outputLanguage).toBe('en');
+
+    // Advance past 60s rate limit window
+    advanceSeconds(61);
+
+    // 3rd Free recording MUST be blocked with QUOTA_EXCEEDED + upgradeRequired
+    const third = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('fake-audio-3'), 'clip3.m4a');
+
+    expect(third.status).toBe(403);
+    expect(third.body.error.code).toBe('QUOTA_EXCEEDED');
+    expect(third.body.error.details.upgradeRequired).toBe(true);
+  });
+
+  it('rejects Free recordings exceeding 2 minutes (120s) without consuming quota', async () => {
+    const { app } = createTestHarness();
+    const token = await loginTestUser(app, 'duration@voicescript.au');
+
+    const tooLong = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '121')
+      .attach('audio', Buffer.from('fake-audio'), 'long.m4a');
+
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.error.code).toBe('DURATION_EXCEEDED');
+
+    const me = await request(app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(me.body.quota.used).toBe(0);
+  });
+
+  it('enforces anti-spam Rate Limit of 1 AI request per minute per account', async () => {
+    const { app, advanceSeconds } = createTestHarness();
+    const token = await loginTestUser(app, 'ratelimit@voicescript.au');
+
+    const first = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('audio-1'), 'a1.m4a');
+    expect(first.status).toBe(200);
+
+    // Only 10 seconds later -> MUST be HTTP 429 RATE_LIMITED
+    advanceSeconds(10);
+    const spam = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('audio-2'), 'a2.m4a');
+
+    expect(spam.status).toBe(429);
+    expect(spam.body.error.code).toBe('RATE_LIMITED');
+    expect(spam.body.error.retryAfterSeconds).toBe(50);
+    expect(spam.headers['retry-after']).toBe('50');
+
+    // After full 60s window elapsed -> succeeds
+    advanceSeconds(51);
+    const allowed = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'en')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('audio-3'), 'a3.m4a');
+    expect(allowed.status).toBe(200);
+  });
+
+  it('enforces Pro plan Fair Use cap (100 recordings/month, max 5 minutes/recording)', async () => {
+    const { app, advanceSeconds } = createTestHarness();
+    const token = await loginTestUser(app, 'prouser@voicescript.au');
+
+    // Upgrade via Apple In-App Purchase sync
+    const upgraded = await request(app)
+      .post('/api/subscription/sync')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ provider: 'apple', plan: 'pro' });
+    expect(upgraded.status).toBe(200);
+    expect(upgraded.body.quota.limit).toBe(100);
+    expect(upgraded.body.quota.maxDurationSeconds).toBe(300);
+
+    // > 5 minutes (301s) MUST be rejected
+    const overFiveMin = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '301')
+      .attach('audio', Buffer.from('too-long'), 'over5m.m4a');
+    expect(overFiveMin.status).toBe(400);
+    expect(overFiveMin.body.error.code).toBe('DURATION_EXCEEDED');
+
+    // Process exactly 100 recordings (up to 5 minutes each)
+    for (let i = 1; i <= 100; i += 1) {
+      advanceSeconds(61);
+      const res = await request(app)
+        .post('/api/voice/process')
+        .set('Authorization', `Bearer ${token}`)
+        .field('outputLanguage', i % 2 === 0 ? 'en' : 'vi')
+        .field('durationSeconds', '300')
+        .attach('audio', Buffer.from(`pro-audio-${i}`), `p${i}.m4a`);
+      expect(res.status).toBe(200);
+      expect(res.body.quota.used).toBe(i);
+    }
+
+    // 101st recording MUST be rejected under Pro Fair Use Policy
+    advanceSeconds(61);
+    const over100 = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '60')
+      .attach('audio', Buffer.from('pro-audio-101'), 'p101.m4a');
+
+    expect(over100.status).toBe(403);
+    expect(over100.body.error.code).toBe('QUOTA_EXCEEDED');
+    expect(over100.body.error.details.upgradeRequired).toBe(false);
+  });
+
+  it('resets monthly quota automatically on new calendar month rollover', async () => {
+    const { app, advanceSeconds, setDateIso } = createTestHarness({
+      startIso: '2026-12-31T23:50:00.000Z'
+    });
+    const token = await loginTestUser(app, 'rollover@voicescript.au');
+
+    // Exhaust both Free recordings in December 2026
+    for (let i = 0; i < 2; i += 1) {
+      advanceSeconds(61);
+      const res = await request(app)
+        .post('/api/voice/process')
+        .set('Authorization', `Bearer ${token}`)
+        .field('outputLanguage', 'vi')
+        .field('durationSeconds', '30')
+        .attach('audio', Buffer.from(`dec-${i}`), `d${i}.m4a`);
+      expect(res.status).toBe(200);
+    }
+
+    // Move to January 2027 -> quota resets to 0
+    setDateIso('2027-01-01T00:05:00.000Z');
+    const janRes = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('jan-1'), 'jan1.m4a');
+
+    expect(janRes.status).toBe(200);
+    expect(janRes.body.quota.monthKey).toBe('2027-01');
+    expect(janRes.body.quota.used).toBe(1);
+    expect(janRes.body.quota.remaining).toBe(1);
+  });
+
+  it('rolls back reserved quota if Gemini Flash fails mid-request', async () => {
+    const failingGemini: GeminiGenerator = {
+      async generateFromAudio() {
+        throw new Error('Simulated transient Gemini error');
+      }
+    };
+    const { app } = createTestHarness({ geminiService: failingGemini });
+    const token = await loginTestUser(app, 'rollback@voicescript.au');
+
+    const failed = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('audio'), 'clip.m4a');
+
+    expect(failed.status).toBe(502);
+    expect(failed.body.error.code).toBe('AI_PROCESSING_FAILED');
+
+    const me = await request(app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(me.body.quota.used).toBe(0);
+  });
+
+  it('enforces Store IAP compliance, History retrieval, and full permanent Account Deletion', async () => {
+    const { app } = createTestHarness({ nodeEnv: 'production' });
+    const token = await loginTestUser(app, 'compliance@voicescript.au');
+
+    // External payment provider like Stripe MUST be rejected
+    const stripeAttempt = await request(app)
+      .post('/api/subscription/sync')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ provider: 'stripe', plan: 'pro' });
+    expect(stripeAttempt.status).toBe(400);
+
+    // Sandbox provider MUST be blocked in production
+    const sandboxInProd = await request(app)
+      .post('/api/subscription/sync')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ provider: 'sandbox', plan: 'pro' });
+    expect(sandboxInProd.status).toBe(403);
+
+    // Generate 1 script and verify History
+    const created = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '40')
+      .attach('audio', Buffer.from('voice'), 'v1.m4a');
+    expect(created.status).toBe(200);
+
+    const history = await request(app)
+      .get('/api/history')
+      .set('Authorization', `Bearer ${token}`);
+    expect(history.status).toBe(200);
+    expect(history.body.items).toHaveLength(1);
+
+    // Permanent Account Deletion (Apple Guideline 5.1.1(v))
+    const deleted = await request(app)
+      .delete('/api/account')
+      .set('Authorization', `Bearer ${token}`);
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.deleted).toBe(true);
+
+    // Subsequent authenticated request MUST be rejected with ACCOUNT_DELETED
+    const afterDelete = await request(app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(afterDelete.status).toBe(401);
+    expect(afterDelete.body.error.code).toBe('ACCOUNT_DELETED');
+  });
+
+  it('passes API Key Security Audit: zero Gemini keys in mobile codebase and no secrets leaked on /health', async () => {
+    const { app } = createTestHarness();
+    const health = await request(app).get('/health');
+    expect(health.status).toBe(200);
+    expect(health.body.gcpProjectId).toBe('project-06e7aa23-67ed-4e16-802');
+    expect(health.body.geminiModel).toContain('gemini');
+    expect(JSON.stringify(health.body)).not.toContain('test-secret-do-not-leak');
+
+    // Recursively inspect mobile source files for accidental secret leakage
+    const mobileRoot = path.resolve(__dirname, '../../../mobile');
+    const filesToScan: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (
+          entry.name === 'node_modules' ||
+          entry.name === '.expo' ||
+          entry.name === 'assets'
+        ) {
+          continue;
+        }
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx|js|jsx|json|env)$/.test(entry.name)) {
+          filesToScan.push(full);
+        }
+      }
+    };
+
+    walk(mobileRoot);
+    expect(filesToScan.length).toBeGreaterThan(5);
+
+    for (const file of filesToScan) {
+      const content = fs.readFileSync(file, 'utf8');
+      expect(content).not.toMatch(/AIza[0-9A-Za-z_-]{20,}/);
+      expect(content).not.toMatch(/EXPO_PUBLIC_GEMINI_API_KEY/);
+    }
+  });
+});
