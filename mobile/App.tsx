@@ -277,7 +277,11 @@ export default function App() {
             <View style={styles.topHeader}>
               <Text style={styles.headerTitle}>{t.appTitle}</Text>
               <Text style={styles.headerBadge}>
-                {quota.plan === 'pro' ? 'PRO' : 'FREE'}
+                {quota.plan === 'unlimited' || quota.isUnlimited
+                  ? 'UNLIMITED'
+                  : quota.plan === 'pro'
+                    ? 'PRO'
+                    : 'FREE'}
               </Text>
             </View>
 

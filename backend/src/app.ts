@@ -41,10 +41,15 @@ export function createVoiceScriptApp(
       : new MemoryStorageRepository());
 
   const authService = new AuthService(config, storage);
-  const quotaService = new QuotaService(storage, options.nowFn);
+  const quotaService = new QuotaService(
+    storage,
+    options.nowFn,
+    config.adminTestEmails
+  );
   const rateLimiter = new AiRateLimiter(
     options.rateLimitWindowMs ?? RATE_LIMIT_WINDOW_MS,
-    options.nowMsFn
+    options.nowMsFn,
+    config.adminTestEmails
   );
   const geminiService =
     options.geminiService ?? new GeminiFlashService(config);

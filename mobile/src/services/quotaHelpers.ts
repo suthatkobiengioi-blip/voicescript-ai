@@ -8,6 +8,7 @@ export function formatSeconds(totalSeconds: number): string {
 }
 
 export function getQuotaUsageRatio(quota: QuotaSnapshot): number {
+  if (quota.plan === 'unlimited' || quota.isUnlimited) return 0;
   if (quota.limit <= 0) return 1;
   return Math.min(1, Math.max(0, quota.used / quota.limit));
 }
@@ -16,6 +17,12 @@ export function formatQuotaStatusLabel(
   quota: QuotaSnapshot,
   lang: UiLanguage
 ): string {
+  if (quota.plan === 'unlimited' || quota.isUnlimited) {
+    return lang === 'vi'
+      ? `Đã dùng ${quota.used} bản • Không giới hạn`
+      : `${quota.used} recordings used • Unlimited`;
+  }
+
   if (lang === 'vi') {
     if (quota.plan === 'free') {
       return `${quota.used}/${quota.limit} bản miễn phí đã dùng`;

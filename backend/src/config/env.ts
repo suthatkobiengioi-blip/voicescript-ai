@@ -4,6 +4,8 @@ export const DEFAULT_GCP_PROJECT_ID = 'project-06e7aa23-67ed-4e16-802';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
 export const RATE_LIMIT_WINDOW_MS = 60_000; // 1 AI request per minute per account
 export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB hard upload ceiling
+export const UNLIMITED_QUOTA_LIMIT = 999_999;
+export const UNLIMITED_MAX_DURATION_SECONDS = 600; // 10 minutes for admin/test accounts
 
 export const PLAN_POLICIES: Record<PlanTier, PlanPolicy> = {
   free: {
@@ -33,8 +35,43 @@ export const PLAN_POLICIES: Record<PlanTier, PlanPolicy> = {
       vi: 'Chính sách Sử dụng Hợp lý (Fair Use Policy): Tối đa 100 bản ghi/tháng, mỗi bản 3–5 phút (giới hạn cứng 5 phút), tối đa 1 yêu cầu AI/phút.',
       en: 'Fair Use Policy: Up to 100 recordings/month, 3–5 minutes each (5-minute hard cap), max 1 AI request per minute.'
     }
+  },
+  unlimited: {
+    tier: 'unlimited',
+    monthlyLimit: UNLIMITED_QUOTA_LIMIT,
+    maxDurationSeconds: UNLIMITED_MAX_DURATION_SECONDS,
+    recommendedDurationLabel: {
+      vi: 'Tối đa 10 phút/bản (Không giới hạn lượt)',
+      en: 'Up to 10 mins/recording (Unlimited)'
+    },
+    priceAudMonthly: 0,
+    fairUsePolicyNote: {
+      vi: 'Tài khoản Admin/Test — không giới hạn số bản ghi hàng tháng và bỏ qua giới hạn tốc độ 1 yêu cầu/phút.',
+      en: 'Admin/Test account — unlimited monthly recordings with rate limit bypassed.'
+    }
   }
 };
+
+export function parseAdminTestEmails(raw?: string): string[] {
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map((item) => item.trim().toLowerCase())
+        .filter((item) => item.length > 0)
+    )
+  );
+}
+
+export function isAdminTestEmail(
+  email: string | undefined,
+  adminTestEmails: readonly string[]
+): boolean {
+  if (!email || adminTestEmails.length === 0) return false;
+  const normalized = email.trim().toLowerCase();
+  return adminTestEmails.includes(normalized);
+}
 
 export interface AppConfig {
   port: number;
@@ -50,6 +87,7 @@ export interface AppConfig {
   privacyPolicyUrl: string;
   termsOfUseUrl: string;
   revenueCatWebhookSecret: string;
+  adminTestEmails: string[];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -88,6 +126,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       env.PRIVACY_POLICY_URL || 'https://voicescript-ai.example.com/privacy',
     termsOfUseUrl:
       env.TERMS_OF_USE_URL || 'https://voicescript-ai.example.com/terms',
-    revenueCatWebhookSecret: env.REVENUECAT_WEBHOOK_SECRET || ''
+    revenueCatWebhookSecret: env.REVENUECAT_WEBHOOK_SECRET || '',
+    adminTestEmails: parseAdminTestEmails(env.ADMIN_TEST_EMAILS)
   };
 }

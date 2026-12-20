@@ -28,7 +28,11 @@ export function QuotaBanner({
       <View style={styles.headerRow}>
         <View style={styles.badge}>
           <Text style={styles.badgeText}>
-            {quota.plan === 'pro' ? 'PRO' : 'FREE'}
+            {quota.plan === 'unlimited' || quota.isUnlimited
+              ? 'UNLIMITED'
+              : quota.plan === 'pro'
+                ? 'PRO'
+                : 'FREE'}
           </Text>
         </View>
         <Text style={styles.statusText}>{label}</Text>

@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
-import { RATE_LIMIT_WINDOW_MS } from '../config/env';
+import { isAdminTestEmail, RATE_LIMIT_WINDOW_MS } from '../config/env';
 
 export interface RateLimitCheckResult {
   allowed: boolean;
@@ -8,13 +8,15 @@ export interface RateLimitCheckResult {
 
 /**
  * Enforces anti-spam rate limit: at most 1 AI processing request per minute per account.
+ * Emails listed in ADMIN_TEST_EMAILS bypass this limit for rapid testing.
  */
 export class AiRateLimiter {
   private readonly lastRequestAt = new Map<string, number>();
 
   constructor(
     private readonly windowMs: number = RATE_LIMIT_WINDOW_MS,
-    private readonly nowMsFn: () => number = () => Date.now()
+    private readonly nowMsFn: () => number = () => Date.now(),
+    private readonly adminTestEmails: readonly string[] = []
   ) {}
 
   consume(uid: string): RateLimitCheckResult {
@@ -51,6 +53,11 @@ export class AiRateLimiter {
             messageEn: 'Authentication required.'
           }
         });
+        return;
+      }
+
+      if (isAdminTestEmail(req.authUser?.email, this.adminTestEmails)) {
+        next();
         return;
       }
 

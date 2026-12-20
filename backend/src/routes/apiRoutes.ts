@@ -108,10 +108,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         parsed.data.displayName
       );
       const quota = await quotaService.getQuotaSnapshot(user);
+      const effectiveUser = { ...user, plan: quota.plan };
 
       res.status(200).json({
         token,
-        user,
+        user: effectiveUser,
         quota,
         policies: PLAN_POLICIES,
         legal: {
@@ -196,9 +197,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     asyncHandler(async (req: Request, res: Response) => {
       const user = req.authUser!;
       const quota = await quotaService.getQuotaSnapshot(user);
+      const effectiveUser = { ...user, plan: quota.plan };
 
       res.status(200).json({
-        user,
+        user: effectiveUser,
         quota,
         policies: PLAN_POLICIES,
         legal: {

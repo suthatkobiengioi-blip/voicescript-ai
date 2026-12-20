@@ -74,11 +74,17 @@ export function SettingsScreen({
           <View
             style={[
               styles.planBadge,
-              quota.plan === 'pro' ? styles.proBadge : styles.freeBadge
+              quota.plan === 'pro' || quota.plan === 'unlimited' || quota.isUnlimited
+                ? styles.proBadge
+                : styles.freeBadge
             ]}
           >
             <Text style={styles.planBadgeText}>
-              {quota.plan === 'pro' ? t.settings.proBadge : t.settings.freeBadge}
+              {quota.plan === 'unlimited' || quota.isUnlimited
+                ? t.settings.unlimitedBadge
+                : quota.plan === 'pro'
+                  ? t.settings.proBadge
+                  : t.settings.freeBadge}
             </Text>
           </View>
           <Text style={styles.quotaSummary}>
@@ -93,7 +99,7 @@ export function SettingsScreen({
             <Ionicons name="sparkles" size={18} color={THEME.white} />
             <Text style={styles.upgradeBtnText}>{t.settings.upgradeBtn}</Text>
           </TouchableOpacity>
-        ) : (
+        ) : quota.plan === 'pro' ? (
           <TouchableOpacity
             style={styles.outlineBtn}
             onPress={() =>
@@ -102,7 +108,7 @@ export function SettingsScreen({
           >
             <Text style={styles.outlineBtnText}>{t.settings.manageProBtn}</Text>
           </TouchableOpacity>
-        )}
+        ) : null}
 
         <TouchableOpacity style={styles.linkRow} onPress={onRestorePurchases}>
           <Ionicons name="refresh" size={18} color={THEME.accent} />

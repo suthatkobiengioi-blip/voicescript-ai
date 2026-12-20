@@ -1,4 +1,4 @@
-export type PlanTier = 'free' | 'pro';
+export type PlanTier = 'free' | 'pro' | 'unlimited';
 
 export type OutputLanguage = 'vi' | 'en';
 
@@ -37,6 +37,7 @@ export interface MonthlyQuotaRecord {
 
 export interface QuotaSnapshot {
   plan: PlanTier;
+  isUnlimited?: boolean;
   monthKey: string;
   used: number;
   limit: number;

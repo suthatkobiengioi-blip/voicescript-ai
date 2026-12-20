@@ -10,6 +10,7 @@ function createTestHarness(overrides?: {
   nodeEnv?: string;
   geminiService?: GeminiGenerator;
   startIso?: string;
+  adminTestEmails?: string;
 }) {
   let currentMs = new Date(
     overrides?.startIso ?? '2026-12-10T00:00:00.000Z'
@@ -18,11 +19,12 @@ function createTestHarness(overrides?: {
   const config = loadConfig({
     NODE_ENV: overrides?.nodeEnv ?? 'test',
     GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
-    GEMINI_MODEL: 'gemini-2.5-flash',
+    GEMINI_MODEL: 'gemini-3.5-flash',
     AI_MODE: 'mock',
     STORAGE_MODE: 'memory',
     AUTH_MODE: 'local',
-    GEMINI_API_KEY: 'test-secret-do-not-leak'
+    GEMINI_API_KEY: 'test-secret-do-not-leak',
+    ADMIN_TEST_EMAILS: overrides?.adminTestEmails
   });
 
   const bundle = createVoiceScriptApp({
@@ -359,5 +361,84 @@ describe('VoiceScript AI — QA Automated Suite', () => {
       expect(content).not.toMatch(/AIza[0-9A-Za-z_-]{20,}/);
       expect(content).not.toMatch(/EXPO_PUBLIC_GEMINI_API_KEY/);
     }
+  });
+
+  it('grants unlimited quota and bypasses rate limit for ADMIN_TEST_EMAILS while keeping Free limits for other users', async () => {
+    const { app, advanceSeconds } = createTestHarness({
+      adminTestEmails: 'Admin.Tester@Example.com, second@example.com'
+    });
+
+    // 1. Admin test account signs in (case-insensitive match)
+    const adminLogin = await request(app)
+      .post('/api/auth/session')
+      .send({ email: 'admin.tester@example.com', displayName: 'Admin Tester' });
+    expect(adminLogin.status).toBe(200);
+    expect(adminLogin.body.user.plan).toBe('unlimited');
+    expect(adminLogin.body.quota.plan).toBe('unlimited');
+    expect(adminLogin.body.quota.isUnlimited).toBe(true);
+    expect(adminLogin.body.quota.isExhausted).toBe(false);
+    expect(adminLogin.body.quota.rateLimitWindowSeconds).toBe(0);
+    const adminToken = adminLogin.body.token as string;
+
+    // 2. Admin can make 5 consecutive recordings back-to-back (no 60s wait, >2/mo, >120s)
+    for (let i = 1; i <= 5; i++) {
+      const res = await request(app)
+        .post('/api/voice/process')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .field('outputLanguage', 'vi')
+        .field('durationSeconds', '180')
+        .attach('audio', Buffer.from(`admin-audio-${i}`), `admin-${i}.m4a`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.quota.plan).toBe('unlimited');
+      expect(res.body.quota.isUnlimited).toBe(true);
+      expect(res.body.quota.isExhausted).toBe(false);
+      expect(res.body.quota.used).toBe(i);
+    }
+
+    // 3. Regular user in the SAME app still hits Free 2/month cap and 60s rate limit
+    const regularToken = await loginTestUser(app, 'regular.user@example.com');
+
+    const first = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${regularToken}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('user-1'), 'u1.m4a');
+    expect(first.status).toBe(200);
+    expect(first.body.quota.plan).toBe('free');
+    expect(first.body.quota.limit).toBe(2);
+
+    // Immediate 2nd request from regular user MUST hit 429 RATE_LIMITED
+    const rateLimited = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${regularToken}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('user-2'), 'u2.m4a');
+    expect(rateLimited.status).toBe(429);
+    expect(rateLimited.body.error.code).toBe('RATE_LIMITED');
+
+    // After 61s, 2nd recording succeeds and exhausts Free quota
+    advanceSeconds(61);
+    const second = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${regularToken}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('user-2'), 'u2.m4a');
+    expect(second.status).toBe(200);
+    expect(second.body.quota.isExhausted).toBe(true);
+
+    // After 61s, 3rd recording from regular user MUST hit 403 QUOTA_EXCEEDED
+    advanceSeconds(61);
+    const third = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${regularToken}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('audio', Buffer.from('user-3'), 'u3.m4a');
+    expect(third.status).toBe(403);
+    expect(third.body.error.code).toBe('QUOTA_EXCEEDED');
   });
 });

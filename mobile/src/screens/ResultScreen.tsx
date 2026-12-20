@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { formatSeconds } from '../services/quotaHelpers';
+import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { GeneratedScriptItem, UiLanguage } from '../types/models';
 
 interface ResultScreenProps {
@@ -24,6 +25,7 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
   const [copiedSection, setCopiedSection] = useState<'video' | 'social' | null>(
     null
   );
+  const speech = useSpeechPlayer();
 
   const handleCopy = async (section: 'video' | 'social', text: string) => {
     await Clipboard.setStringAsync(text);
@@ -31,10 +33,90 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
     setTimeout(() => setCopiedSection(null), 2000);
   };
 
+  const handleBack = () => {
+    void speech.stop();
+    onBack();
+  };
+
+  const renderAudioControls = (section: 'video' | 'social', text: string) => {
+    const isActive = speech.activeId === section;
+    const isPlaying = isActive && speech.status === 'playing';
+    const isPaused = isActive && speech.status === 'paused';
+
+    const primaryIcon: keyof typeof Ionicons.glyphMap = isPlaying
+      ? speech.canPause
+        ? 'pause'
+        : 'stop'
+      : isPaused
+        ? 'play'
+        : 'volume-high-outline';
+
+    const primaryLabel = isPlaying
+      ? speech.canPause
+        ? t.result.pauseBtn
+        : t.result.stopBtn
+      : isPaused
+        ? t.result.resumeBtn
+        : t.result.listenBtn;
+
+    const showStopBtn = (isPlaying && speech.canPause) || isPaused;
+
+    return (
+      <View style={styles.audioRow}>
+        <TouchableOpacity
+          style={[
+            styles.audioBtn,
+            (isPlaying || isPaused) && styles.audioBtnActive
+          ]}
+          onPress={() =>
+            void speech.playOrTogglePause(section, text, script.outputLanguage)
+          }
+          accessibilityRole="button"
+          accessibilityLabel={primaryLabel}
+        >
+          <Ionicons
+            name={primaryIcon}
+            size={15}
+            color={isPlaying || isPaused ? THEME.white : THEME.accent}
+          />
+          <Text
+            style={[
+              styles.audioBtnText,
+              (isPlaying || isPaused) && styles.audioBtnTextActive
+            ]}
+            numberOfLines={1}
+          >
+            {primaryLabel}
+          </Text>
+        </TouchableOpacity>
+
+        {showStopBtn ? (
+          <TouchableOpacity
+            style={styles.stopBtn}
+            onPress={() => void speech.stop()}
+            accessibilityRole="button"
+            accessibilityLabel={t.result.stopBtn}
+          >
+            <Ionicons name="stop" size={14} color="#FCA5A5" />
+            <Text style={styles.stopBtnText} numberOfLines={1}>
+              {t.result.stopBtn}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {isPlaying || isPaused ? (
+          <Text style={styles.speechStateText}>
+            {isPlaying ? t.result.speakingLabel : t.result.pausedLabel}
+          </Text>
+        ) : null}
+      </View>
+    );
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={onBack}>
+        <TouchableOpacity style={styles.backBtn} onPress={handleBack} hitSlop={8}>
           <Ionicons name="arrow-back" size={22} color={THEME.textPrimary} />
           <Text style={styles.backText}>{t.result.back}</Text>
         </TouchableOpacity>
@@ -67,6 +149,7 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
               </Text>
             </TouchableOpacity>
           </View>
+          {renderAudioControls('video', script.videoScript60s)}
           <Text style={styles.cardBody}>{script.videoScript60s}</Text>
         </View>
 
@@ -88,6 +171,7 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
               </Text>
             </TouchableOpacity>
           </View>
+          {renderAudioControls('social', script.socialPost)}
           <Text style={styles.cardBody}>{script.socialPost}</Text>
         </View>
 
@@ -99,7 +183,7 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
           </View>
         ) : null}
 
-        <TouchableOpacity style={styles.newBtn} onPress={onBack}>
+        <TouchableOpacity style={styles.newBtn} onPress={handleBack}>
           <Ionicons name="mic" size={18} color={THEME.white} />
           <Text style={styles.newBtnText}>{t.result.recordNewBtn}</Text>
         </TouchableOpacity>
@@ -117,6 +201,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderBottomWidth: 1,
@@ -187,6 +272,56 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700'
   },
+  audioRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8
+  },
+  audioBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: THEME.surfaceElevated,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10
+  },
+  audioBtnActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary
+  },
+  audioBtnText: {
+    color: THEME.textPrimary,
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  audioBtnTextActive: {
+    color: THEME.white
+  },
+  stopBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10
+  },
+  stopBtnText: {
+    color: '#FCA5A5',
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  speechStateText: {
+    color: THEME.accent,
+    fontSize: 12,
+    fontWeight: '600'
+  },
   cardBody: {
     color: THEME.textPrimary,
     fontSize: 15,
@@ -220,7 +355,8 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: THEME.primary,
     borderRadius: 14,
-    paddingVertical: 14
+    paddingVertical: 14,
+    paddingHorizontal: 16
   },
   newBtnText: {
     color: THEME.white,

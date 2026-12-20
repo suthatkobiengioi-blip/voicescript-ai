@@ -37,6 +37,22 @@ const proQuota: QuotaSnapshot = {
   }
 };
 
+const unlimitedQuota: QuotaSnapshot = {
+  plan: 'unlimited',
+  isUnlimited: true,
+  monthKey: '2026-12',
+  used: 12,
+  limit: 999999,
+  remaining: 999999,
+  maxDurationSeconds: 600,
+  rateLimitWindowSeconds: 0,
+  isExhausted: false,
+  fairUsePolicyNote: {
+    vi: 'Tài khoản Admin/Test — không giới hạn',
+    en: 'Admin/Test account — unlimited'
+  }
+};
+
 describe('Mobile quota & recording timer helpers', () => {
   it('formats recording timer accurately', () => {
     expect(formatSeconds(0)).toBe('00:00');
@@ -55,11 +71,18 @@ describe('Mobile quota & recording timer helpers', () => {
     expect(formatQuotaStatusLabel(proQuota, 'vi')).toBe(
       '40/100 bản Pro đã dùng tháng này'
     );
+    expect(formatQuotaStatusLabel(unlimitedQuota, 'vi')).toBe(
+      'Đã dùng 12 bản • Không giới hạn'
+    );
+    expect(formatQuotaStatusLabel(unlimitedQuota, 'en')).toBe(
+      '12 recordings used • Unlimited'
+    );
   });
 
   it('computes progress bar ratio and auto-stop boundaries safely', () => {
     expect(getQuotaUsageRatio(freeQuota)).toBe(0.5);
     expect(getQuotaUsageRatio(proQuota)).toBe(0.4);
+    expect(getQuotaUsageRatio(unlimitedQuota)).toBe(0);
     expect(shouldAutoStopRecording(119, 120)).toBe(false);
     expect(shouldAutoStopRecording(120, 120)).toBe(true);
     expect(shouldAutoStopRecording(299, 300)).toBe(false);

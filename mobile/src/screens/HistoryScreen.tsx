@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { formatSeconds } from '../services/quotaHelpers';
+import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { GeneratedScriptItem, UiLanguage } from '../types/models';
 
 interface HistoryScreenProps {
@@ -34,11 +35,17 @@ export function HistoryScreen({
 }: HistoryScreenProps) {
   const t = getStrings(uiLang);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const speech = useSpeechPlayer();
 
   const handleQuickCopy = async (key: string, text: string) => {
     await Clipboard.setStringAsync(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1800);
+  };
+
+  const handleOpenItem = (item: GeneratedScriptItem) => {
+    void speech.stop();
+    onOpenItem(item);
   };
 
   const confirmDelete = (id: string) => {
@@ -47,7 +54,10 @@ export function HistoryScreen({
       {
         text: t.history.delete,
         style: 'destructive',
-        onPress: () => onDeleteItem(id)
+        onPress: () => {
+          void speech.stop();
+          onDeleteItem(id);
+        }
       }
     ]);
   };
@@ -83,12 +93,46 @@ export function HistoryScreen({
         renderItem={({ item }) => {
           const scriptKey = `${item.id}:script`;
           const postKey = `${item.id}:post`;
+          const videoAudioKey = `${item.id}:audio:video`;
+          const socialAudioKey = `${item.id}:audio:social`;
           const dateStr = new Date(item.createdAt).toLocaleString();
+
+          const isVideoActive = speech.activeId === videoAudioKey;
+          const isSocialActive = speech.activeId === socialAudioKey;
+          const isCardAudioActive = isVideoActive || isSocialActive;
+          const isCardPlaying = isCardAudioActive && speech.status === 'playing';
+          const isCardPaused = isCardAudioActive && speech.status === 'paused';
+
+          const getAudioChipState = (active: boolean, idleLabel: string) => {
+            if (active && speech.status === 'playing') {
+              return {
+                icon: (speech.canPause ? 'pause' : 'stop') as keyof typeof Ionicons.glyphMap,
+                label: speech.canPause ? t.result.pauseBtn : t.result.stopBtn,
+                highlighted: true
+              };
+            }
+            if (active && speech.status === 'paused') {
+              return {
+                icon: 'play' as keyof typeof Ionicons.glyphMap,
+                label: t.result.resumeBtn,
+                highlighted: true
+              };
+            }
+            return {
+              icon: 'volume-high-outline' as keyof typeof Ionicons.glyphMap,
+              label: idleLabel,
+              highlighted: false
+            };
+          };
+
+          const videoChip = getAudioChipState(isVideoActive, t.history.listenScript);
+          const socialChip = getAudioChipState(isSocialActive, t.history.listenPost);
+          const showStopChip = (isCardPlaying && speech.canPause) || isCardPaused;
 
           return (
             <TouchableOpacity
               style={styles.card}
-              onPress={() => onOpenItem(item)}
+              onPress={() => handleOpenItem(item)}
               activeOpacity={0.85}
             >
               <View style={styles.cardTop}>
@@ -148,6 +192,79 @@ export function HistoryScreen({
                       : t.history.copyPost}
                   </Text>
                 </TouchableOpacity>
+              </View>
+
+              <View style={styles.audioRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.copyChip,
+                    videoChip.highlighted && styles.audioChipActive
+                  ]}
+                  onPress={() =>
+                    void speech.playOrTogglePause(
+                      videoAudioKey,
+                      item.videoScript60s,
+                      item.outputLanguage
+                    )
+                  }
+                >
+                  <Ionicons
+                    name={videoChip.icon}
+                    size={14}
+                    color={videoChip.highlighted ? THEME.white : THEME.accent}
+                  />
+                  <Text
+                    style={[
+                      styles.copyChipText,
+                      videoChip.highlighted && styles.audioChipTextActive
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {videoChip.label}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.copyChip,
+                    socialChip.highlighted && styles.audioChipActive
+                  ]}
+                  onPress={() =>
+                    void speech.playOrTogglePause(
+                      socialAudioKey,
+                      item.socialPost,
+                      item.outputLanguage
+                    )
+                  }
+                >
+                  <Ionicons
+                    name={socialChip.icon}
+                    size={14}
+                    color={socialChip.highlighted ? THEME.white : THEME.accent}
+                  />
+                  <Text
+                    style={[
+                      styles.copyChipText,
+                      socialChip.highlighted && styles.audioChipTextActive
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {socialChip.label}
+                  </Text>
+                </TouchableOpacity>
+
+                {showStopChip ? (
+                  <TouchableOpacity
+                    style={styles.stopChip}
+                    onPress={() => void speech.stop()}
+                    accessibilityLabel={t.result.stopBtn}
+                  >
+                    <Ionicons name="stop" size={14} color="#FCA5A5" />
+                    <Text style={styles.stopChipText} numberOfLines={1}>
+                      {t.result.stopBtn}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             </TouchableOpacity>
           );
@@ -236,8 +353,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8
   },
+  audioRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8
+  },
   copyChip: {
     flex: 1,
+    minWidth: 110,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -254,5 +377,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     flexShrink: 1
+  },
+  audioChipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary
+  },
+  audioChipTextActive: {
+    color: THEME.white
+  },
+  stopChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.45)',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10
+  },
+  stopChipText: {
+    color: '#FCA5A5',
+    fontSize: 12,
+    fontWeight: '700'
   }
 });
