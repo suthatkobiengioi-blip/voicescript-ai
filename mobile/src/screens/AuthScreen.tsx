@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -43,6 +43,10 @@ export function AuthScreen({
   const [displayName, setDisplayName] = useState('');
   const [apiUrl, setApiUrl] = useState(initialApiUrl);
   const [showServerConfig, setShowServerConfig] = useState(false);
+
+  useEffect(() => {
+    setApiUrl(initialApiUrl);
+  }, [initialApiUrl]);
 
   const canSubmit = email.trim().includes('@') && !loading;
 
@@ -177,12 +181,17 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 52,
+    paddingBottom: 28,
     gap: 20
   },
   langSwitchRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    paddingRight: 52,
     gap: 8
   },
   langBtn: {
@@ -296,14 +305,19 @@ const styles = StyleSheet.create({
   },
   legalLinks: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 8
+    columnGap: 8,
+    rowGap: 6,
+    paddingHorizontal: 4
   },
   linkText: {
     color: THEME.accent,
     fontSize: 11,
-    textDecorationLine: 'underline'
+    textDecorationLine: 'underline',
+    textAlign: 'center',
+    flexShrink: 1
   },
   sep: {
     color: THEME.textMuted,

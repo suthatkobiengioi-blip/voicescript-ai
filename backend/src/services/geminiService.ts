@@ -93,6 +93,23 @@ export class GeminiFlashService implements GeminiGenerator {
     };
   }
 
+  private normalizeAudioMimeType(mimeType?: string): string {
+    const raw = (mimeType || '').split(';')[0].trim().toLowerCase();
+    if (
+      !raw ||
+      raw === 'application/octet-stream' ||
+      raw === 'audio/m4a' ||
+      raw === 'audio/x-m4a' ||
+      raw === 'audio/mp4a-latm'
+    ) {
+      return 'audio/mp4';
+    }
+    if (raw === 'audio/mp3') {
+      return 'audio/mpeg';
+    }
+    return raw;
+  }
+
   async generateFromAudio(
     input: ProcessAudioInput
   ): Promise<AiGenerationResult> {
@@ -109,7 +126,7 @@ export class GeminiFlashService implements GeminiGenerator {
     if (input.audioBuffer && input.audioBuffer.length > 0) {
       parts.push({
         inlineData: {
-          mimeType: input.mimeType || 'audio/mp4',
+          mimeType: this.normalizeAudioMimeType(input.mimeType),
           data: input.audioBuffer.toString('base64')
         }
       });

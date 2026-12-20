@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -86,7 +87,16 @@ export function HomeScreen({
 
     try {
       await recorder.stop();
-      const recordedUri = recorder.uri;
+      const recordedUri = recorder.uri || recorder.getStatus()?.url || null;
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true
+      }).catch(() => undefined);
+
+      if (!recordedUri) {
+        throw new Error('Missing recording file URI');
+      }
+
       const recordedSeconds = Math.max(1, elapsedRef.current);
 
       const response = await api.processVoiceRecording({
@@ -115,10 +125,13 @@ export function HomeScreen({
           setRateLimitCountdown(err.info.retryAfterSeconds);
         }
       } else {
+        const detail =
+          err instanceof Error && err.message ? ` (${err.message})` : '';
+        console.warn('[VoiceScript AI] stopAndProcess error:', err);
         setErrorBanner(
           uiLang === 'vi'
-            ? 'Không thể hoàn tất ghi âm hoặc kết nối máy chủ AI. Vui lòng thử lại.'
-            : 'Could not finish recording or reach AI server. Please try again.'
+            ? `Không thể hoàn tất ghi âm hoặc kết nối máy chủ AI${detail}. Vui lòng thử lại.`
+            : `Could not finish recording or reach AI server${detail}. Please try again.`
         );
       }
     } finally {
@@ -129,27 +142,39 @@ export function HomeScreen({
 
   const beginRecording = useCallback(async () => {
     setErrorBanner(null);
-    await setAudioModeAsync({
-      allowsRecording: true,
-      playsInSilentMode: true
-    });
-    await recorder.prepareToRecordAsync();
-    recorder.record();
+    try {
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true
+      });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
 
-    elapsedRef.current = 0;
-    setElapsedSeconds(0);
-    setIsRecording(true);
+      elapsedRef.current = 0;
+      setElapsedSeconds(0);
+      setIsRecording(true);
 
-    stopTimer();
-    timerRef.current = setInterval(() => {
-      elapsedRef.current += 1;
-      setElapsedSeconds(elapsedRef.current);
+      stopTimer();
+      timerRef.current = setInterval(() => {
+        elapsedRef.current += 1;
+        setElapsedSeconds(elapsedRef.current);
 
-      if (shouldAutoStopRecording(elapsedRef.current, quota.maxDurationSeconds)) {
-        void stopAndProcess();
-      }
-    }, 1000);
-  }, [quota.maxDurationSeconds, recorder, stopAndProcess, stopTimer]);
+        if (shouldAutoStopRecording(elapsedRef.current, quota.maxDurationSeconds)) {
+          void stopAndProcess();
+        }
+      }, 1000);
+    } catch (err: unknown) {
+      const detail =
+        err instanceof Error && err.message ? ` (${err.message})` : '';
+      console.warn('[VoiceScript AI] beginRecording error:', err);
+      setIsRecording(false);
+      setErrorBanner(
+        uiLang === 'vi'
+          ? `Không thể khởi động Micro${detail}. Vui lòng thử lại.`
+          : `Could not start microphone recording${detail}. Please try again.`
+      );
+    }
+  }, [quota.maxDurationSeconds, recorder, stopAndProcess, stopTimer, uiLang]);
 
   useEffect(() => {
     return () => {
@@ -203,7 +228,11 @@ export function HomeScreen({
   const maxMinutes = Math.round(quota.maxDurationSeconds / 60);
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
       <QuotaBanner
         quota={quota}
         uiLang={uiLang}
@@ -331,16 +360,20 @@ export function HomeScreen({
         onAllow={handleAllowMicrophone}
         onClose={() => setMicModalVisible(false)}
       />
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.bg
+  },
+  scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 18,
     paddingTop: 12,
+    paddingBottom: 24,
     gap: 14
   },
   langCard: {

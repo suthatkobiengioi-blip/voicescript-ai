@@ -1,7 +1,7 @@
 import { PlanPolicy, PlanTier } from '../types/domain';
 
 export const DEFAULT_GCP_PROJECT_ID = 'project-06e7aa23-67ed-4e16-802';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
 export const RATE_LIMIT_WINDOW_MS = 60_000; // 1 AI request per minute per account
 export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB hard upload ceiling
 
@@ -77,7 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT || 8080),
     nodeEnv,
     gcpProjectId,
-    gcpLocation: env.GOOGLE_CLOUD_LOCATION || 'australia-southeast1',
+    gcpLocation: env.GOOGLE_CLOUD_LOCATION || 'global',
     geminiModel: env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
     geminiApiKey,
     useVertexAi,

@@ -265,24 +265,29 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: THEME.primary,
     borderRadius: 12,
-    paddingVertical: 13
+    paddingVertical: 13,
+    paddingHorizontal: 14
   },
   upgradeBtnText: {
     color: THEME.white,
     fontSize: 15,
-    fontWeight: '700'
+    fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center'
   },
   outlineBtn: {
     borderWidth: 1,
     borderColor: THEME.primary,
     borderRadius: 12,
     paddingVertical: 11,
+    paddingHorizontal: 14,
     alignItems: 'center'
   },
   outlineBtnText: {
     color: THEME.accent,
     fontSize: 14,
-    fontWeight: '600'
+    fontWeight: '600',
+    textAlign: 'center'
   },
   langRow: {
     flexDirection: 'row',
@@ -326,12 +331,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
     borderRadius: 12,
-    paddingVertical: 13
+    paddingVertical: 13,
+    paddingHorizontal: 14
   },
   signOutText: {
     color: THEME.textPrimary,
     fontSize: 15,
-    fontWeight: '600'
+    fontWeight: '600',
+    flexShrink: 1
   },
   dangerCard: {
     backgroundColor: 'rgba(239, 68, 68, 0.08)',
@@ -354,11 +361,14 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: THEME.danger,
     borderRadius: 12,
-    paddingVertical: 13
+    paddingVertical: 13,
+    paddingHorizontal: 14
   },
   deleteBtnText: {
     color: THEME.white,
     fontSize: 15,
-    fontWeight: '700'
+    fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center'
   }
 });

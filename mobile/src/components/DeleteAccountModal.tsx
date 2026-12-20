@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -39,7 +41,10 @@ export function DeleteAccountModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <View style={styles.card}>
           <Text style={styles.title}>{t.deleteAccount.title}</Text>
           <Text style={styles.warning}>{t.deleteAccount.warning}</Text>
@@ -78,7 +83,7 @@ export function DeleteAccountModal({
             <Text style={styles.cancelBtnText}>{t.deleteAccount.cancelBtn}</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -108,12 +108,15 @@ const styles = StyleSheet.create({
   },
   footerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between'
+    justifyContent: 'space-between',
+    gap: 8
   },
   hintText: {
     color: THEME.textSecondary,
-    fontSize: 12
+    fontSize: 12,
+    flexShrink: 1
   },
   upgradePill: {
     backgroundColor: 'rgba(99, 102, 241, 0.2)',

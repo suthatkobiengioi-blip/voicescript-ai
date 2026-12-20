@@ -152,10 +152,25 @@ export class AuthService {
         let displayName: string;
 
         if (this.config.authMode === 'firebase') {
-          const decoded = await admin.auth().verifyIdToken(token);
-          uid = decoded.uid;
-          email = decoded.email || `${uid}@voicescript.local`;
-          displayName = decoded.name || email.split('@')[0];
+          try {
+            const decoded = await admin.auth().verifyIdToken(token);
+            uid = decoded.uid;
+            email = decoded.email || `${uid}@voicescript.local`;
+            displayName = decoded.name || email.split('@')[0];
+          } catch (tokenErr: unknown) {
+            console.warn(
+              '[VoiceScript AI Auth] Firebase token verification failed:',
+              tokenErr
+            );
+            res.status(401).json({
+              error: {
+                code: 'UNAUTHORIZED',
+                message: 'Xác thực thất bại. Vui lòng đăng nhập lại.',
+                messageEn: 'Authentication failed. Please sign in again.'
+              }
+            });
+            return;
+          }
         } else {
           const decoded = this.verifyLocalToken(token);
           if (!decoded) {
@@ -210,14 +225,9 @@ export class AuthService {
 
         req.authUser = user;
         next();
-      } catch {
-        res.status(401).json({
-          error: {
-            code: 'UNAUTHORIZED',
-            message: 'Xác thực thất bại. Vui lòng đăng nhập lại.',
-            messageEn: 'Authentication failed. Please sign in again.'
-          }
-        });
+      } catch (err: unknown) {
+        console.error('[VoiceScript AI Auth] Storage/middleware error:', err);
+        next(err);
       }
     };
   }

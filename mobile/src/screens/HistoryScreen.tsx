@@ -100,7 +100,10 @@ export function HistoryScreen({
                     {dateStr} • {formatSeconds(item.durationSeconds)}
                   </Text>
                 </View>
-                <TouchableOpacity onPress={() => confirmDelete(item.id)}>
+                <TouchableOpacity
+                  onPress={() => confirmDelete(item.id)}
+                  hitSlop={8}
+                >
                   <Ionicons
                     name="trash-outline"
                     size={18}
@@ -123,7 +126,7 @@ export function HistoryScreen({
                     size={14}
                     color={THEME.accent}
                   />
-                  <Text style={styles.copyChipText}>
+                  <Text style={styles.copyChipText} numberOfLines={1}>
                     {copiedKey === scriptKey
                       ? t.history.copied
                       : t.history.copyScript}
@@ -139,7 +142,7 @@ export function HistoryScreen({
                     size={14}
                     color={THEME.accent}
                   />
-                  <Text style={styles.copyChipText}>
+                  <Text style={styles.copyChipText} numberOfLines={1}>
                     {copiedKey === postKey
                       ? t.history.copied
                       : t.history.copyPost}
@@ -201,7 +204,8 @@ const styles = StyleSheet.create({
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center'
+    alignItems: 'center',
+    gap: 8
   },
   badges: {
     flexDirection: 'row',
@@ -242,11 +246,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
     borderRadius: 10,
-    paddingVertical: 8
+    paddingVertical: 8,
+    paddingHorizontal: 8
   },
   copyChipText: {
     color: THEME.textPrimary,
     fontSize: 12,
-    fontWeight: '600'
+    fontWeight: '600',
+    flexShrink: 1
   }
 });

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Linking,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -38,71 +39,80 @@ export function UpgradeModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
-          <View style={styles.topRow}>
-            <View style={styles.proTag}>
-              <Ionicons name="sparkles" size={14} color={THEME.white} />
-              <Text style={styles.proTagText}>VOICESCRIPT PRO</Text>
+          <ScrollView
+            contentContainerStyle={styles.sheetContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.topRow}>
+              <View style={styles.proTag}>
+                <Ionicons name="sparkles" size={14} color={THEME.white} />
+                <Text style={styles.proTagText}>VOICESCRIPT PRO</Text>
+              </View>
+              <TouchableOpacity
+                onPress={onClose}
+                hitSlop={8}
+                accessibilityLabel={t.upgrade.closeBtn}
+              >
+                <Ionicons name="close" size={24} color={THEME.textSecondary} />
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity onPress={onClose} accessibilityLabel={t.upgrade.closeBtn}>
-              <Ionicons name="close" size={24} color={THEME.textSecondary} />
-            </TouchableOpacity>
-          </View>
 
-          <Text style={styles.title}>{t.upgrade.title}</Text>
-          <Text style={styles.price}>{t.upgrade.price}</Text>
-          <Text style={styles.subtitle}>{t.upgrade.subtitle}</Text>
+            <Text style={styles.title}>{t.upgrade.title}</Text>
+            <Text style={styles.price}>{t.upgrade.price}</Text>
+            <Text style={styles.subtitle}>{t.upgrade.subtitle}</Text>
 
-          <View style={styles.featureList}>
-            {[t.upgrade.feature1, t.upgrade.feature2, t.upgrade.feature3].map(
-              (feature) => (
-                <View key={feature} style={styles.featureRow}>
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={20}
-                    color={THEME.success}
-                  />
-                  <Text style={styles.featureText}>{feature}</Text>
-                </View>
-              )
-            )}
-          </View>
+            <View style={styles.featureList}>
+              {[t.upgrade.feature1, t.upgrade.feature2, t.upgrade.feature3].map(
+                (feature) => (
+                  <View key={feature} style={styles.featureRow}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color={THEME.success}
+                    />
+                    <Text style={styles.featureText}>{feature}</Text>
+                  </View>
+                )
+              )}
+            </View>
 
-          <View style={styles.fairUseBox}>
-            <Text style={styles.fairUseTitle}>{t.upgrade.fairUseTitle}</Text>
-            <Text style={styles.fairUseBody}>{t.upgrade.fairUseBody}</Text>
-          </View>
+            <View style={styles.fairUseBox}>
+              <Text style={styles.fairUseTitle}>{t.upgrade.fairUseTitle}</Text>
+              <Text style={styles.fairUseBody}>{t.upgrade.fairUseBody}</Text>
+            </View>
 
-          <TouchableOpacity
-            style={[styles.primaryBtn, loading && styles.disabledBtn]}
-            onPress={onSubscribe}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color={THEME.white} />
-            ) : (
-              <Text style={styles.primaryBtnText}>{t.upgrade.subscribeBtn}</Text>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.secondaryBtn}
-            onPress={onRestore}
-            disabled={loading}
-          >
-            <Text style={styles.secondaryBtnText}>{t.upgrade.restoreBtn}</Text>
-          </TouchableOpacity>
-
-          <View style={styles.legalRow}>
             <TouchableOpacity
-              onPress={() => Linking.openURL(legal.privacyPolicyUrl)}
+              style={[styles.primaryBtn, loading && styles.disabledBtn]}
+              onPress={onSubscribe}
+              disabled={loading}
             >
-              <Text style={styles.legalLink}>{t.settings.privacyPolicy}</Text>
+              {loading ? (
+                <ActivityIndicator color={THEME.white} />
+              ) : (
+                <Text style={styles.primaryBtnText}>{t.upgrade.subscribeBtn}</Text>
+              )}
             </TouchableOpacity>
-            <Text style={styles.legalSep}>•</Text>
-            <TouchableOpacity onPress={() => Linking.openURL(legal.termsOfUseUrl)}>
-              <Text style={styles.legalLink}>{t.settings.termsOfUse}</Text>
+
+            <TouchableOpacity
+              style={styles.secondaryBtn}
+              onPress={onRestore}
+              disabled={loading}
+            >
+              <Text style={styles.secondaryBtnText}>{t.upgrade.restoreBtn}</Text>
             </TouchableOpacity>
-          </View>
+
+            <View style={styles.legalRow}>
+              <TouchableOpacity
+                onPress={() => Linking.openURL(legal.privacyPolicyUrl)}
+              >
+                <Text style={styles.legalLink}>{t.settings.privacyPolicy}</Text>
+              </TouchableOpacity>
+              <Text style={styles.legalSep}>•</Text>
+              <TouchableOpacity onPress={() => Linking.openURL(legal.termsOfUseUrl)}>
+                <Text style={styles.legalLink}>{t.settings.termsOfUse}</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -121,7 +131,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     borderWidth: 1,
     borderColor: THEME.border,
+    maxHeight: '90%'
+  },
+  sheetContent: {
     padding: 20,
+    paddingBottom: 32,
     gap: 12
   },
   topRow: {
@@ -192,6 +206,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.primary,
     borderRadius: 14,
     paddingVertical: 14,
+    paddingHorizontal: 16,
     alignItems: 'center'
   },
   disabledBtn: {
@@ -200,7 +215,8 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     color: THEME.white,
     fontSize: 16,
-    fontWeight: '700'
+    fontWeight: '700',
+    textAlign: 'center'
   },
   secondaryBtn: {
     paddingVertical: 10,
@@ -213,15 +229,20 @@ const styles = StyleSheet.create({
   },
   legalRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
+    columnGap: 8,
+    rowGap: 6,
+    paddingHorizontal: 4,
     marginBottom: 8
   },
   legalLink: {
     color: THEME.textMuted,
     fontSize: 11,
-    textDecorationLine: 'underline'
+    textDecorationLine: 'underline',
+    textAlign: 'center',
+    flexShrink: 1
   },
   legalSep: {
     color: THEME.textMuted,

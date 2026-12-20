@@ -90,6 +90,59 @@ export class VoiceScriptApiClient {
     return this.parseJsonOrThrow(res);
   }
 
+  private uploadMultipartViaXhr<T>(
+    url: string,
+    formData: FormData
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.timeout = 90_000;
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (this.token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${this.token}`);
+      }
+
+      xhr.onload = () => {
+        let data: { error?: ApiErrorInfo };
+        try {
+          data = xhr.responseText
+            ? (JSON.parse(xhr.responseText) as { error?: ApiErrorInfo })
+            : {};
+        } catch {
+          data = {};
+        }
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data as T);
+          return;
+        }
+
+        reject(
+          new ApiClientError(xhr.status, {
+            code: data.error?.code || 'INTERNAL_ERROR',
+            message:
+              data.error?.message ||
+              `Lỗi kết nối máy chủ (HTTP ${xhr.status}).`,
+            messageEn: data.error?.messageEn,
+            retryAfterSeconds: data.error?.retryAfterSeconds,
+            details: data.error?.details
+          })
+        );
+      };
+
+      xhr.onerror = () => {
+        reject(new Error('Network error while uploading audio recording.'));
+      };
+
+      xhr.ontimeout = () => {
+        reject(new Error('Audio upload timed out. Please try again.'));
+      };
+
+      xhr.send(formData);
+    });
+  }
+
   async processVoiceRecording(params: {
     audioUri?: string | null;
     durationSeconds: number;
@@ -98,10 +151,23 @@ export class VoiceScriptApiClient {
   }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
     const formData = new FormData();
     formData.append('outputLanguage', params.outputLanguage);
-    formData.append('durationSeconds', String(Math.max(1, Math.round(params.durationSeconds))));
+    formData.append(
+      'durationSeconds',
+      String(Math.max(1, Math.round(params.durationSeconds)))
+    );
+
+    const endpoint = `${this.baseUrl}/api/voice/process`;
 
     if (params.audioUri) {
-      const extension = params.audioUri.split('.').pop()?.toLowerCase() || 'm4a';
+      const cleanUri = params.audioUri.trim();
+      const withoutQuery = cleanUri.split('?')[0];
+      const extCandidate = withoutQuery.includes('.')
+        ? withoutQuery.split('.').pop()?.toLowerCase()
+        : undefined;
+      const extension =
+        extCandidate && /^[a-z0-9]{2,5}$/.test(extCandidate)
+          ? extCandidate
+          : 'm4a';
       const mimeType =
         extension === 'wav'
           ? 'audio/wav'
@@ -111,16 +177,39 @@ export class VoiceScriptApiClient {
               ? 'audio/mpeg'
               : 'audio/mp4';
 
+      // Web MediaRecorder returns blob: URLs; fetch as a real Blob for standard fetch()
+      if (cleanUri.startsWith('blob:')) {
+        const blobRes = await fetch(cleanUri);
+        const audioBlob = await blobRes.blob();
+        formData.append('audio', audioBlob, `recording.${extension}`);
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: this.authHeaders(),
+          body: formData
+        });
+        return this.parseJsonOrThrow(res);
+      }
+
+      const normalizedUri =
+        cleanUri.startsWith('/') ? `file://${cleanUri}` : cleanUri;
+
       formData.append('audio', {
-        uri: params.audioUri,
+        uri: normalizedUri,
         name: `recording.${extension}`,
         type: mimeType
       } as unknown as Blob);
+
+      // Expo SDK 58 replaces global fetch with expo/fetch, which rejects React Native
+      // FormData { uri, name, type } parts. XMLHttpRequest routes through RCTNetworking
+      // and natively streams local file:// recordings on iOS and Android (including Expo Go).
+      if (typeof XMLHttpRequest !== 'undefined') {
+        return this.uploadMultipartViaXhr(endpoint, formData);
+      }
     } else if (params.demoTranscript) {
       formData.append('demoTranscript', params.demoTranscript);
     }
 
-    const res = await fetch(`${this.baseUrl}/api/voice/process`, {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: this.authHeaders(),
       body: formData

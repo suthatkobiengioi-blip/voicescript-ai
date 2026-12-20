@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router, Request, Response } from 'express';
+import { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import {
@@ -14,6 +14,14 @@ import { GeminiGenerator } from '../services/geminiService';
 import { QuotaError, QuotaService } from '../services/quotaService';
 import { StorageRepository } from '../storage/storageRepository';
 import { GeneratedScriptItem, OutputLanguage } from '../types/domain';
+
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<void>
+): RequestHandler {
+  return (req, res, next) => {
+    void fn(req, res, next).catch(next);
+  };
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -67,49 +75,52 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
    * Local/sandbox authentication endpoint for Expo Go & automated QA tests.
    * Production Google Cloud deployments verify Firebase Auth ID tokens directly.
    */
-  router.post('/auth/session', async (req: Request, res: Response) => {
-    if (config.authMode === 'firebase') {
-      res.status(400).json({
-        error: {
-          code: 'INVALID_INPUT',
-          message:
-            'Môi trường Production sử dụng Firebase Auth. Vui lòng gửi Firebase ID Token.',
-          messageEn:
-            'Production uses Firebase Auth. Please authenticate with a Firebase ID Token.'
-        }
-      });
-      return;
-    }
-
-    const parsed = localSessionSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: {
-          code: 'INVALID_INPUT',
-          message: 'Địa chỉ email không hợp lệ.',
-          messageEn: 'Please provide a valid email address.'
-        }
-      });
-      return;
-    }
-
-    const { user, token } = await authService.createOrSignInLocalUser(
-      parsed.data.email,
-      parsed.data.displayName
-    );
-    const quota = await quotaService.getQuotaSnapshot(user);
-
-    res.status(200).json({
-      token,
-      user,
-      quota,
-      policies: PLAN_POLICIES,
-      legal: {
-        privacyPolicyUrl: config.privacyPolicyUrl,
-        termsOfUseUrl: config.termsOfUseUrl
+  router.post(
+    '/auth/session',
+    asyncHandler(async (req: Request, res: Response) => {
+      if (config.authMode === 'firebase') {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Môi trường Production sử dụng Firebase Auth. Vui lòng gửi Firebase ID Token.',
+            messageEn:
+              'Production uses Firebase Auth. Please authenticate with a Firebase ID Token.'
+          }
+        });
+        return;
       }
-    });
-  });
+
+      const parsed = localSessionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Địa chỉ email không hợp lệ.',
+            messageEn: 'Please provide a valid email address.'
+          }
+        });
+        return;
+      }
+
+      const { user, token } = await authService.createOrSignInLocalUser(
+        parsed.data.email,
+        parsed.data.displayName
+      );
+      const quota = await quotaService.getQuotaSnapshot(user);
+
+      res.status(200).json({
+        token,
+        user,
+        quota,
+        policies: PLAN_POLICIES,
+        legal: {
+          privacyPolicyUrl: config.privacyPolicyUrl,
+          termsOfUseUrl: config.termsOfUseUrl
+        }
+      });
+    })
+  );
 
   /**
    * Public RevenueCat server-to-server webhook for Apple App Store & Google Play
@@ -117,7 +128,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
    */
   router.post(
     '/subscription/webhook/revenuecat',
-    async (req: Request, res: Response) => {
+    asyncHandler(async (req: Request, res: Response) => {
       if (config.revenueCatWebhookSecret) {
         const authHeader = req.headers.authorization || '';
         if (authHeader !== `Bearer ${config.revenueCatWebhookSecret}`) {
@@ -174,26 +185,29 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       }
 
       res.status(200).json({ received: true });
-    }
+    })
   );
 
   // All routes below require authenticated user
   router.use(authService.middleware());
 
-  router.get('/me', async (req: Request, res: Response) => {
-    const user = req.authUser!;
-    const quota = await quotaService.getQuotaSnapshot(user);
+  router.get(
+    '/me',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const quota = await quotaService.getQuotaSnapshot(user);
 
-    res.status(200).json({
-      user,
-      quota,
-      policies: PLAN_POLICIES,
-      legal: {
-        privacyPolicyUrl: config.privacyPolicyUrl,
-        termsOfUseUrl: config.termsOfUseUrl
-      }
-    });
-  });
+      res.status(200).json({
+        user,
+        quota,
+        policies: PLAN_POLICIES,
+        legal: {
+          privacyPolicyUrl: config.privacyPolicyUrl,
+          termsOfUseUrl: config.termsOfUseUrl
+        }
+      });
+    })
+  );
 
   /**
    * Core AI voice-to-script endpoint:
@@ -234,7 +248,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         next();
       });
     },
-    async (req: Request, res: Response) => {
+    asyncHandler(async (req: Request, res: Response) => {
       const user = req.authUser!;
       const parsed = processBodySchema.safeParse(req.body);
       if (!parsed.success) {
@@ -313,6 +327,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           return;
         }
 
+        console.error('[VoiceScript AI Backend] /voice/process error:', err);
+
         // Roll back quota slot if Gemini failed after reservation
         if (reservedMonthKey) {
           await quotaService.releaseQuota(user.uid, reservedMonthKey);
@@ -328,118 +344,133 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           }
         });
       }
-    }
+    })
   );
 
-  router.get('/history', async (req: Request, res: Response) => {
-    const user = req.authUser!;
-    const items = await storage.listScripts(user.uid, 100);
-    res.status(200).json({ items });
-  });
+  router.get(
+    '/history',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const items = await storage.listScripts(user.uid, 100);
+      res.status(200).json({ items });
+    })
+  );
 
-  router.get('/history/:id', async (req: Request, res: Response) => {
-    const user = req.authUser!;
-    const item = await storage.getScript(user.uid, String(req.params.id));
-    if (!item) {
-      res.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Không tìm thấy bản ghi này.',
-          messageEn: 'Script not found.'
-        }
-      });
-      return;
-    }
-    res.status(200).json({ item });
-  });
+  router.get(
+    '/history/:id',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const item = await storage.getScript(user.uid, String(req.params.id));
+      if (!item) {
+        res.status(404).json({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Không tìm thấy bản ghi này.',
+            messageEn: 'Script not found.'
+          }
+        });
+        return;
+      }
+      res.status(200).json({ item });
+    })
+  );
 
-  router.delete('/history/:id', async (req: Request, res: Response) => {
-    const user = req.authUser!;
-    const deleted = await storage.deleteScript(user.uid, String(req.params.id));
-    if (!deleted) {
-      res.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Không tìm thấy bản ghi để xóa.',
-          messageEn: 'Script not found.'
-        }
-      });
-      return;
-    }
-    res.status(200).json({ deleted: true });
-  });
+  router.delete(
+    '/history/:id',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const deleted = await storage.deleteScript(user.uid, String(req.params.id));
+      if (!deleted) {
+        res.status(404).json({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Không tìm thấy bản ghi để xóa.',
+            messageEn: 'Script not found.'
+          }
+        });
+        return;
+      }
+      res.status(200).json({ deleted: true });
+    })
+  );
 
   /**
    * Synchronize In-App Purchase entitlement from Apple App Store / Google Play / RevenueCat.
    * Strictly rejects external payment gateways; sandbox mode is disabled in production.
    */
-  router.post('/subscription/sync', async (req: Request, res: Response) => {
-    const user = req.authUser!;
-    const parsed = iapSyncSchema.safeParse(req.body);
+  router.post(
+    '/subscription/sync',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = iapSyncSchema.safeParse(req.body);
 
-    if (!parsed.success) {
-      res.status(400).json({
-        error: {
-          code: 'INVALID_INPUT',
-          message:
-            'Chỉ hỗ trợ thanh toán In-App Purchase chuẩn của Apple App Store và Google Play.',
-          messageEn:
-            'Only official Apple App Store and Google Play In-App Purchases are supported.'
-        }
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Chỉ hỗ trợ thanh toán In-App Purchase chuẩn của Apple App Store và Google Play.',
+            messageEn:
+              'Only official Apple App Store and Google Play In-App Purchases are supported.'
+          }
+        });
+        return;
+      }
+
+      if (parsed.data.provider === 'sandbox' && config.nodeEnv === 'production') {
+        res.status(403).json({
+          error: {
+            code: 'UNAUTHORIZED',
+            message: 'Không cho phép chế độ nâng cấp thử nghiệm trên môi trường Production.',
+            messageEn: 'Sandbox plan switching is disabled in production.'
+          }
+        });
+        return;
+      }
+
+      const updatedUser = await storage.updateUserPlan(
+        user.uid,
+        parsed.data.plan,
+        parsed.data.provider,
+        parsed.data.expiresAt ?? null
+      );
+
+      if (!updatedUser) {
+        res.status(404).json({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Không tìm thấy tài khoản.',
+            messageEn: 'Account not found.'
+          }
+        });
+        return;
+      }
+
+      const quota = await quotaService.getQuotaSnapshot(updatedUser);
+      res.status(200).json({
+        user: updatedUser,
+        quota
       });
-      return;
-    }
-
-    if (parsed.data.provider === 'sandbox' && config.nodeEnv === 'production') {
-      res.status(403).json({
-        error: {
-          code: 'UNAUTHORIZED',
-          message: 'Không cho phép chế độ nâng cấp thử nghiệm trên môi trường Production.',
-          messageEn: 'Sandbox plan switching is disabled in production.'
-        }
-      });
-      return;
-    }
-
-    const updatedUser = await storage.updateUserPlan(
-      user.uid,
-      parsed.data.plan,
-      parsed.data.provider,
-      parsed.data.expiresAt ?? null
-    );
-
-    if (!updatedUser) {
-      res.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Không tìm thấy tài khoản.',
-          messageEn: 'Account not found.'
-        }
-      });
-      return;
-    }
-
-    const quota = await quotaService.getQuotaSnapshot(updatedUser);
-    res.status(200).json({
-      user: updatedUser,
-      quota
-    });
-  });
+    })
+  );
 
   /**
    * Permanent Account Deletion (Apple Guideline 5.1.1(v) & Google Play compliant).
    */
-  router.delete('/account', async (req: Request, res: Response) => {
-    const user = req.authUser!;
-    await accountService.deleteAccount(user.uid);
-    res.status(200).json({
-      deleted: true,
-      message:
-        'Tài khoản và toàn bộ lịch sử dữ liệu của bạn đã được xóa vĩnh viễn.',
-      messageEn:
-        'Your account and all associated data have been permanently deleted.'
-    });
-  });
+  router.delete(
+    '/account',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      await accountService.deleteAccount(user.uid);
+      res.status(200).json({
+        deleted: true,
+        message:
+          'Tài khoản và toàn bộ lịch sử dữ liệu của bạn đã được xóa vĩnh viễn.',
+        messageEn:
+          'Your account and all associated data have been permanently deleted.'
+      });
+    })
+  );
 
   return router;
 }

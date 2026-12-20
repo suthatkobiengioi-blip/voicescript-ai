@@ -80,6 +80,28 @@ export function createVoiceScriptApp(
     })
   );
 
+  // Global error handler prevents Express 4 async rejections from crashing the process (HTTP 503)
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error('[VoiceScript AI Backend] Unhandled request error:', err);
+      if (res.headersSent) return;
+      res.status(500).json({
+        error: {
+          code: 'INTERNAL_ERROR',
+          message:
+            'Máy chủ gặp sự cố tạm thời khi xử lý yêu cầu. Vui lòng thử lại sau.',
+          messageEn:
+            'Server encountered an internal error while processing your request. Please try again.'
+        }
+      });
+    }
+  );
+
   return {
     app,
     config,
