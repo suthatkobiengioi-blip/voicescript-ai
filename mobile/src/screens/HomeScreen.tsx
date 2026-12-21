@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Keyboard,
@@ -29,6 +28,11 @@ import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { ApiClientError, VoiceScriptApiClient } from '../services/apiClient';
 import {
+  advanceProcessingProgress,
+  computeUploadProgressPercent,
+  UPLOAD_PROGRESS_START
+} from '../services/progressHelpers';
+import {
   formatSeconds,
   shouldAutoStopRecording
 } from '../services/quotaHelpers';
@@ -42,6 +46,8 @@ import {
 
 const MAX_TEXT_CHARS = 8000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const PROGRESS_TICK_MS = 180;
+const COMPLETE_FLASH_MS = 220;
 
 interface SelectedImageAsset {
   uri: string;
@@ -73,6 +79,7 @@ export function HomeScreen({
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingProgress, setProcessingProgress] = useState(0);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [rateLimitCountdown, setRateLimitCountdown] = useState(0);
   const [micModalVisible, setMicModalVisible] = useState(false);
@@ -84,6 +91,9 @@ export function HomeScreen({
   );
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const progressRef = useRef(0);
+  const progressTicksRef = useRef(0);
   const elapsedRef = useRef(0);
   const stoppingRef = useRef(false);
 
@@ -101,6 +111,55 @@ export function HomeScreen({
       timerRef.current = null;
     }
   }, []);
+
+  const clearProgressTimer = useCallback(() => {
+    if (progressTimerRef.current) {
+      clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+  }, []);
+
+  const startProcessingProgress = useCallback(() => {
+    clearProgressTimer();
+    progressTicksRef.current = 0;
+    progressRef.current = UPLOAD_PROGRESS_START;
+    setProcessingProgress(UPLOAD_PROGRESS_START);
+
+    progressTimerRef.current = setInterval(() => {
+      progressTicksRef.current += 1;
+      const next = advanceProcessingProgress(
+        progressRef.current,
+        progressTicksRef.current
+      );
+      if (next !== progressRef.current) {
+        progressRef.current = next;
+        setProcessingProgress(next);
+      }
+    }, PROGRESS_TICK_MS);
+  }, [clearProgressTimer]);
+
+  const handleUploadProgress = useCallback((loaded: number, total: number) => {
+    const mapped = computeUploadProgressPercent(loaded, total);
+    if (mapped > progressRef.current) {
+      progressRef.current = mapped;
+      setProcessingProgress(mapped);
+    }
+  }, []);
+
+  const completeProcessingProgress = useCallback(async () => {
+    clearProgressTimer();
+    progressRef.current = 100;
+    setProcessingProgress(100);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, COMPLETE_FLASH_MS);
+    });
+  }, [clearProgressTimer]);
+
+  const resetProcessingProgress = useCallback(() => {
+    clearProgressTimer();
+    progressRef.current = 0;
+    setProcessingProgress(0);
+  }, [clearProgressTimer]);
 
   const handleApiError = useCallback(
     (err: unknown, fallbackVi: string, fallbackEn: string) => {
@@ -168,6 +227,7 @@ export function HomeScreen({
     setIsRecording(false);
     setIsProcessing(true);
     setErrorBanner(null);
+    startProcessingProgress();
 
     try {
       await recorder.stop();
@@ -186,23 +246,38 @@ export function HomeScreen({
       const response = await api.processVoiceRecording({
         audioUri: recordedUri,
         durationSeconds: recordedSeconds,
-        outputLanguage
+        outputLanguage,
+        onUploadProgress: handleUploadProgress
       });
 
+      await completeProcessingProgress();
       setElapsedSeconds(0);
       elapsedRef.current = 0;
       onResultReady(response.script, response.quota);
     } catch (err: unknown) {
+      resetProcessingProgress();
       handleApiError(
         err,
         'Không thể hoàn tất ghi âm hoặc kết nối máy chủ AI. Vui lòng thử lại',
         'Could not finish recording or reach AI server. Please try again'
       );
     } finally {
+      resetProcessingProgress();
       setIsProcessing(false);
       stoppingRef.current = false;
     }
-  }, [api, handleApiError, onResultReady, outputLanguage, recorder, stopTimer]);
+  }, [
+    api,
+    completeProcessingProgress,
+    handleApiError,
+    handleUploadProgress,
+    onResultReady,
+    outputLanguage,
+    recorder,
+    resetProcessingProgress,
+    startProcessingProgress,
+    stopTimer
+  ]);
 
   const beginRecording = useCallback(async () => {
     setErrorBanner(null);
@@ -243,8 +318,9 @@ export function HomeScreen({
   useEffect(() => {
     return () => {
       stopTimer();
+      clearProgressTimer();
     };
-  }, [stopTimer]);
+  }, [clearProgressTimer, stopTimer]);
 
   const handleSwitchMode = (mode: ContentInputType) => {
     if (isRecording || isProcessing || mode === inputMode) return;
@@ -296,21 +372,25 @@ export function HomeScreen({
 
     setIsProcessing(true);
     setErrorBanner(null);
+    startProcessingProgress();
 
     try {
       const response = await api.processTextContent({
         text: trimmed,
         outputLanguage
       });
+      await completeProcessingProgress();
       setRawText('');
       onResultReady(response.script, response.quota);
     } catch (err: unknown) {
+      resetProcessingProgress();
       handleApiError(
         err,
         'Không thể xử lý văn bản hoặc kết nối máy chủ AI. Vui lòng thử lại',
         'Could not process text or reach AI server. Please try again'
       );
     } finally {
+      resetProcessingProgress();
       setIsProcessing(false);
     }
   };
@@ -413,23 +493,28 @@ export function HomeScreen({
 
     setIsProcessing(true);
     setErrorBanner(null);
+    startProcessingProgress();
 
     try {
       const response = await api.processImageContent({
         imageUri: selectedImage.uri,
         mimeType: selectedImage.mimeType,
         fileName: selectedImage.fileName,
-        outputLanguage
+        outputLanguage,
+        onUploadProgress: handleUploadProgress
       });
+      await completeProcessingProgress();
       setSelectedImage(null);
       onResultReady(response.script, response.quota);
     } catch (err: unknown) {
+      resetProcessingProgress();
       handleApiError(
         err,
         'Không thể đọc chữ trong ảnh hoặc kết nối máy chủ AI. Vui lòng thử lại',
         'Could not process image OCR or reach AI server. Please try again'
       );
     } finally {
+      resetProcessingProgress();
       setIsProcessing(false);
     }
   };
@@ -443,6 +528,28 @@ export function HomeScreen({
         : t.home.processingSubtitle;
 
   const isFreeExhausted = quota.isExhausted && quota.plan === 'free';
+
+  const renderInlineProgressCard = () => (
+    <View style={styles.inlineProgressBox}>
+      <View style={styles.inlineCircleOuter}>
+        <View style={styles.inlineCircleInner}>
+          <Text style={styles.inlineProgressNumber} numberOfLines={1}>
+            {processingProgress}%
+          </Text>
+        </View>
+      </View>
+      <Text style={styles.processingTitle}>{t.home.processingTitle}</Text>
+      <Text style={styles.processingSubtitle}>{processingSubtitle}</Text>
+      <View style={styles.progressTrack}>
+        <View
+          style={[
+            styles.progressFill,
+            { width: `${Math.min(100, Math.max(0, processingProgress))}%` }
+          ]}
+        />
+      </View>
+    </View>
+  );
 
   return (
     <KeyboardAvoidingView
@@ -567,7 +674,8 @@ export function HomeScreen({
               style={[
                 styles.outerRing,
                 isRecording && styles.outerRingActive,
-                quota.isExhausted && styles.outerRingDisabled
+                isProcessing && styles.outerRingProcessing,
+                quota.isExhausted && !isProcessing && styles.outerRingDisabled
               ]}
             >
               <TouchableOpacity
@@ -581,11 +689,17 @@ export function HomeScreen({
                 disabled={isProcessing}
                 accessibilityRole="button"
                 accessibilityLabel={
-                  isRecording ? t.home.tapToStop : t.home.tapToRecord
+                  isProcessing
+                    ? `${t.home.processingTitle} ${processingProgress}%`
+                    : isRecording
+                      ? t.home.tapToStop
+                      : t.home.tapToRecord
                 }
               >
                 {isProcessing ? (
-                  <ActivityIndicator size="large" color={THEME.white} />
+                  <Text style={styles.circleProgressText} numberOfLines={1}>
+                    {processingProgress}%
+                  </Text>
                 ) : (
                   <Ionicons
                     name={isRecording ? 'stop' : 'mic'}
@@ -604,6 +718,16 @@ export function HomeScreen({
                 <Text style={styles.processingSubtitle}>
                   {processingSubtitle}
                 </Text>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${Math.min(100, Math.max(0, processingProgress))}%`
+                      }
+                    ]}
+                  />
+                </View>
               </View>
             ) : (
               <Text style={styles.promptLabel}>
@@ -643,35 +767,26 @@ export function HomeScreen({
               editable={!isProcessing}
             />
 
-            <TouchableOpacity
-              style={[
-                styles.primaryActionBtn,
-                (isProcessing || rateLimitCountdown > 0) &&
-                  styles.primaryActionBtnDisabled
-              ]}
-              onPress={handleSubmitText}
-              disabled={isProcessing}
-              accessibilityRole="button"
-            >
-              {isProcessing ? (
-                <ActivityIndicator size="small" color={THEME.white} />
-              ) : (
+            {isProcessing ? (
+              renderInlineProgressCard()
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.primaryActionBtn,
+                  rateLimitCountdown > 0 && styles.primaryActionBtnDisabled
+                ]}
+                onPress={handleSubmitText}
+                disabled={isProcessing}
+                accessibilityRole="button"
+              >
                 <Ionicons name="sparkles" size={18} color={THEME.white} />
-              )}
-              <Text style={styles.primaryActionText}>
-                {isProcessing
-                  ? t.home.processingTitle
-                  : isFreeExhausted
+                <Text style={styles.primaryActionText}>
+                  {isFreeExhausted
                     ? t.home.quotaExhaustedCta
                     : t.home.generateBtn}
-              </Text>
-            </TouchableOpacity>
-
-            {isProcessing ? (
-              <Text style={styles.processingSubtitle}>
-                {processingSubtitle}
-              </Text>
-            ) : null}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : null}
 
@@ -738,37 +853,29 @@ export function HomeScreen({
               </View>
             ) : null}
 
-            <TouchableOpacity
-              style={[
-                styles.primaryActionBtn,
-                (!selectedImage && !isFreeExhausted) &&
-                  styles.primaryActionBtnMuted,
-                (isProcessing || rateLimitCountdown > 0) &&
-                  styles.primaryActionBtnDisabled
-              ]}
-              onPress={handleSubmitImage}
-              disabled={isProcessing}
-              accessibilityRole="button"
-            >
-              {isProcessing ? (
-                <ActivityIndicator size="small" color={THEME.white} />
-              ) : (
+            {isProcessing ? (
+              renderInlineProgressCard()
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.primaryActionBtn,
+                  !selectedImage &&
+                    !isFreeExhausted &&
+                    styles.primaryActionBtnMuted,
+                  rateLimitCountdown > 0 && styles.primaryActionBtnDisabled
+                ]}
+                onPress={handleSubmitImage}
+                disabled={isProcessing}
+                accessibilityRole="button"
+              >
                 <Ionicons name="scan-outline" size={18} color={THEME.white} />
-              )}
-              <Text style={styles.primaryActionText}>
-                {isProcessing
-                  ? t.home.processingTitle
-                  : isFreeExhausted
+                <Text style={styles.primaryActionText}>
+                  {isFreeExhausted
                     ? t.home.quotaExhaustedCta
                     : t.home.generateFromImageBtn}
-              </Text>
-            </TouchableOpacity>
-
-            {isProcessing ? (
-              <Text style={styles.processingSubtitle}>
-                {processingSubtitle}
-              </Text>
-            ) : null}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : null}
 
@@ -917,6 +1024,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(220, 38, 38, 0.28)',
     borderColor: THEME.recordIdle
   },
+  outerRingProcessing: {
+    backgroundColor: 'rgba(99, 102, 241, 0.18)',
+    borderColor: THEME.primary
+  },
   outerRingDisabled: {
     backgroundColor: 'rgba(100, 116, 139, 0.14)',
     borderColor: THEME.border
@@ -936,6 +1047,12 @@ const styles = StyleSheet.create({
   },
   recordButtonMuted: {
     backgroundColor: THEME.primary
+  },
+  circleProgressText: {
+    color: THEME.white,
+    fontSize: 34,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums']
   },
   promptLabel: {
     color: THEME.textPrimary,
@@ -1061,12 +1178,63 @@ const styles = StyleSheet.create({
   },
   processingBox: {
     alignItems: 'center',
-    gap: 4
+    gap: 6,
+    width: '100%'
+  },
+  inlineProgressBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: THEME.surfaceElevated,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(99, 102, 241, 0.35)',
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+    gap: 8
+  },
+  inlineCircleOuter: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    backgroundColor: 'rgba(99, 102, 241, 0.18)',
+    borderWidth: 2,
+    borderColor: THEME.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  inlineCircleInner: {
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: THEME.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  inlineProgressNumber: {
+    color: THEME.white,
+    fontSize: 22,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums']
+  },
+  progressTrack: {
+    width: '100%',
+    maxWidth: 220,
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(148, 163, 184, 0.22)',
+    overflow: 'hidden',
+    marginTop: 2
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: THEME.accent
   },
   processingTitle: {
     color: THEME.accent,
     fontSize: 15,
-    fontWeight: '700'
+    fontWeight: '700',
+    textAlign: 'center'
   },
   processingSubtitle: {
     color: THEME.textSecondary,

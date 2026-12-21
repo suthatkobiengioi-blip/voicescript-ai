@@ -59,6 +59,7 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
     const sentHeaders: Record<string, string> = {};
     let openedUrl = '';
     let sentBody: unknown = null;
+    const progressEvents: Array<[number, number]> = [];
 
     class MockXMLHttpRequest {
       status = 200;
@@ -67,6 +68,11 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
         script: { id: 'scr_img_1', inputType: 'image', outputLanguage: 'en' },
         quota: { used: 1, limit: 2 }
       });
+      upload: {
+        onprogress:
+          | ((e: { lengthComputable: boolean; loaded: number; total: number }) => void)
+          | null;
+      } = { onprogress: null };
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
       ontimeout: (() => void) | null = null;
@@ -79,6 +85,16 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
       }
       send(body: unknown) {
         sentBody = body;
+        this.upload.onprogress?.({
+          lengthComputable: true,
+          loaded: 512,
+          total: 1024
+        });
+        this.upload.onprogress?.({
+          lengthComputable: true,
+          loaded: 1024,
+          total: 1024
+        });
         this.onload?.();
       }
     }
@@ -93,7 +109,8 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
       imageUri: '/var/mobile/Containers/photo.jpg',
       mimeType: 'image/jpg',
       fileName: 'photo.jpg',
-      outputLanguage: 'en'
+      outputLanguage: 'en',
+      onUploadProgress: (loaded, total) => progressEvents.push([loaded, total])
     });
 
     expect(res.script.id).toBe('scr_img_1');
@@ -101,6 +118,10 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
     expect(openedUrl).toBe('https://voicescript-ai.cloud.run/api/content/process');
     expect(sentHeaders.Authorization).toBe('Bearer tok_img');
     expect(sentBody).toBeInstanceOf(FormData);
+    expect(progressEvents).toEqual([
+      [512, 1024],
+      [1024, 1024]
+    ]);
   });
 
   it('fetches MP3 audio bytes from POST /api/tts with Bearer auth', async () => {

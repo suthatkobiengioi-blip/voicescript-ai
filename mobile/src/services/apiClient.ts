@@ -92,7 +92,8 @@ export class VoiceScriptApiClient {
 
   private uploadMultipartViaXhr<T>(
     url: string,
-    formData: FormData
+    formData: FormData,
+    onUploadProgress?: (loaded: number, total: number) => void
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -101,6 +102,14 @@ export class VoiceScriptApiClient {
       xhr.setRequestHeader('Accept', 'application/json');
       if (this.token) {
         xhr.setRequestHeader('Authorization', `Bearer ${this.token}`);
+      }
+
+      if (onUploadProgress && xhr.upload) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            onUploadProgress(event.loaded, event.total);
+          }
+        };
       }
 
       xhr.onload = () => {
@@ -148,6 +157,7 @@ export class VoiceScriptApiClient {
     durationSeconds: number;
     outputLanguage: OutputLanguage;
     demoTranscript?: string;
+    onUploadProgress?: (loaded: number, total: number) => void;
   }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
     const formData = new FormData();
     formData.append('outputLanguage', params.outputLanguage);
@@ -203,7 +213,11 @@ export class VoiceScriptApiClient {
       // FormData { uri, name, type } parts. XMLHttpRequest routes through RCTNetworking
       // and natively streams local file:// recordings on iOS and Android (including Expo Go).
       if (typeof XMLHttpRequest !== 'undefined') {
-        return this.uploadMultipartViaXhr(endpoint, formData);
+        return this.uploadMultipartViaXhr(
+          endpoint,
+          formData,
+          params.onUploadProgress
+        );
       }
     } else if (params.demoTranscript) {
       formData.append('demoTranscript', params.demoTranscript);
@@ -241,6 +255,7 @@ export class VoiceScriptApiClient {
     mimeType?: string | null;
     fileName?: string | null;
     outputLanguage: OutputLanguage;
+    onUploadProgress?: (loaded: number, total: number) => void;
   }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
     const endpoint = `${this.baseUrl}/api/content/process`;
     const formData = new FormData();
@@ -303,7 +318,11 @@ export class VoiceScriptApiClient {
     // Must use XMLHttpRequest on Expo SDK 58 native to avoid expo/fetch
     // rejecting React Native { uri, name, type } FormData parts.
     if (typeof XMLHttpRequest !== 'undefined') {
-      return this.uploadMultipartViaXhr(endpoint, formData);
+      return this.uploadMultipartViaXhr(
+        endpoint,
+        formData,
+        params.onUploadProgress
+      );
     }
 
     const res = await fetch(endpoint, {

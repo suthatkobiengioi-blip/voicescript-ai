@@ -281,7 +281,6 @@ export function ResultScreen({
           <View style={styles.transcriptCard}>
             <Text style={styles.transcriptTitle}>{transcriptHeading}</Text>
             <Text style={styles.transcriptBody}>{script.transcript}</Text>
-            <Text style={styles.modelTag}>AI: {script.modelUsed}</Text>
           </View>
         ) : null}
 
@@ -450,11 +449,6 @@ const styles = StyleSheet.create({
     color: THEME.textSecondary,
     fontSize: 13,
     lineHeight: 19
-  },
-  modelTag: {
-    color: THEME.textMuted,
-    fontSize: 11,
-    marginTop: 4
   },
   newBtn: {
     flexDirection: 'row',
