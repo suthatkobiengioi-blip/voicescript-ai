@@ -11,6 +11,12 @@ vi.mock('react-native', () => ({
   Platform: { OS: 'ios' }
 }));
 
+vi.mock('../config/appConfig', () => ({
+  APP_CONFIG: {
+    defaultApiBaseUrl: 'https://voicescript-ai.cloud.run'
+  }
+}));
+
 vi.mock('expo-sharing', () => ({
   isAvailableAsync: () => isAvailableAsyncMock(),
   shareAsync: (uri: string, options?: Record<string, unknown>) =>
@@ -132,5 +138,71 @@ describe('audioExportService — MP3 cache reuse & expo-sharing', () => {
         section: 'social'
       })
     ).rejects.toBeInstanceOf(AudioExportError);
+  });
+
+  it('uses distinct local cache entries per Pro voice (gender/region) and propagates PRO_REQUIRED', async () => {
+    const { ApiClientError } = await import('../services/apiClient');
+    const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0xff, 0xfb]);
+    const synthesizeSpeech = vi.fn().mockResolvedValue({
+      audioBytes: mp3Bytes,
+      voiceName: 'Aoede',
+      cacheStatus: 'MISS'
+    });
+    const fakeApi = { synthesizeSpeech } as unknown as VoiceScriptApiClient;
+
+    await exportAndShareTtsAudio({
+      api: fakeApi,
+      text: 'Xin chào giọng đọc cao cấp.',
+      outputLanguage: 'vi',
+      section: 'script',
+      voicePreference: { tier: 'pro', gender: 'female', region: 'north' }
+    });
+
+    await exportAndShareTtsAudio({
+      api: fakeApi,
+      text: 'Xin chào giọng đọc cao cấp.',
+      outputLanguage: 'vi',
+      section: 'script',
+      voicePreference: { tier: 'pro', gender: 'male', region: 'south' }
+    });
+
+    // Different region/gender must NOT collide in cache -> 2 API calls
+    expect(synthesizeSpeech).toHaveBeenCalledTimes(2);
+    expect(synthesizeSpeech).toHaveBeenNthCalledWith(1, {
+      text: 'Xin chào giọng đọc cao cấp.',
+      language: 'vi',
+      voiceGender: 'female',
+      voiceTier: 'pro',
+      voiceRegion: 'north'
+    });
+    expect(synthesizeSpeech).toHaveBeenNthCalledWith(2, {
+      text: 'Xin chào giọng đọc cao cấp.',
+      language: 'vi',
+      voiceGender: 'male',
+      voiceTier: 'pro',
+      voiceRegion: 'south'
+    });
+
+    const lockedApi = {
+      synthesizeSpeech: vi.fn().mockRejectedValue(
+        new ApiClientError(403, {
+          code: 'PRO_REQUIRED',
+          message: 'Pro required'
+        })
+      )
+    } as unknown as VoiceScriptApiClient;
+
+    await expect(
+      exportAndShareTtsAudio({
+        api: lockedApi,
+        text: 'Nội dung mới chưa cache.',
+        outputLanguage: 'vi',
+        section: 'social',
+        voicePreference: { tier: 'pro', gender: 'female', region: 'south' }
+      })
+    ).rejects.toMatchObject({
+      name: 'AudioExportError',
+      code: 'PRO_REQUIRED'
+    });
   });
 });

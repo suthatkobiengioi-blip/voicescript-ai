@@ -4,6 +4,7 @@ import {
   buildLocalTtsCacheFilename,
   prepareTextForSpeech,
   prepareTextForTts,
+  resolveEffectiveVoicePreference,
   resolveSpeechLanguage,
   stripScriptSectionHeaders,
   supportsSpeechPause
@@ -89,16 +90,56 @@ describe('Text-to-Speech helpers', () => {
     );
   });
 
-  it('builds deterministic .mp3 cache filenames keyed by text, language, and gender', () => {
-    const f1 = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female');
-    const f2 = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female');
-    const f3 = buildLocalTtsCacheFilename('Xin chào', 'vi', 'male');
-    const f4 = buildLocalTtsCacheFilename('Hello', 'en', 'female');
+  it('builds deterministic .mp3 cache filenames keyed by tier, language, gender, region, and text', () => {
+    const fStandard = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female', 'standard');
+    const fStandardDup = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female', 'standard');
+    const fProFemaleNorth = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female', 'pro', 'north');
+    const fProFemaleSouth = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female', 'pro', 'south');
+    const fProMaleNorth = buildLocalTtsCacheFilename('Xin chào', 'vi', 'male', 'pro', 'north');
+    const fProMaleSouth = buildLocalTtsCacheFilename('Xin chào', 'vi', 'male', 'pro', 'south');
+    const fEn = buildLocalTtsCacheFilename('Hello', 'en', 'female', 'standard');
 
-    expect(f1).toBe(f2);
-    expect(f1.endsWith('.mp3')).toBe(true);
-    expect(f1).not.toBe(f3);
-    expect(f1).not.toBe(f4);
+    expect(fStandard).toBe(fStandardDup);
+    expect(fStandard.endsWith('.mp3')).toBe(true);
+
+    const uniqueNames = new Set([
+      fStandard,
+      fProFemaleNorth,
+      fProFemaleSouth,
+      fProMaleNorth,
+      fProMaleSouth,
+      fEn
+    ]);
+    expect(uniqueNames.size).toBe(6);
+  });
+
+  it('resolves effective voice preference strictly by subscription tier', () => {
+    const savedSouthMale = {
+      tier: 'pro' as const,
+      gender: 'male' as const,
+      region: 'south' as const
+    };
+
+    // Free account is forced to standard voice even if local storage had a Pro preference
+    expect(resolveEffectiveVoicePreference(savedSouthMale, false)).toEqual({
+      tier: 'standard',
+      gender: 'female',
+      region: 'north'
+    });
+
+    // Pro / Unlimited account preserves selected regional Pro voice
+    expect(resolveEffectiveVoicePreference(savedSouthMale, true)).toEqual({
+      tier: 'pro',
+      gender: 'male',
+      region: 'south'
+    });
+
+    // Pro account with no saved preference defaults to Pro Female North
+    expect(resolveEffectiveVoicePreference(null, true)).toEqual({
+      tier: 'pro',
+      gender: 'female',
+      region: 'north'
+    });
   });
 
   it('builds human-friendly MP3 export filenames for script and social sections', () => {

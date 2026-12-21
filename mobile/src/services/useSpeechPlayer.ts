@@ -3,8 +3,8 @@ import { Platform } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { File, Paths } from 'expo-file-system';
 import * as Speech from 'expo-speech';
-import { OutputLanguage } from '../types/models';
-import { VoiceScriptApiClient } from './apiClient';
+import { OutputLanguage, VoicePreference } from '../types/models';
+import { ApiClientError, VoiceScriptApiClient } from './apiClient';
 import {
   buildLocalTtsCacheFilename,
   prepareTextForTts,
@@ -26,7 +26,8 @@ export interface SpeechPlayerController {
     id: string,
     text: string,
     outputLanguage: OutputLanguage,
-    voiceGender?: TtsVoiceGender
+    voiceGender?: TtsVoiceGender,
+    voicePreference?: VoicePreference
   ) => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -40,7 +41,8 @@ const webBlobUrlCache = new Map<string, string>();
  * seamless fallback to `expo-speech` if backend TTS fails or the device is offline.
  */
 export function useSpeechPlayer(
-  api?: VoiceScriptApiClient
+  api?: VoiceScriptApiClient,
+  options?: { onProRequired?: () => void }
 ): SpeechPlayerController {
   const player = useAudioPlayer(null, { updateInterval: 250 });
 
@@ -200,10 +202,16 @@ export function useSpeechPlayer(
       id: string,
       text: string,
       outputLanguage: OutputLanguage,
-      voiceGender: TtsVoiceGender = 'female'
+      voiceGender: TtsVoiceGender = 'female',
+      voicePreference?: VoicePreference
     ) => {
       const cleanedText = prepareTextForTts(text);
       if (!cleanedText) return;
+
+      const resolvedTier = voicePreference?.tier ?? 'standard';
+      const resolvedGender = voicePreference?.gender ?? voiceGender;
+      const resolvedRegion =
+        resolvedTier === 'pro' ? (voicePreference?.region ?? 'north') : undefined;
 
       // Toggle pause/resume/cancel on the currently active section
       if (activeIdRef.current === id) {
@@ -289,7 +297,9 @@ export function useSpeechPlayer(
         const filename = buildLocalTtsCacheFilename(
           cleanedText,
           outputLanguage,
-          voiceGender
+          resolvedGender,
+          resolvedTier,
+          resolvedRegion
         );
 
         let playableUri: string;
@@ -303,7 +313,9 @@ export function useSpeechPlayer(
             const synthesized = await api.synthesizeSpeech({
               text: cleanedText,
               language: outputLanguage,
-              voiceGender
+              voiceGender: resolvedGender,
+              voiceTier: resolvedTier,
+              voiceRegion: resolvedRegion
             });
             if (runIdRef.current !== myRunId) return;
             const blob = new Blob([synthesized.audioBytes.slice().buffer], {
@@ -321,7 +333,9 @@ export function useSpeechPlayer(
             const synthesized = await api.synthesizeSpeech({
               text: cleanedText,
               language: outputLanguage,
-              voiceGender
+              voiceGender: resolvedGender,
+              voiceTier: resolvedTier,
+              voiceRegion: resolvedRegion
             });
             if (runIdRef.current !== myRunId) return;
             await cacheFile.write(synthesized.audioBytes);
@@ -357,6 +371,11 @@ export function useSpeechPlayer(
         setPlaybackState(id, 'playing', 'cloud');
       } catch (err: unknown) {
         if (runIdRef.current !== myRunId) return;
+        if (err instanceof ApiClientError && err.info.code === 'PRO_REQUIRED') {
+          setPlaybackState(null, 'idle', 'cloud');
+          options?.onProRequired?.();
+          return;
+        }
         console.warn(
           '[VoiceScript AI] Cloud TTS failed, falling back to expo-speech:',
           err
@@ -364,7 +383,7 @@ export function useSpeechPlayer(
         await startDeviceFallbackSpeech(myRunId, id, cleanedText, outputLanguage);
       }
     },
-    [api, player, setPlaybackState, startDeviceFallbackSpeech, stop]
+    [api, options, player, setPlaybackState, startDeviceFallbackSpeech, stop]
   );
 
   // Always stop audio playback when leaving the screen or unmounting

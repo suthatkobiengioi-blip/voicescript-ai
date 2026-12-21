@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { ProVoiceSelector } from '../components/ProVoiceSelector';
 import { SocialPostView } from '../components/SocialPostView';
 import { VideoScriptView } from '../components/VideoScriptView';
 import { THEME } from '../config/theme';
@@ -27,13 +28,18 @@ import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import {
   GeneratedScriptItem,
   OutputLanguage,
-  UiLanguage
+  UiLanguage,
+  VoicePreference
 } from '../types/models';
 
 interface HistoryScreenProps {
   api: VoiceScriptApiClient;
   items: GeneratedScriptItem[];
   uiLang: UiLanguage;
+  isPro: boolean;
+  voicePreference: VoicePreference;
+  onChangeVoicePreference: (next: VoicePreference) => void;
+  onOpenUpgrade: () => void;
   refreshing: boolean;
   onRefresh: () => void;
   onOpenItem: (item: GeneratedScriptItem) => void;
@@ -44,6 +50,10 @@ export function HistoryScreen({
   api,
   items,
   uiLang,
+  isPro,
+  voicePreference,
+  onChangeVoicePreference,
+  onOpenUpgrade,
   refreshing,
   onRefresh,
   onOpenItem,
@@ -52,12 +62,17 @@ export function HistoryScreen({
   const t = getStrings(uiLang);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
-  const speech = useSpeechPlayer(api);
+  const speech = useSpeechPlayer(api, { onProRequired: onOpenUpgrade });
 
   const handleQuickCopy = async (key: string, text: string) => {
     await Clipboard.setStringAsync(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1800);
+  };
+
+  const handleVoiceChange = (next: VoicePreference) => {
+    void speech.stop();
+    onChangeVoicePreference(next);
   };
 
   const handleDownloadAudio = async (
@@ -75,9 +90,14 @@ export function HistoryScreen({
         text,
         outputLanguage,
         section,
+        voicePreference,
         dialogTitle: t.result.shareDialogTitle
       });
     } catch (err: unknown) {
+      if (err instanceof AudioExportError && err.code === 'PRO_REQUIRED') {
+        onOpenUpgrade();
+        return;
+      }
       const body =
         err instanceof AudioExportError && err.code === 'SHARING_UNAVAILABLE'
           ? t.result.downloadUnavailableBody
@@ -127,6 +147,18 @@ export function HistoryScreen({
       <FlatList
         data={items}
         keyExtractor={(item) => item.id}
+        ListHeaderComponent={
+          items.length > 0 ? (
+            <ProVoiceSelector
+              uiLang={uiLang}
+              isPro={isPro}
+              voicePreference={voicePreference}
+              onChangeVoicePreference={handleVoiceChange}
+              onOpenUpgrade={onOpenUpgrade}
+              compact
+            />
+          ) : undefined
+        }
         contentContainerStyle={
           items.length === 0 ? styles.emptyList : styles.listContent
         }
@@ -293,7 +325,9 @@ export function HistoryScreen({
                     void speech.playOrTogglePause(
                       videoAudioKey,
                       item.videoScript60s,
-                      item.outputLanguage
+                      item.outputLanguage,
+                      voicePreference.gender,
+                      voicePreference
                     )
                   }
                 >
@@ -373,7 +407,9 @@ export function HistoryScreen({
                     void speech.playOrTogglePause(
                       socialAudioKey,
                       item.socialPost,
-                      item.outputLanguage
+                      item.outputLanguage,
+                      voicePreference.gender,
+                      voicePreference
                     )
                   }
                 >

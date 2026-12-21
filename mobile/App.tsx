@@ -21,19 +21,23 @@ import { ResultScreen } from './src/screens/ResultScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { ApiClientError, VoiceScriptApiClient } from './src/services/apiClient';
 import { purchaseProMonthly, restorePurchases } from './src/services/iapService';
+import { resolveEffectiveVoicePreference } from './src/services/speechHelpers';
 import {
   clearAuthToken,
   loadApiBaseUrl,
   loadAuthToken,
+  loadVoicePreference,
   saveApiBaseUrl,
-  saveAuthToken
+  saveAuthToken,
+  saveVoicePreference
 } from './src/services/tokenStore';
 import {
   GeneratedScriptItem,
   LegalLinks,
   QuotaSnapshot,
   UiLanguage,
-  UserAccount
+  UserAccount,
+  VoicePreference
 } from './src/types/models';
 
 type TabKey = 'home' | 'history' | 'settings';
@@ -51,6 +55,9 @@ export default function App() {
     privacyPolicyUrl: APP_CONFIG.privacyPolicyUrl,
     termsOfUseUrl: APP_CONFIG.termsOfUseUrl
   });
+  const [savedVoicePref, setSavedVoicePref] = useState<VoicePreference | null>(
+    null
+  );
 
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -65,6 +72,23 @@ export default function App() {
   const [iapLoading, setIapLoading] = useState(false);
 
   const t = getStrings(uiLang);
+
+  const isProUser = Boolean(
+    quota &&
+      (quota.plan === 'pro' ||
+        quota.plan === 'unlimited' ||
+        quota.isUnlimited)
+  );
+
+  const effectiveVoicePreference = useMemo(
+    () => resolveEffectiveVoicePreference(savedVoicePref, isProUser),
+    [savedVoicePref, isProUser]
+  );
+
+  const handleChangeVoicePreference = useCallback((next: VoicePreference) => {
+    setSavedVoicePref(next);
+    void saveVoicePreference(next).catch(() => undefined);
+  }, []);
 
   const refreshHistory = useCallback(async () => {
     setRefreshingHistory(true);
@@ -81,10 +105,16 @@ export default function App() {
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const savedUrl = await loadApiBaseUrl();
+        const [savedUrl, loadedVoicePref] = await Promise.all([
+          loadApiBaseUrl(),
+          loadVoicePreference()
+        ]);
         if (savedUrl) {
           setApiUrl(savedUrl);
           api.setBaseUrl(savedUrl);
+        }
+        if (loadedVoicePref) {
+          setSavedVoicePref(loadedVoicePref);
         }
 
         const savedToken = await loadAuthToken();
@@ -271,6 +301,10 @@ export default function App() {
             api={api}
             script={selectedScript}
             uiLang={uiLang}
+            isPro={isProUser}
+            voicePreference={effectiveVoicePreference}
+            onChangeVoicePreference={handleChangeVoicePreference}
+            onOpenUpgrade={() => setUpgradeModalVisible(true)}
             onBack={() => setSelectedScript(null)}
           />
         ) : (
@@ -302,6 +336,10 @@ export default function App() {
                   api={api}
                   items={historyItems}
                   uiLang={uiLang}
+                  isPro={isProUser}
+                  voicePreference={effectiveVoicePreference}
+                  onChangeVoicePreference={handleChangeVoicePreference}
+                  onOpenUpgrade={() => setUpgradeModalVisible(true)}
                   refreshing={refreshingHistory}
                   onRefresh={refreshHistory}
                   onOpenItem={(item) => setSelectedScript(item)}
@@ -315,6 +353,8 @@ export default function App() {
                   quota={quota}
                   legal={legal}
                   uiLang={uiLang}
+                  voicePreference={effectiveVoicePreference}
+                  onChangeVoicePreference={handleChangeVoicePreference}
                   onChangeUiLang={setUiLang}
                   onOpenUpgrade={() => setUpgradeModalVisible(true)}
                   onRestorePurchases={handleRestorePurchases}

@@ -678,4 +678,129 @@ describe('VoiceScript AI — QA Automated Suite', () => {
       expect(adminRes.status).toBe(200);
     }
   });
+
+  it('enforces PRO_REQUIRED (HTTP 403) on Free accounts and unlocks 4 Vietnamese Pro Gemini-TTS voices with distinct cache keys for Pro & Admin accounts', async () => {
+    const { app } = createTestHarness({
+      adminTestEmails: 'admin.provoice@example.com'
+    });
+
+    const freeToken = await loginTestUser(app, 'free.voice@example.com');
+
+    // 1. Free user requesting voiceTier: 'pro' -> MUST return HTTP 403 PRO_REQUIRED
+    const freeProTier = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Xin chào từ VoiceScript AI.',
+        language: 'vi',
+        voiceTier: 'pro',
+        voiceGender: 'female',
+        voiceRegion: 'north'
+      });
+    expect(freeProTier.status).toBe(403);
+    expect(freeProTier.body.error.code).toBe('PRO_REQUIRED');
+    expect(freeProTier.body.error.details.upgradeRequired).toBe(true);
+
+    // 2. Free user requesting regional accent without explicit voiceTier -> STILL blocked with 403 PRO_REQUIRED
+    const freeRegionOnly = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Xin chào từ VoiceScript AI.',
+        language: 'vi',
+        voiceRegion: 'south'
+      });
+    expect(freeRegionOnly.status).toBe(403);
+    expect(freeRegionOnly.body.error.code).toBe('PRO_REQUIRED');
+
+    // 3. Free user using default standard voice -> HTTP 200 standard Neural2
+    const freeStandard = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Xin chào từ VoiceScript AI.',
+        language: 'vi'
+      });
+    expect(freeStandard.status).toBe(200);
+    expect(freeStandard.headers['x-tts-tier']).toBe('standard');
+    expect(freeStandard.headers['x-tts-voice']).toContain('vi-VN-Neural2-A');
+
+    // 4. Upgrade user to Pro via Apple IAP -> unlocks all 4 Vietnamese combinations with unique cache keys
+    const upgraded = await request(app)
+      .post('/api/subscription/sync')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({ provider: 'apple', plan: 'pro' });
+    expect(upgraded.status).toBe(200);
+
+    const combos = [
+      { gender: 'female', region: 'north', expectedVoice: 'Kore' },
+      { gender: 'female', region: 'south', expectedVoice: 'Aoede' },
+      { gender: 'male', region: 'north', expectedVoice: 'Charon' },
+      { gender: 'male', region: 'south', expectedVoice: 'Puck' }
+    ] as const;
+
+    const seenKeys = new Set<string>([String(freeStandard.headers['x-tts-key'])]);
+    const southFemaleBuffers: Buffer[] = [];
+
+    for (const combo of combos) {
+      const res = await request(app)
+        .post('/api/tts')
+        .set('Authorization', `Bearer ${freeToken}`)
+        .send({
+          text: 'Xin chào từ VoiceScript AI.',
+          language: 'vi',
+          voiceTier: 'pro',
+          voiceGender: combo.gender,
+          voiceRegion: combo.region
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('audio/mpeg');
+      expect(res.headers['x-tts-tier']).toBe('pro');
+      expect(res.headers['x-tts-voice']).toBe(combo.expectedVoice);
+      expect(res.headers['x-tts-region']).toBe(combo.region);
+      expect(res.headers['x-tts-model']).toContain('gemini-2.5-flash-tts');
+      expect(res.headers['x-tts-cache']).toBe('MISS');
+      expect(seenKeys.has(String(res.headers['x-tts-key']))).toBe(false);
+      seenKeys.add(String(res.headers['x-tts-key']));
+
+      if (combo.gender === 'female' && combo.region === 'south') {
+        southFemaleBuffers.push(res.body as Buffer);
+      }
+    }
+
+    // 5. Replaying Female + South hits exact LRU cache entry (X-TTS-Cache: HIT)
+    const replaySouthFemale = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Xin chào từ VoiceScript AI.',
+        language: 'vi',
+        voiceTier: 'pro',
+        voiceGender: 'female',
+        voiceRegion: 'south'
+      });
+    expect(replaySouthFemale.status).toBe(200);
+    expect(replaySouthFemale.headers['x-tts-cache']).toBe('HIT');
+    expect(replaySouthFemale.headers['x-tts-voice']).toBe('Aoede');
+    expect((replaySouthFemale.body as Buffer).equals(southFemaleBuffers[0])).toBe(
+      true
+    );
+
+    // 6. ADMIN_TEST_EMAILS account also unlocks Pro voices directly (and hits shared cache for identical text+voice)
+    const adminToken = await loginTestUser(app, 'admin.provoice@example.com');
+    const adminPro = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        text: 'Welcome to VoiceScript AI studio voices.',
+        language: 'en',
+        voiceTier: 'pro',
+        voiceGender: 'female'
+      });
+    expect(adminPro.status).toBe(200);
+    expect(adminPro.headers['x-tts-tier']).toBe('pro');
+    expect(adminPro.headers['x-tts-voice']).toBe('Zephyr');
+    expect(adminPro.headers['x-tts-language']).toBe('en-AU');
+  });
 });

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { ProVoiceSelector } from '../components/ProVoiceSelector';
 import { SocialPostView } from '../components/SocialPostView';
 import { VideoScriptView } from '../components/VideoScriptView';
 import { THEME } from '../config/theme';
@@ -22,12 +23,20 @@ import {
 import { formatSeconds } from '../services/quotaHelpers';
 import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
-import { GeneratedScriptItem, UiLanguage } from '../types/models';
+import {
+  GeneratedScriptItem,
+  UiLanguage,
+  VoicePreference
+} from '../types/models';
 
 interface ResultScreenProps {
   api: VoiceScriptApiClient;
   script: GeneratedScriptItem;
   uiLang: UiLanguage;
+  isPro: boolean;
+  voicePreference: VoicePreference;
+  onChangeVoicePreference: (next: VoicePreference) => void;
+  onOpenUpgrade: () => void;
   onBack: () => void;
 }
 
@@ -35,6 +44,10 @@ export function ResultScreen({
   api,
   script,
   uiLang,
+  isPro,
+  voicePreference,
+  onChangeVoicePreference,
+  onOpenUpgrade,
   onBack
 }: ResultScreenProps) {
   const t = getStrings(uiLang);
@@ -44,7 +57,7 @@ export function ResultScreen({
   const [downloadingSection, setDownloadingSection] = useState<
     'video' | 'social' | null
   >(null);
-  const speech = useSpeechPlayer(api);
+  const speech = useSpeechPlayer(api, { onProRequired: onOpenUpgrade });
 
   const handleCopy = async (section: 'video' | 'social', text: string) => {
     await Clipboard.setStringAsync(text);
@@ -55,6 +68,11 @@ export function ResultScreen({
   const handleBack = () => {
     void speech.stop();
     onBack();
+  };
+
+  const handleVoiceChange = (next: VoicePreference) => {
+    void speech.stop();
+    onChangeVoicePreference(next);
   };
 
   const handleDownloadAudio = async (
@@ -70,9 +88,14 @@ export function ResultScreen({
         text,
         outputLanguage: script.outputLanguage,
         section: section === 'video' ? 'script' : 'social',
+        voicePreference,
         dialogTitle: t.result.shareDialogTitle
       });
     } catch (err: unknown) {
+      if (err instanceof AudioExportError && err.code === 'PRO_REQUIRED') {
+        onOpenUpgrade();
+        return;
+      }
       const body =
         err instanceof AudioExportError && err.code === 'SHARING_UNAVAILABLE'
           ? t.result.downloadUnavailableBody
@@ -118,7 +141,13 @@ export function ResultScreen({
             (isLoading || isPlaying || isPaused) && styles.audioBtnActive
           ]}
           onPress={() =>
-            void speech.playOrTogglePause(section, text, script.outputLanguage)
+            void speech.playOrTogglePause(
+              section,
+              text,
+              script.outputLanguage,
+              voicePreference.gender,
+              voicePreference
+            )
           }
           accessibilityRole="button"
           accessibilityLabel={primaryLabel}
@@ -235,6 +264,16 @@ export function ResultScreen({
             </Text>
           </View>
         ) : null}
+
+        <ProVoiceSelector
+          uiLang={uiLang}
+          isPro={isPro}
+          voicePreference={voicePreference}
+          onChangeVoicePreference={handleVoiceChange}
+          onOpenUpgrade={onOpenUpgrade}
+          showRegion={script.outputLanguage === 'vi'}
+          compact
+        />
 
         {/* Output 1: 60-second short video script with engaging Hook */}
         <View style={styles.card}>

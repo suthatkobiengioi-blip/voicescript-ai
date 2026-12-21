@@ -70,7 +70,9 @@ const contentBodySchema = z.object({
 const ttsBodySchema = z.object({
   text: z.string(),
   language: z.enum(['vi', 'vi-VN', 'en', 'en-AU', 'en-US']).default('vi'),
-  voiceGender: z.enum(['female', 'male', 'neutral']).default('female')
+  voiceGender: z.enum(['female', 'male', 'neutral']).default('female'),
+  voiceTier: z.enum(['standard', 'pro']).optional(),
+  voiceRegion: z.enum(['north', 'south']).optional()
 });
 
 const iapSyncSchema = z.object({
@@ -567,10 +569,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   );
 
   /**
-   * High-quality AI Text-to-Speech endpoint powered by Google Cloud Text-to-Speech
-   * (Neural2 / WaveNet voices via internal IAM ADC — no hardcoded API keys).
-   * - Requires authenticated account
-   * - Enforces 3,000-character safety cap
+   * High-quality AI Text-to-Speech endpoint powered by Google Cloud Text-to-Speech:
+   * - Free plan: Standard Neural2 voice only (returns HTTP 403 PRO_REQUIRED if requesting Pro voices/regions)
+   * - Pro / Unlimited / ADMIN_TEST_EMAILS: Unlocks Gemini-TTS studio voices (Kore, Aoede, Charon, Puck, Zephyr)
+   *   with Vietnamese North/South & Male/Female regional control
    * - Serves cached MP3s immediately (X-TTS-Cache: HIT) without hitting Cloud TTS API or rate limit
    * - Rate-limits uncached syntheses per account (bypassed for ADMIN_TEST_EMAILS)
    */
@@ -585,9 +587,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           error: {
             code: 'INVALID_INPUT',
             message:
-              'Dữ liệu yêu cầu đọc audio không hợp lệ (kiểm tra text, language, voiceGender).',
+              'Dữ liệu yêu cầu đọc audio không hợp lệ (kiểm tra text, language, voiceGender, voiceTier, voiceRegion).',
             messageEn:
-              'Invalid TTS payload (check text, language, and voiceGender).'
+              'Invalid TTS payload (check text, language, voiceGender, voiceTier, and voiceRegion).'
           }
         });
         return;
@@ -616,24 +618,70 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         return;
       }
 
+      const requestedProVoice =
+        parsed.data.voiceTier === 'pro' ||
+        parsed.data.voiceRegion !== undefined;
+
+      if (requestedProVoice) {
+        const quota = await quotaService.getQuotaSnapshot(user);
+        const hasProAccess =
+          quota.plan === 'pro' ||
+          quota.plan === 'unlimited' ||
+          Boolean(quota.isUnlimited);
+
+        if (!hasProAccess) {
+          res.status(403).json({
+            error: {
+              code: 'PRO_REQUIRED',
+              message:
+                'Giọng đọc AI cao cấp (Nam/Nữ Miền Bắc & Miền Nam) chỉ dành riêng cho tài khoản Pro. Hãy nâng cấp để mở khóa.',
+              messageEn:
+                'Premium AI voices (regional Male/Female studio voices) require an active Pro subscription.',
+              details: {
+                upgradeRequired: true,
+                currentPlan: quota.plan
+              }
+            }
+          });
+          return;
+        }
+      }
+
+      const effectiveTier = requestedProVoice ? 'pro' : 'standard';
       const ttsInput = {
         text: normalizedText,
         language: parsed.data.language,
-        voiceGender: parsed.data.voiceGender
+        voiceGender: parsed.data.voiceGender,
+        voiceTier: effectiveTier as 'standard' | 'pro',
+        voiceRegion: requestedProVoice
+          ? (parsed.data.voiceRegion ?? 'north')
+          : undefined
+      };
+
+      const sendAudioResponse = (
+        result: Awaited<ReturnType<TtsGenerator['synthesize']>>,
+        cacheLabel: 'HIT' | 'MISS'
+      ) => {
+        res.status(200);
+        res.setHeader('Content-Type', result.contentType);
+        res.setHeader('Content-Length', String(result.audioBuffer.length));
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-TTS-Cache', cacheLabel);
+        res.setHeader('X-TTS-Voice', result.voiceName);
+        res.setHeader('X-TTS-Language', result.languageCode);
+        res.setHeader('X-TTS-Tier', result.voiceTier);
+        res.setHeader('X-TTS-Model', result.modelUsed);
+        if (result.voiceRegion) {
+          res.setHeader('X-TTS-Region', result.voiceRegion);
+        }
+        res.setHeader('X-TTS-Key', result.cacheKey.slice(0, 16));
+        res.send(result.audioBuffer);
       };
 
       // Cache hits return immediately with zero Cloud TTS API cost and no rate-limit penalty
       const cached = ttsService.getCached(ttsInput);
       if (cached) {
-        res.status(200);
-        res.setHeader('Content-Type', cached.contentType);
-        res.setHeader('Content-Length', String(cached.audioBuffer.length));
-        res.setHeader('Cache-Control', 'private, max-age=3600');
-        res.setHeader('X-TTS-Cache', 'HIT');
-        res.setHeader('X-TTS-Voice', cached.voiceName);
-        res.setHeader('X-TTS-Language', cached.languageCode);
-        res.setHeader('X-TTS-Key', cached.cacheKey.slice(0, 16));
-        res.send(cached.audioBuffer);
+        sendAudioResponse(cached, 'HIT');
         return;
       }
 
@@ -655,15 +703,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
       try {
         const result = await ttsService.synthesize(ttsInput);
-        res.status(200);
-        res.setHeader('Content-Type', result.contentType);
-        res.setHeader('Content-Length', String(result.audioBuffer.length));
-        res.setHeader('Cache-Control', 'private, max-age=3600');
-        res.setHeader('X-TTS-Cache', result.cacheHit ? 'HIT' : 'MISS');
-        res.setHeader('X-TTS-Voice', result.voiceName);
-        res.setHeader('X-TTS-Language', result.languageCode);
-        res.setHeader('X-TTS-Key', result.cacheKey.slice(0, 16));
-        res.send(result.audioBuffer);
+        sendAudioResponse(result, result.cacheHit ? 'HIT' : 'MISS');
       } catch (err: unknown) {
         console.error('[VoiceScript AI Backend] /tts error:', err);
         res.status(502).json({

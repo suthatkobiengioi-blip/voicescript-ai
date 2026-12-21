@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { ProVoiceSelector } from '../components/ProVoiceSelector';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { formatQuotaStatusLabel } from '../services/quotaHelpers';
@@ -16,7 +17,8 @@ import {
   LegalLinks,
   QuotaSnapshot,
   UiLanguage,
-  UserAccount
+  UserAccount,
+  VoicePreference
 } from '../types/models';
 
 interface SettingsScreenProps {
@@ -24,6 +26,8 @@ interface SettingsScreenProps {
   quota: QuotaSnapshot;
   legal: LegalLinks;
   uiLang: UiLanguage;
+  voicePreference: VoicePreference;
+  onChangeVoicePreference: (next: VoicePreference) => void;
   onChangeUiLang: (lang: UiLanguage) => void;
   onOpenUpgrade: () => void;
   onRestorePurchases: () => void;
@@ -36,6 +40,8 @@ export function SettingsScreen({
   quota,
   legal,
   uiLang,
+  voicePreference,
+  onChangeVoicePreference,
   onChangeUiLang,
   onOpenUpgrade,
   onRestorePurchases,
@@ -43,6 +49,10 @@ export function SettingsScreen({
   onDeleteAccount
 }: SettingsScreenProps) {
   const t = getStrings(uiLang);
+  const isPro =
+    quota.plan === 'pro' ||
+    quota.plan === 'unlimited' ||
+    Boolean(quota.isUnlimited);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -115,6 +125,15 @@ export function SettingsScreen({
           <Text style={styles.linkRowText}>{t.settings.restoreBtn}</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Premium AI Voices (PRO) */}
+      <ProVoiceSelector
+        uiLang={uiLang}
+        isPro={isPro}
+        voicePreference={voicePreference}
+        onChangeVoicePreference={onChangeVoicePreference}
+        onOpenUpgrade={onOpenUpgrade}
+      />
 
       {/* App Language */}
       <View style={styles.card}>

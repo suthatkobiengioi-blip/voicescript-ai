@@ -85,7 +85,10 @@ export function createVoiceScriptApp(
         'X-TTS-Cache',
         'X-TTS-Voice',
         'X-TTS-Language',
-        'X-TTS-Key'
+        'X-TTS-Key',
+        'X-TTS-Tier',
+        'X-TTS-Model',
+        'X-TTS-Region'
       ]
     })
   );
@@ -97,6 +100,7 @@ export function createVoiceScriptApp(
       service: 'voicescript-ai-backend',
       gcpProjectId: config.gcpProjectId,
       geminiModel: config.geminiModel,
+      geminiTtsModel: config.geminiTtsModel,
       aiMode: config.aiMode,
       storageMode: config.storageMode,
       authMode: config.authMode

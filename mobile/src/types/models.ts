@@ -2,6 +2,15 @@ export type PlanTier = 'free' | 'pro' | 'unlimited';
 export type OutputLanguage = 'vi' | 'en';
 export type UiLanguage = 'vi' | 'en';
 export type ContentInputType = 'audio' | 'text' | 'image';
+export type VoiceTier = 'standard' | 'pro';
+export type VoiceGender = 'female' | 'male';
+export type VoiceRegion = 'north' | 'south';
+
+export interface VoicePreference {
+  tier: VoiceTier;
+  gender: VoiceGender;
+  region: VoiceRegion;
+}
 
 export interface UserAccount {
   uid: string;

@@ -135,13 +135,34 @@ export const STRINGS = {
       dangerSection: 'Vùng nguy hiểm',
       deleteAccountBtn: 'Xóa tài khoản vĩnh viễn'
     },
+    voiceSelector: {
+      sectionTitle: 'Giọng đọc AI cao cấp',
+      proBadge: 'PRO',
+      standardBadge: 'TIÊU CHUẨN',
+      genderLabel: 'Giới tính',
+      regionLabel: 'Giọng vùng miền (Tiếng Việt)',
+      female: 'Nữ',
+      male: 'Nam',
+      north: 'Miền Bắc',
+      south: 'Miền Nam',
+      freeHint:
+        'Gói Free dùng giọng đọc tiêu chuẩn. Nâng cấp Pro để mở khóa 4 giọng Nam/Nữ Miền Bắc & Miền Nam tự nhiên như người thật.',
+      proHint:
+        'Tự động áp dụng cho nút Nghe audio và Tải audio (MP3).',
+      activeSummary: (genderLabel: string, regionLabel?: string) =>
+        regionLabel
+          ? `Đang chọn: ${genderLabel} • ${regionLabel}`
+          : `Đang chọn: ${genderLabel}`,
+      standardSummary: 'Đang dùng: Giọng tiêu chuẩn (Free)',
+      unlockCta: 'Mở khóa Pro'
+    },
     upgrade: {
       title: 'Nâng cấp VoiceScript AI Pro',
       price: '$9.99 AUD / tháng',
       subtitle: 'Thanh toán an toàn qua Apple App Store / Google Play (In-App Purchase). Hủy bất cứ lúc nào.',
       feature1: '100 bản ghi mỗi tháng (gấp 50 lần gói Free)',
       feature2: 'Thời lượng ghi âm 3–5 phút mỗi bản (tối đa 5 phút)',
-      feature3: 'Ưu tiên tốc độ xử lý AI siêu nhanh',
+      feature3: 'Mở khóa 4 giọng đọc AI cao cấp (Nam/Nữ Miền Bắc & Miền Nam)',
       fairUseTitle: 'Chính sách Sử dụng Hợp lý (Fair Use Policy)',
       fairUseBody:
         'Gói Pro bao gồm tối đa 100 bản ghi/tháng, thời lượng tối đa 5 phút/bản và giới hạn chống spam 1 yêu cầu/phút để đảm bảo dịch vụ ổn định cho mọi người dùng.',
@@ -293,13 +314,34 @@ export const STRINGS = {
       dangerSection: 'Danger Zone',
       deleteAccountBtn: 'Delete Account Permanently'
     },
+    voiceSelector: {
+      sectionTitle: 'Premium AI Voices',
+      proBadge: 'PRO',
+      standardBadge: 'STANDARD',
+      genderLabel: 'Voice Gender',
+      regionLabel: 'Regional Accent (Vietnamese)',
+      female: 'Female',
+      male: 'Male',
+      north: 'Northern',
+      south: 'Southern',
+      freeHint:
+        'Free accounts use the standard voice. Upgrade to Pro to unlock natural studio Male/Female & North/South voices.',
+      proHint:
+        'Automatically applied to Listen and Download MP3.',
+      activeSummary: (genderLabel: string, regionLabel?: string) =>
+        regionLabel
+          ? `Active: ${genderLabel} • ${regionLabel}`
+          : `Active: ${genderLabel}`,
+      standardSummary: 'Active: Standard Voice (Free)',
+      unlockCta: 'Unlock Pro'
+    },
     upgrade: {
       title: 'Upgrade to VoiceScript AI Pro',
       price: '$9.99 AUD / month',
       subtitle: 'Secure In-App Purchase billed via Apple App Store or Google Play. Cancel anytime.',
       feature1: '100 recordings per month (50x Free tier)',
       feature2: '3–5 minutes per recording (5-minute cap)',
-      feature3: 'Fast, low-latency AI content generation',
+      feature3: 'Unlock Premium Studio AI Voices (Male/Female, North/South)',
       fairUseTitle: 'Fair Use Policy',
       fairUseBody:
         'Pro includes up to 100 recordings/month, up to 5 minutes per recording, and a 1 request/minute anti-spam limit to guarantee reliable performance for all users.',

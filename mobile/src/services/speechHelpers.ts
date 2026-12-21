@@ -1,8 +1,50 @@
-import { OutputLanguage } from '../types/models';
+import {
+  OutputLanguage,
+  VoiceGender,
+  VoicePreference,
+  VoiceRegion,
+  VoiceTier
+} from '../types/models';
 
 export type SpeechPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused';
-export type TtsVoiceGender = 'female' | 'male';
+export type TtsVoiceGender = VoiceGender;
+export type TtsVoiceTier = VoiceTier;
+export type TtsVoiceRegion = VoiceRegion;
 export type TtsAudioSection = 'script' | 'social';
+
+export const DEFAULT_FREE_VOICE_PREFERENCE: VoicePreference = {
+  tier: 'standard',
+  gender: 'female',
+  region: 'north'
+};
+
+export const DEFAULT_PRO_VOICE_PREFERENCE: VoicePreference = {
+  tier: 'pro',
+  gender: 'female',
+  region: 'north'
+};
+
+/**
+ * Resolves the effective TTS voice preference for the current user's subscription:
+ * - Free accounts always use the standard default voice (prevents unintended 403s).
+ * - Pro / Unlimited accounts unlock studio Pro voices (Male/Female x North/South).
+ */
+export function resolveEffectiveVoicePreference(
+  saved: VoicePreference | null | undefined,
+  isPro: boolean
+): VoicePreference {
+  if (!isPro) {
+    return DEFAULT_FREE_VOICE_PREFERENCE;
+  }
+  if (!saved) {
+    return DEFAULT_PRO_VOICE_PREFERENCE;
+  }
+  return {
+    tier: 'pro',
+    gender: saved.gender === 'male' ? 'male' : 'female',
+    region: saved.region === 'south' ? 'south' : 'north'
+  };
+}
 
 export const MAX_SAFE_SPEECH_CHARS = 3000;
 
@@ -114,14 +156,18 @@ export function prepareTextForSpeech(
 
 /**
  * Produces a compact deterministic cache filename for a given TTS text,
- * language, and voice gender so replaying a script reuses the local MP3 file.
+ * tier, language, voice gender, and regional accent so replaying a script
+ * reuses the exact matching local MP3 file without cross-accent collisions.
  */
 export function buildLocalTtsCacheFilename(
   normalizedText: string,
   outputLanguage: OutputLanguage,
-  voiceGender: TtsVoiceGender = 'female'
+  voiceGender: TtsVoiceGender = 'female',
+  voiceTier: TtsVoiceTier = 'standard',
+  voiceRegion?: TtsVoiceRegion
 ): string {
-  const input = `${outputLanguage}|${voiceGender}|${normalizedText}`;
+  const regionTag = voiceTier === 'pro' ? (voiceRegion ?? 'north') : 'default';
+  const input = `${voiceTier}|${outputLanguage}|${voiceGender}|${regionTag}|${normalizedText}`;
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < input.length; i += 1) {
@@ -134,7 +180,7 @@ export function buildLocalTtsCacheFilename(
   const hex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0)
     .toString(16)
     .padStart(8, '0')}`;
-  return `voicescript_tts_${outputLanguage}_${voiceGender}_${hex}.mp3`;
+  return `voicescript_tts_${voiceTier}_${outputLanguage}_${voiceGender}_${regionTag}_${hex}.mp3`;
 }
 
 /**

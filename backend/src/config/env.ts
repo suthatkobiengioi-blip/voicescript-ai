@@ -2,6 +2,8 @@ import { PlanPolicy, PlanTier } from '../types/domain';
 
 export const DEFAULT_GCP_PROJECT_ID = 'project-06e7aa23-67ed-4e16-802';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
+export const DEFAULT_GEMINI_TTS_MODEL = 'gemini-2.5-flash-tts';
+export const FALLBACK_GEMINI_TTS_MODEL = 'gemini-2.5-flash-lite-preview-tts';
 export const RATE_LIMIT_WINDOW_MS = 60_000; // 1 AI request per minute per account
 export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB hard upload ceiling
 export const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024; // 5 MB hard image upload ceiling
@@ -92,6 +94,7 @@ export interface AppConfig {
   gcpProjectId: string;
   gcpLocation: string;
   geminiModel: string;
+  geminiTtsModel: string;
   geminiApiKey: string;
   useVertexAi: boolean;
   aiMode: 'live' | 'mock';
@@ -130,6 +133,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     gcpProjectId,
     gcpLocation: env.GOOGLE_CLOUD_LOCATION || 'global',
     geminiModel: env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+    geminiTtsModel: env.GEMINI_TTS_MODEL || DEFAULT_GEMINI_TTS_MODEL,
     geminiApiKey,
     useVertexAi,
     aiMode,

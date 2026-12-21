@@ -1,8 +1,10 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { VoicePreference } from '../types/models';
 
 const TOKEN_KEY = 'voicescript_auth_token';
 const API_URL_KEY = 'voicescript_api_base_url';
+const VOICE_PREF_KEY = 'voicescript_voice_preference';
 
 export async function saveAuthToken(token: string): Promise<void> {
   if (Platform.OS === 'web') {
@@ -52,4 +54,39 @@ export async function loadApiBaseUrl(): Promise<string | null> {
     return null;
   }
   return SecureStore.getItemAsync(API_URL_KEY);
+}
+
+export async function saveVoicePreference(
+  pref: VoicePreference
+): Promise<void> {
+  const serialized = JSON.stringify(pref);
+  if (Platform.OS === 'web') {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(VOICE_PREF_KEY, serialized);
+    }
+    return;
+  }
+  await SecureStore.setItemAsync(VOICE_PREF_KEY, serialized);
+}
+
+export async function loadVoicePreference(): Promise<VoicePreference | null> {
+  try {
+    let raw: string | null = null;
+    if (Platform.OS === 'web') {
+      raw =
+        typeof localStorage !== 'undefined'
+          ? localStorage.getItem(VOICE_PREF_KEY)
+          : null;
+    } else {
+      raw = await SecureStore.getItemAsync(VOICE_PREF_KEY);
+    }
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<VoicePreference>;
+    const tier = parsed.tier === 'pro' ? 'pro' : 'standard';
+    const gender = parsed.gender === 'male' ? 'male' : 'female';
+    const region = parsed.region === 'south' ? 'south' : 'north';
+    return { tier, gender, region };
+  } catch {
+    return null;
+  }
 }

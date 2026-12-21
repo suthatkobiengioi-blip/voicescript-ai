@@ -7,7 +7,10 @@ import {
   PlanTier,
   QuotaSnapshot,
   SessionResponse,
-  UserAccount
+  UserAccount,
+  VoiceGender,
+  VoiceRegion,
+  VoiceTier
 } from '../types/models';
 
 export class ApiClientError extends Error {
@@ -336,17 +339,34 @@ export class VoiceScriptApiClient {
   async synthesizeSpeech(params: {
     text: string;
     language: OutputLanguage;
-    voiceGender?: 'female' | 'male';
+    voiceGender?: VoiceGender;
+    voiceTier?: VoiceTier;
+    voiceRegion?: VoiceRegion;
   }): Promise<{
     audioBytes: Uint8Array;
     voiceName?: string;
     cacheStatus?: string;
+    voiceTier?: string;
+    modelUsed?: string;
+    voiceRegion?: string;
   }> {
     const controller =
       typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller
-      ? setTimeout(() => controller.abort(), 25_000)
+      ? setTimeout(() => controller.abort(), 30_000)
       : null;
+
+    const payload: Record<string, unknown> = {
+      text: params.text,
+      language: params.language,
+      voiceGender: params.voiceGender ?? 'female'
+    };
+    if (params.voiceTier) {
+      payload.voiceTier = params.voiceTier;
+    }
+    if (params.voiceTier === 'pro' && params.voiceRegion) {
+      payload.voiceRegion = params.voiceRegion;
+    }
 
     try {
       const res = await fetch(`${this.baseUrl}/api/tts`, {
@@ -356,11 +376,7 @@ export class VoiceScriptApiClient {
           Accept: 'audio/mpeg, application/json',
           ...this.authHeaders()
         },
-        body: JSON.stringify({
-          text: params.text,
-          language: params.language,
-          voiceGender: params.voiceGender ?? 'female'
-        }),
+        body: JSON.stringify(payload),
         signal: controller?.signal
       });
 
@@ -374,7 +390,8 @@ export class VoiceScriptApiClient {
             data.error?.message ||
             `Không thể tải giọng đọc AI (HTTP ${res.status}).`,
           messageEn: data.error?.messageEn,
-          retryAfterSeconds: data.error?.retryAfterSeconds
+          retryAfterSeconds: data.error?.retryAfterSeconds,
+          details: data.error?.details
         });
       }
 
@@ -387,7 +404,10 @@ export class VoiceScriptApiClient {
       return {
         audioBytes,
         voiceName: res.headers?.get?.('X-TTS-Voice') || undefined,
-        cacheStatus: res.headers?.get?.('X-TTS-Cache') || undefined
+        cacheStatus: res.headers?.get?.('X-TTS-Cache') || undefined,
+        voiceTier: res.headers?.get?.('X-TTS-Tier') || undefined,
+        modelUsed: res.headers?.get?.('X-TTS-Model') || undefined,
+        voiceRegion: res.headers?.get?.('X-TTS-Region') || undefined
       };
     } finally {
       if (timeoutId) {

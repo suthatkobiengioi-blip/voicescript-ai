@@ -161,4 +161,76 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
       'Content-Type': 'application/json'
     });
   });
+
+  it('sends voiceTier & voiceRegion for Pro TTS and propagates HTTP 403 PRO_REQUIRED', async () => {
+    const mp3Stub = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0xff, 0xfb]);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name: string) =>
+            ({
+              'X-TTS-Voice': 'Aoede',
+              'X-TTS-Cache': 'MISS',
+              'X-TTS-Tier': 'pro',
+              'X-TTS-Model': 'gemini-2.5-flash-tts',
+              'X-TTS-Region': 'south'
+            })[name] ?? null
+        },
+        arrayBuffer: async () => mp3Stub.buffer
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          error: {
+            code: 'PRO_REQUIRED',
+            message: 'Chỉ dành cho gói Pro',
+            details: { upgradeRequired: true }
+          }
+        })
+      });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const client = new VoiceScriptApiClient('https://voicescript-ai.cloud.run');
+    client.setToken('tok_pro');
+
+    const okRes = await client.synthesizeSpeech({
+      text: 'Xin chào Sài Gòn',
+      language: 'vi',
+      voiceGender: 'female',
+      voiceTier: 'pro',
+      voiceRegion: 'south'
+    });
+    expect(okRes.voiceName).toBe('Aoede');
+    expect(okRes.voiceTier).toBe('pro');
+    expect(okRes.voiceRegion).toBe('south');
+
+    const [, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(firstInit.body))).toEqual({
+      text: 'Xin chào Sài Gòn',
+      language: 'vi',
+      voiceGender: 'female',
+      voiceTier: 'pro',
+      voiceRegion: 'south'
+    });
+
+    await expect(
+      client.synthesizeSpeech({
+        text: 'Xin chào',
+        language: 'vi',
+        voiceGender: 'male',
+        voiceTier: 'pro',
+        voiceRegion: 'north'
+      })
+    ).rejects.toMatchObject({
+      status: 403,
+      info: {
+        code: 'PRO_REQUIRED',
+        details: { upgradeRequired: true }
+      }
+    });
+  });
 });
