@@ -368,7 +368,7 @@ export class VoiceScriptApiClient {
     const controller =
       typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller
-      ? setTimeout(() => controller.abort(), 30_000)
+      ? setTimeout(() => controller.abort(), 60_000)
       : null;
 
     const payload: Record<string, unknown> = {
@@ -449,7 +449,7 @@ export class VoiceScriptApiClient {
     const controller =
       typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller
-      ? setTimeout(() => controller.abort(), 45_000)
+      ? setTimeout(() => controller.abort(), 90_000)
       : null;
 
     const payload: Record<string, unknown> = {

@@ -9,7 +9,7 @@ const shareAsyncMock = vi.fn<
 const requestMediaPermsMock = vi.fn<
   (writeOnly?: boolean) => Promise<{ granted: boolean }>
 >();
-const saveToLibraryAsyncMock = vi.fn<(uri: string) => Promise<void>>();
+const assetCreateMock = vi.fn<(uri: string) => Promise<{ id: string }>>();
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'ios' }
@@ -30,7 +30,9 @@ vi.mock('expo-sharing', () => ({
 vi.mock('expo-media-library', () => ({
   requestPermissionsAsync: (writeOnly?: boolean) =>
     requestMediaPermsMock(writeOnly),
-  saveToLibraryAsync: (uri: string) => saveToLibraryAsyncMock(uri)
+  Asset: {
+    create: (uri: string) => assetCreateMock(uri)
+  }
 }));
 
 vi.mock('expo-file-system', () => {
@@ -68,6 +70,7 @@ import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
   exportAndShareTtsAudio,
+  formatAudioExportErrorMessage,
   saveTtsAudioToPhotos
 } from '../services/audioExportService';
 
@@ -77,7 +80,7 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
     isAvailableAsyncMock.mockReset().mockResolvedValue(true);
     shareAsyncMock.mockReset().mockResolvedValue(undefined);
     requestMediaPermsMock.mockReset().mockResolvedValue({ granted: true });
-    saveToLibraryAsyncMock.mockReset().mockResolvedValue(undefined);
+    assetCreateMock.mockReset().mockResolvedValue({ id: 'asset_1' });
   });
 
   it('strips structural script headers before calling POST /api/tts and reuses cache on repeat download', async () => {
@@ -219,13 +222,14 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
     });
   });
 
-  it('saves MP4 directly into Photos/Gallery in 1 tap without Share Sheet and reuses local MP4 cache', async () => {
+  it('saves MP4 directly into Photos via SDK 58 Asset.create(), reuses local cache, and classifies diagnostic errors', async () => {
+    const { ApiClientError } = await import('../services/apiClient');
     const mp4Stub = new Uint8Array([
       0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70
     ]);
     const synthesizeSpeechVideo = vi.fn().mockResolvedValue({
       videoBytes: mp4Stub,
-      voiceName: 'Aoede',
+      voiceName: 'Puck',
       cacheStatus: 'HIT',
       videoCacheStatus: 'MISS'
     });
@@ -236,7 +240,7 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
       text: '[HOOK 0-3s] Chào buổi sáng Sài Gòn!\n[KẾT MỞ 49-60s] Bắt đầu ngày mới nhẹ nhàng.',
       outputLanguage: 'vi',
       section: 'script',
-      voicePreference: { tier: 'pro', gender: 'female', region: 'south' }
+      voicePreference: { tier: 'pro', gender: 'male', region: 'south' }
     });
 
     expect(requestMediaPermsMock).toHaveBeenCalledWith(true);
@@ -244,11 +248,11 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
     expect(synthesizeSpeechVideo).toHaveBeenCalledWith({
       text: 'Chào buổi sáng Sài Gòn!\n\nBắt đầu ngày mới nhẹ nhàng.',
       language: 'vi',
-      voiceGender: 'female',
+      voiceGender: 'male',
       voiceTier: 'pro',
       voiceRegion: 'south'
     });
-    expect(saveToLibraryAsyncMock).toHaveBeenCalledWith(
+    expect(assetCreateMock).toHaveBeenCalledWith(
       'file:///cache/voicescript-script-vi.mp4'
     );
     expect(shareAsyncMock).not.toHaveBeenCalled();
@@ -259,10 +263,10 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
       text: 'Hook: Chào buổi sáng Sài Gòn!\nKết: Bắt đầu ngày mới nhẹ nhàng.',
       outputLanguage: 'vi',
       section: 'script',
-      voicePreference: { tier: 'pro', gender: 'female', region: 'south' }
+      voicePreference: { tier: 'pro', gender: 'male', region: 'south' }
     });
     expect(synthesizeSpeechVideo).toHaveBeenCalledTimes(1);
-    expect(saveToLibraryAsyncMock).toHaveBeenCalledTimes(2);
+    expect(assetCreateMock).toHaveBeenCalledTimes(2);
 
     // Denied Photo Library permission throws PERMISSION_DENIED cleanly
     requestMediaPermsMock.mockResolvedValueOnce({ granted: false });
@@ -277,5 +281,48 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
       name: 'AudioExportError',
       code: 'PERMISSION_DENIED'
     });
+
+    // Server HTTP 502 error produces specific SERVER_ERROR with status code
+    const serverErrApi = {
+      synthesizeSpeechVideo: vi.fn().mockRejectedValue(
+        new ApiClientError(502, {
+          code: 'TTS_VIDEO_EXPORT_FAILED',
+          message: 'FFmpeg failed'
+        })
+      )
+    } as unknown as VoiceScriptApiClient;
+
+    try {
+      await saveTtsAudioToPhotos({
+        api: serverErrApi,
+        text: 'Thử lỗi 502.',
+        outputLanguage: 'vi',
+        section: 'social'
+      });
+      throw new Error('Expected SERVER_ERROR');
+    } catch (e) {
+      expect(e).toBeInstanceOf(AudioExportError);
+      expect((e as AudioExportError).code).toBe('SERVER_ERROR');
+      const formatted = formatAudioExportErrorMessage(e, 'vi', 'Fallback');
+      expect(formatted).toContain('HTTP 502');
+      expect(formatted).toContain('TTS_VIDEO_EXPORT_FAILED');
+    }
+
+    // Native Asset.create failure produces MEDIA_SAVE_FAILED with exact detail
+    assetCreateMock.mockRejectedValueOnce(new Error('PHPhotosErrorDomain 3302'));
+    try {
+      await saveTtsAudioToPhotos({
+        api: fakeApi,
+        text: 'Thử lỗi lưu Photos.',
+        outputLanguage: 'vi',
+        section: 'social'
+      });
+      throw new Error('Expected MEDIA_SAVE_FAILED');
+    } catch (e) {
+      expect(e).toBeInstanceOf(AudioExportError);
+      expect((e as AudioExportError).code).toBe('MEDIA_SAVE_FAILED');
+      const formatted = formatAudioExportErrorMessage(e, 'vi', 'Fallback');
+      expect(formatted).toContain('PHPhotosErrorDomain 3302');
+    }
   });
 });

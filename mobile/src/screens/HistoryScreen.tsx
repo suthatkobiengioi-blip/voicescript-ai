@@ -21,6 +21,7 @@ import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
   exportAndShareTtsAudio,
+  formatAudioExportErrorMessage,
   saveTtsAudioToPhotos
 } from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
@@ -127,7 +128,10 @@ export function HistoryScreen({
         );
         return;
       }
-      Alert.alert(t.result.downloadErrorTitle, t.result.downloadErrorBody);
+      Alert.alert(
+        t.result.downloadErrorTitle,
+        formatAudioExportErrorMessage(err, uiLang, t.result.downloadErrorBody)
+      );
     } finally {
       setSavingKey(null);
     }
@@ -159,7 +163,11 @@ export function HistoryScreen({
       const body =
         err instanceof AudioExportError && err.code === 'SHARING_UNAVAILABLE'
           ? t.result.downloadUnavailableBody
-          : t.result.downloadErrorBody;
+          : formatAudioExportErrorMessage(
+              err,
+              uiLang,
+              t.result.downloadErrorBody
+            );
       Alert.alert(t.result.downloadErrorTitle, body);
     } finally {
       setExportingMp3Key(null);

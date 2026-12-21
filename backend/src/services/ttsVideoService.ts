@@ -228,17 +228,21 @@ export class FfmpegTtsVideoService implements TtsVideoGenerator {
           '-pix_fmt',
           'yuv420p',
           '-profile:v',
-          'baseline',
+          'main',
           '-level',
-          '3.0',
+          '4.0',
           '-r',
-          '15',
+          '5',
+          '-threads',
+          '2',
           '-c:a',
           'aac',
           '-b:a',
           '128k',
           '-ar',
           '44100',
+          '-ac',
+          '2',
           '-movflags',
           '+faststart',
           '-shortest',
@@ -246,7 +250,7 @@ export class FfmpegTtsVideoService implements TtsVideoGenerator {
           tmpVideoPath
         ],
         {
-          timeout: 30_000,
+          timeout: 60_000,
           maxBuffer: 4 * 1024 * 1024
         }
       );
