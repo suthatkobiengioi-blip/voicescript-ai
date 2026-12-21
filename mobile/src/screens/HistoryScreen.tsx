@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { SocialPostView } from '../components/SocialPostView';
 import { VideoScriptView } from '../components/VideoScriptView';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
@@ -20,6 +21,7 @@ import {
   exportAndShareTtsAudio
 } from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
+import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
 import { TtsAudioSection } from '../services/speechHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import {
@@ -234,6 +236,14 @@ export function HistoryScreen({
                 compact
               />
 
+              <SocialPostView
+                postText={item.socialPost}
+                compact
+                compactLabel={
+                  uiLang === 'vi' ? 'BÀI ĐĂNG MẠNG XÃ HỘI' : 'SOCIAL POST'
+                }
+              />
+
               <View style={styles.copyRow}>
                 <TouchableOpacity
                   style={styles.copyChip}
@@ -253,7 +263,12 @@ export function HistoryScreen({
 
                 <TouchableOpacity
                   style={styles.copyChip}
-                  onPress={() => handleQuickCopy(postKey, item.socialPost)}
+                  onPress={() =>
+                    handleQuickCopy(
+                      postKey,
+                      formatSocialPostForCopy(item.socialPost)
+                    )
+                  }
                 >
                   <Ionicons
                     name={copiedKey === postKey ? 'checkmark' : 'copy-outline'}

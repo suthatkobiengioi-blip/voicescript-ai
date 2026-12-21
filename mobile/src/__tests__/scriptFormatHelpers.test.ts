@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { parseVideoScriptSections } from '../services/scriptFormatHelpers';
+import {
+  formatSocialPostForCopy,
+  parseVideoScriptSections,
+  splitSocialPostParagraphs
+} from '../services/scriptFormatHelpers';
 
 describe('parseVideoScriptSections', () => {
   it('splits a Vietnamese 60s script into Hook, Main Body, and Soft Closing with normalized time badges', () => {
@@ -82,5 +86,41 @@ describe('parseVideoScriptSections', () => {
     const withPreamble =
       'Lời mở đầu ngoài nhãn.\n[HOOK] Câu một.\n[KẾT MỞ] Câu hai.';
     expect(parseVideoScriptSections(withPreamble, 'vi')).toBeNull();
+  });
+});
+
+describe('splitSocialPostParagraphs & formatSocialPostForCopy', () => {
+  it('preserves explicit two-paragraph blank-line formatting', () => {
+    const post =
+      'Thức dậy sớm 20 phút mỗi sáng giúp đầu óc tỉnh táo hơn.\n\nSự bình tĩnh đôi khi bắt đầu từ vài trang sách trước khi mở điện thoại.';
+    expect(splitSocialPostParagraphs(post)).toEqual([
+      'Thức dậy sớm 20 phút mỗi sáng giúp đầu óc tỉnh táo hơn.',
+      'Sự bình tĩnh đôi khi bắt đầu từ vài trang sách trước khi mở điện thoại.'
+    ]);
+    expect(formatSocialPostForCopy(post)).toBe(post);
+  });
+
+  it('automatically splits legacy single-block 3–4 sentence posts into 2 balanced paragraphs without breaking decimals', () => {
+    const legacy4 =
+      'Great habits do not need a $9.99 app to start. Reading five quiet pages each morning clears the mental noise. When you protect the first twenty minutes, the rest of the day feels steadier. Simplicity always outlasts perfection.';
+    const parts = splitSocialPostParagraphs(legacy4);
+    expect(parts).toEqual([
+      'Great habits do not need a $9.99 app to start. Reading five quiet pages each morning clears the mental noise.',
+      'When you protect the first twenty minutes, the rest of the day feels steadier. Simplicity always outlasts perfection.'
+    ]);
+    expect(formatSocialPostForCopy(legacy4)).toBe(parts.join('\n\n'));
+
+    const legacy3 =
+      'Câu một mở đầu tự nhiên. Câu hai nêu góc nhìn ngắn gọn. Câu ba khép lại nhẹ nhàng.';
+    expect(splitSocialPostParagraphs(legacy3)).toEqual([
+      'Câu một mở đầu tự nhiên. Câu hai nêu góc nhìn ngắn gọn.',
+      'Câu ba khép lại nhẹ nhàng.'
+    ]);
+  });
+
+  it('falls back safely when a social post has only 1 sentence', () => {
+    const single = 'Đôi khi bắt đầu từ điều giản dị lại là bước đi nhẹ nhàng nhất.';
+    expect(splitSocialPostParagraphs(single)).toEqual([single]);
+    expect(formatSocialPostForCopy(single)).toBe(single);
   });
 });

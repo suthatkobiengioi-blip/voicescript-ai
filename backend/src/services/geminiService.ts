@@ -120,6 +120,58 @@ export function detectEngagementBait(text: string): string[] {
   return matches;
 }
 
+/**
+ * Formats a social media post into 2 distinct, breathable paragraphs separated by
+ * a blank line (`\n\n`). Preserves existing multi-paragraph formatting and cleanly
+ * splits single-block 2–4 sentence posts into two balanced paragraphs without
+ * breaking numbers like 9.99 or abbreviations.
+ */
+export function formatSocialPostTwoParagraphs(rawPost: string): string {
+  const normalized = rawPost
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .trim();
+  if (!normalized) return '';
+
+  const explicitParagraphs = normalized
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/[ \t]+/g, ' ').trim())
+    .filter((p) => p.length > 0);
+
+  if (explicitParagraphs.length >= 2) {
+    return explicitParagraphs.join('\n\n');
+  }
+
+  const singleLines = normalized
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => line.length > 0);
+
+  if (singleLines.length >= 2) {
+    const splitAt = Math.ceil(singleLines.length / 2);
+    const first = singleLines.slice(0, splitAt).join(' ');
+    const second = singleLines.slice(splitAt).join(' ');
+    return `${first}\n\n${second}`;
+  }
+
+  const flat = singleLines[0] ?? normalized;
+  // Split at sentence-ending punctuation followed by whitespace (avoiding decimals like 9.99)
+  const sentences = flat
+    .split(/(?<=[.!?…])(?=\s+[^\s])/u)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
+  if (sentences.length < 2) {
+    return flat;
+  }
+
+  const splitAt = Math.ceil(sentences.length / 2);
+  const first = sentences.slice(0, splitAt).join(' ');
+  const second = sentences.slice(splitAt).join(' ');
+  return `${first}\n\n${second}`;
+}
+
 export function buildContentSystemPrompt(
   outputLanguage: OutputLanguage,
   sourceKind: 'audio' | 'text' | 'image'
@@ -150,8 +202,8 @@ export function buildContentSystemPrompt(
 
   const socialPostInstruction =
     outputLanguage === 'vi'
-      ? '3. "socialPost": bài đăng mạng xã hội gồm ĐÚNG 3 đến 4 câu ngắn gọn, giọng văn tự nhiên gần gũi và khép lại bằng một suy ngẫm nhẹ nhàng hoặc thông điệp đọng lại (tuyệt đối không có câu kêu gọi tương tác hay engagement bait).'
-      : '3. "socialPost": a punchy social media post consisting of EXACTLY 3 to 4 sentences in a conversational tone, ending with a calm personal reflection or thought-provoking takeaway (strictly zero engagement bait or calls to interact).';
+      ? '3. "socialPost": bài đăng mạng xã hội gồm ĐÚNG 3 đến 4 câu ngắn gọn, BẮT BUỘC chia thành ĐÚNG 2 đoạn riêng biệt cách nhau bằng một dòng trống thật (không in chữ \\n ra văn bản): Đoạn 1 (1–2 câu) mở đầu thu hút và nêu thông tin chính ngắn gọn; Đoạn 2 (1–2 câu) là góc nhìn đọng lại hoặc câu kết mở tự nhiên. Tuyệt đối tuân thủ Meta Policies & Monetization Policies (không kêu gọi tương tác hay engagement bait).'
+      : '3. "socialPost": a punchy social media post consisting of EXACTLY 3 to 4 sentences, STRICTLY formatted as TWO distinct short paragraphs separated by an actual blank line (never output literal backslash-n): Paragraph 1 (1–2 sentences) with an engaging opening and concise core insight; Paragraph 2 (1–2 sentences) with a lingering perspective or natural soft closing. Strictly comply with Meta Policies & Monetization Policies (zero engagement bait or calls to interact).';
 
   return [
     META_POLICY_SYSTEM_INSTRUCTION,
@@ -211,8 +263,10 @@ export class GeminiFlashService implements GeminiGenerator {
           '',
           '[KẾT MỞ 49–60s] Sự chân thật và đều đặn mỗi ngày luôn có sức lan tỏa bền bỉ hơn mọi công thức cầu kỳ.'
         ].join('\n'),
-        socialPost:
-          'Những ý tưởng giá trị thường xuất hiện vào lúc chúng ta ít ngờ nhất, chỉ cần được ghi lại kịp thời. Biến một ghi chú ngắn thành câu chuyện mạch lạc giúp tiết kiệm hàng giờ loay hoay trước màn hình trống. Khi nội dung đủ rõ ràng và chân thật, nó sẽ tự tìm thấy đúng người cần nghe. Đôi khi bắt đầu từ điều giản dị lại là bước đi nhẹ nhàng nhất.',
+        socialPost: [
+          'Những ý tưởng giá trị thường xuất hiện vào lúc chúng ta ít ngờ nhất, chỉ cần được ghi lại kịp thời. Biến một ghi chú ngắn thành câu chuyện mạch lạc giúp tiết kiệm hàng giờ loay hoay trước màn hình trống.',
+          'Khi nội dung đủ rõ ràng và chân thật, nó sẽ tự tìm thấy đúng người cần nghe. Đôi khi bắt đầu từ điều giản dị lại là bước đi nhẹ nhàng nhất.'
+        ].join('\n\n'),
         modelUsed: `${this.config.geminiModel} (sandbox-preview)`
       };
     }
@@ -226,8 +280,10 @@ export class GeminiFlashService implements GeminiGenerator {
         '',
         '[SOFT CLOSING 49–60s] Clarity and consistency always outlast perfection—especially when your message feels genuinely human.'
       ].join('\n'),
-      socialPost:
-        'Great stories rarely begin as polished drafts; they start as one honest observation captured in the moment. Turning rough notes into a clear narrative removes the friction of staring at an empty screen. When a message is genuinely useful, it resonates on its own terms. Simplicity is often what makes an idea stay with someone long after the screen goes dark.',
+      socialPost: [
+        'Great stories rarely begin as polished drafts; they start as one honest observation captured in the moment. Turning rough notes into a clear narrative removes the friction of staring at an empty screen.',
+        'When a message is genuinely useful, it resonates on its own terms. Simplicity is often what makes an idea stay with someone long after the screen goes dark.'
+      ].join('\n\n'),
       modelUsed: `${this.config.geminiModel} (sandbox-preview)`
     };
   }
@@ -294,7 +350,7 @@ export class GeminiFlashService implements GeminiGenerator {
     return {
       transcript: parsed.transcript?.trim() || '',
       videoScript60s: parsed.videoScript60s.trim(),
-      socialPost: parsed.socialPost.trim(),
+      socialPost: formatSocialPostTwoParagraphs(parsed.socialPost),
       modelUsed: this.config.geminiModel
     };
   }

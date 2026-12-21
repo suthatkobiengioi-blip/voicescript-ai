@@ -178,3 +178,66 @@ export function parseVideoScriptSections(
 
   return sections;
 }
+
+/**
+ * Splits a social media post into 2 clean, breathable paragraphs:
+ * - Preserves explicit `\n\n` (or `\n`) paragraph breaks when present.
+ * - For legacy single-block posts with 2+ sentences, splits into 2 balanced
+ *   paragraphs at sentence boundaries without breaking decimals like 9.99.
+ * - Safe fallback: returns `[trimmed]` for a single-sentence post (never drops text).
+ */
+export function splitSocialPostParagraphs(rawPost: string): string[] {
+  const normalized = rawPost
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .trim();
+  if (!normalized) return [];
+
+  const explicitParagraphs = normalized
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/[ \t]+/g, ' ').trim())
+    .filter((p) => p.length > 0);
+
+  if (explicitParagraphs.length >= 2) {
+    return explicitParagraphs;
+  }
+
+  const singleLines = normalized
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => line.length > 0);
+
+  if (singleLines.length >= 2) {
+    const splitAt = Math.ceil(singleLines.length / 2);
+    return [
+      singleLines.slice(0, splitAt).join(' '),
+      singleLines.slice(splitAt).join(' ')
+    ];
+  }
+
+  const flat = singleLines[0] ?? normalized;
+  const sentences = flat
+    .split(/(?<=[.!?…])(?=\s+[^\s])/u)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
+  if (sentences.length < 2) {
+    return [flat];
+  }
+
+  const splitAt = Math.ceil(sentences.length / 2);
+  return [
+    sentences.slice(0, splitAt).join(' '),
+    sentences.slice(splitAt).join(' ')
+  ];
+}
+
+/**
+ * Formats a social media post with clean `\n\n` blank-line separation
+ * so pasting directly to Facebook or Instagram preserves paragraph spacing.
+ */
+export function formatSocialPostForCopy(rawPost: string): string {
+  const paragraphs = splitSocialPostParagraphs(rawPost);
+  return paragraphs.length > 0 ? paragraphs.join('\n\n') : rawPost.trim();
+}

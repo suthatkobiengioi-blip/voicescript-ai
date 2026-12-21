@@ -3,6 +3,7 @@ import { loadConfig } from '../config/env';
 import {
   buildContentSystemPrompt,
   detectEngagementBait,
+  formatSocialPostTwoParagraphs,
   GeminiFlashService,
   META_POLICY_SYSTEM_INSTRUCTION
 } from '../services/geminiService';
@@ -26,7 +27,7 @@ const BANNED_OUTPUT_TERMS: ReadonlyArray<RegExp> = [
 ];
 
 describe('VoiceScript AI — Meta Policies & Anti-Engagement Bait Compliance', () => {
-  it('enforces Meta anti-engagement bait & soft closing instructions across all 3 input modes and both languages', () => {
+  it('enforces Meta anti-engagement bait, soft closing, and 2-paragraph socialPost rules across all 3 modes and both languages', () => {
     expect(META_POLICY_SYSTEM_INSTRUCTION).toMatch(/Meta.*Monetization Policies/i);
     expect(META_POLICY_SYSTEM_INSTRUCTION).toMatch(/Engagement Bait/i);
     expect(META_POLICY_SYSTEM_INSTRUCTION).toMatch(/soft closing/i);
@@ -42,6 +43,7 @@ describe('VoiceScript AI — Meta Policies & Anti-Engagement Bait Compliance', (
 
         if (lang === 'vi') {
           expect(prompt).toContain('KẾT MỞ');
+          expect(prompt).toContain('ĐÚNG 2 đoạn riêng biệt');
           expect(prompt).toContain('bấm thích');
           expect(prompt).toContain('chia sẻ');
           expect(prompt).toContain('theo dõi kênh');
@@ -49,13 +51,14 @@ describe('VoiceScript AI — Meta Policies & Anti-Engagement Bait Compliance', (
           expect(prompt).toContain('để lại bình luận');
         } else {
           expect(prompt).toContain('SOFT CLOSING');
+          expect(prompt).toContain('TWO distinct short paragraphs');
           expect(prompt).toMatch(/never ask viewers to like, share, follow/i);
         }
       }
     }
   });
 
-  it('produces zero banned engagement-bait phrases in all generated outputs (audio, text, image x vi, en)', async () => {
+  it('produces 2-paragraph socialPosts and zero banned engagement-bait phrases in all generated outputs (audio, text, image x vi, en)', async () => {
     const config = loadConfig({
       NODE_ENV: 'test',
       AI_MODE: 'mock',
@@ -92,12 +95,36 @@ describe('VoiceScript AI — Meta Policies & Anti-Engagement Bait Compliance', (
         expect(detectEngagementBait(result.videoScript60s)).toEqual([]);
         expect(detectEngagementBait(result.socialPost)).toEqual([]);
 
+        const paragraphs = result.socialPost.split('\n\n').filter(Boolean);
+        expect(paragraphs).toHaveLength(2);
+
         const combined = `${result.videoScript60s}\n${result.socialPost}`;
         for (const banned of BANNED_OUTPUT_TERMS) {
           expect(combined).not.toMatch(banned);
         }
       }
     }
+  });
+
+  it('formats single-block 3-4 sentence social posts and literal escaped newlines into 2 clean paragraphs', () => {
+    const alreadyTwo = 'Câu một mở đầu.\n\nCâu hai kết mở.';
+    expect(formatSocialPostTwoParagraphs(alreadyTwo)).toBe(alreadyTwo);
+
+    const escapedLiteral = 'Đoạn một mở đầu.\\n\\nĐoạn hai kết mở.';
+    expect(formatSocialPostTwoParagraphs(escapedLiteral)).toBe(
+      'Đoạn một mở đầu.\n\nĐoạn hai kết mở.'
+    );
+
+    const fourFlat =
+      'Câu một mở đầu gọn gàng. Câu hai nêu ý chính rất rõ ràng. Câu ba mang góc nhìn sâu lắng. Câu bốn khép lại tự nhiên.';
+    const formatted = formatSocialPostTwoParagraphs(fourFlat);
+    expect(formatted.split('\n\n')).toEqual([
+      'Câu một mở đầu gọn gàng. Câu hai nêu ý chính rất rõ ràng.',
+      'Câu ba mang góc nhìn sâu lắng. Câu bốn khép lại tự nhiên.'
+    ]);
+
+    const oneSentence = 'Một câu duy nhất.';
+    expect(formatSocialPostTwoParagraphs(oneSentence)).toBe(oneSentence);
   });
 
   it('detects Vietnamese and English engagement bait accurately while allowing natural soft closings', () => {

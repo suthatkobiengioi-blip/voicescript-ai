@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { SocialPostView } from '../components/SocialPostView';
 import { VideoScriptView } from '../components/VideoScriptView';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
@@ -19,6 +20,7 @@ import {
   exportAndShareTtsAudio
 } from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
+import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { GeneratedScriptItem, UiLanguage } from '../types/models';
 
@@ -259,13 +261,15 @@ export function ResultScreen({
           />
         </View>
 
-        {/* Output 2: Short 3-4 sentence social media post */}
+        {/* Output 2: Short 3-4 sentence social media post (2 airy paragraphs) */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardTitle}>{t.result.socialCardTitle}</Text>
             <TouchableOpacity
               style={styles.copyBtn}
-              onPress={() => handleCopy('social', script.socialPost)}
+              onPress={() =>
+                handleCopy('social', formatSocialPostForCopy(script.socialPost))
+              }
             >
               <Ionicons
                 name={copiedSection === 'social' ? 'checkmark' : 'copy-outline'}
@@ -278,7 +282,7 @@ export function ResultScreen({
             </TouchableOpacity>
           </View>
           {renderAudioControls('social', script.socialPost)}
-          <Text style={styles.cardBody}>{script.socialPost}</Text>
+          <SocialPostView postText={script.socialPost} />
         </View>
 
         {script.transcript ? (
@@ -432,11 +436,6 @@ const styles = StyleSheet.create({
     color: THEME.accent,
     fontSize: 12,
     fontWeight: '600'
-  },
-  cardBody: {
-    color: THEME.textPrimary,
-    fontSize: 15,
-    lineHeight: 23
   },
   transcriptCard: {
     backgroundColor: THEME.surfaceElevated,
