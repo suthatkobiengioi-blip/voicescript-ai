@@ -27,6 +27,143 @@ export interface GeminiGenerator {
   generateFromImage?(input: ProcessImageInput): Promise<AiGenerationResult>;
 }
 
+export const META_POLICY_SYSTEM_INSTRUCTION = [
+  'You are VoiceScript AI, an expert short-form content strategist who strictly complies with Meta Community Standards and Meta Monetization Policies (Anti-Engagement Bait).',
+  'CRITICAL ANTI-ENGAGEMENT BAIT RULE (STRICTLY ENFORCED IN ALL LANGUAGES):',
+  '- NEVER generate explicit or implicit engagement-bait calls to action asking viewers or readers to interact.',
+  '- STRICTLY FORBIDDEN phrases and any equivalent variations in English: "like", "hit like", "share", "share this", "follow", "follow for more", "subscribe", "comment", "drop a comment", "comment below", "leave a comment", "tag a friend", "tag someone", "save this video", "save this post", "bookmark this".',
+  '- STRICTLY FORBIDDEN phrases and any equivalent variations in Vietnamese: "bấm thích", "thích", "thả tim", "chia sẻ", "theo dõi", "theo dõi kênh", "đăng ký kênh", "bình luận", "để lại bình luận", "comment bên dưới", "tag bạn bè", "gắn thẻ", "lưu lại video", "lưu bài viết".',
+  'NATURAL SOFT CLOSING RULE:',
+  '- NEVER use pushy CTAs or pressure the audience to react, click, save, or respond.',
+  '- End both the 60-second video script and the social media post with a calm, natural soft closing: a thought-provoking reflection, a personal perspective, or a memorable takeaway that resonates naturally.'
+].join('\n');
+
+const ENGAGEMENT_BAIT_RULES: ReadonlyArray<{ label: string; regex: RegExp }> = [
+  {
+    label: 'en:like',
+    regex:
+      /\b(?:hit|tap|press|smash|click|give|drop)\s+(?:the\s+)?(?:like|thumbs?\s*up)\b|\blike\s+(?:this|the)\s+(?:video|post|reel|clip)\b|\blike\s*(?:,|&|and|\/)\s*(?:share|follow|subscribe|comment)\b/i
+  },
+  {
+    label: 'en:share',
+    regex:
+      /\b(?:share\s+(?:this|it|with|to|now)|repost\s+this|send\s+this\s+to\s+a\s+friend)\b/i
+  },
+  {
+    label: 'en:follow',
+    regex:
+      /\b(?:follow\s+(?:me|us|this|for\s+more|my|the\s+page|the\s+channel)|hit\s+follow)\b/i
+  },
+  {
+    label: 'en:subscribe',
+    regex: /\b(?:subscribe|hit\s+the\s+bell|turn\s+on\s+notifications)\b/i
+  },
+  {
+    label: 'en:comment',
+    regex:
+      /\b(?:drop|leave|post|write|type)\s+(?:a\s+)?comment|\bcomment\s+(?:below|down|your|what|if|with)\b|\blet\s+me\s+know\s+in\s+the\s+comments?\b/i
+  },
+  {
+    label: 'en:tag',
+    regex: /\btag\s+(?:a\s+friend|your\s+friends?|someone)\b/i
+  },
+  {
+    label: 'en:save',
+    regex:
+      /\b(?:save|bookmark)\s+(?:this|the)\s+(?:video|post|reel|workflow|tip|guide)\b/i
+  },
+  {
+    label: 'vi:thich',
+    regex:
+      /(?:bấm|nhấn|ấn|thả)\s*(?:like|thích|tim)|(?:nhớ|đừng\s+quên|hãy)\s*(?:like|thích|thả\s*tim)/iu
+  },
+  {
+    label: 'vi:chia_se',
+    regex:
+      /(?:chia\s*sẻ|share)\s*(?:video|bài|ngay|cho|với|nhé|nha|đi|lại|chủ\s*đề)?|(?:nhớ|hãy|đừng\s+quên)\s*chia\s*sẻ/iu
+  },
+  {
+    label: 'vi:theo_doi',
+    regex:
+      /(?:theo\s*dõi|follow)\s*(?:kênh|trang|mình|tôi|ngay|để|nhé|nha)?|(?:nhớ|hãy|đừng\s+quên)\s*(?:theo\s*dõi|follow)/iu
+  },
+  {
+    label: 'vi:dang_ky',
+    regex: /(?:đăng\s*ký|subscribe)\s*(?:kênh|ngay|để|nhé|nha)?/iu
+  },
+  {
+    label: 'vi:binh_luan',
+    regex:
+      /(?:để\s*lại\s*bình\s*luận|bình\s*luận\s*(?:bên\s*dưới|ở\s*dưới|ngay|cho|nhé|nha)|comment\s*(?:bên\s*dưới|ở\s*dưới|ngay))/iu
+  },
+  {
+    label: 'vi:tag',
+    regex: /(?:tag|gắn\s*thẻ)\s*(?:bạn\s*bè|người\s*thân|ai\s*đó)/iu
+  },
+  {
+    label: 'vi:luu_lai',
+    regex: /(?:lưu\s*lại|lưu\s*ngay)\s*(?:video|bài\s*viết|bài\s*này|clip)/iu
+  }
+];
+
+/**
+ * Detects Meta Engagement Bait phrases in Vietnamese or English text.
+ * Returns a list of matched rule labels (empty array means compliant).
+ */
+export function detectEngagementBait(text: string): string[] {
+  const matches: string[] = [];
+  for (const rule of ENGAGEMENT_BAIT_RULES) {
+    if (rule.regex.test(text)) {
+      matches.push(rule.label);
+    }
+  }
+  return matches;
+}
+
+export function buildContentSystemPrompt(
+  outputLanguage: OutputLanguage,
+  sourceKind: 'audio' | 'text' | 'image'
+): string {
+  const langInstruction =
+    outputLanguage === 'vi'
+      ? 'Viết TOÀN BỘ kết quả đầu ra (kịch bản video và bài đăng mạng xã hội) bằng TIẾNG VIỆT tự nhiên, chân thật, giàu cảm xúc.'
+      : 'Write ALL outputs (the 60-second video script and the social media post) in crisp, natural, authentic ENGLISH.';
+
+  const sourceInstruction =
+    sourceKind === 'image'
+      ? 'Carefully read and extract (OCR) all visible text and key ideas from the provided image.'
+      : sourceKind === 'text'
+        ? 'Read the user raw notes/text carefully and preserve all key facts and core ideas.'
+        : 'Listen carefully to the user voice recording and transcribe the core message accurately.';
+
+  const transcriptDesc =
+    sourceKind === 'image'
+      ? '1. "transcript": accurate OCR text extracted from the image (cleaned into readable sentences).'
+      : sourceKind === 'text'
+        ? '1. "transcript": faithful cleaned summary of the user text input.'
+        : '1. "transcript": faithful cleaned transcript of what the speaker said.';
+
+  const scriptClosingInstruction =
+    outputLanguage === 'vi'
+      ? '2. "videoScript60s": kịch bản video ngắn 60 giây sẵn sàng quay (TikTok/Reels/Shorts), bố cục rõ ràng gồm: [HOOK 0–3s] mở đầu thu hút tự nhiên, [NỘI DUNG CHÍNH 4–48s] trình bày súc tích các ý cốt lõi, và [KẾT MỞ 49–60s] kết thúc bằng một câu gợi mở suy nghĩ, góc nhìn cá nhân hoặc thông điệp đọng lại tự nhiên. TUYỆT ĐỐI KHÔNG kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi kênh, đăng ký kênh, để lại bình luận hay lưu lại video.'
+      : '2. "videoScript60s": a ready-to-film 60-second short video script (TikTok/Reels/Shorts) clearly structured with [HOOK 0–3s] an organic attention-grabbing opening, [MAIN BODY 4–48s] concise core insights, and [SOFT CLOSING 49–60s] a natural soft closing using a thoughtful reflection, personal perspective, or lingering takeaway. STRICTLY NO engagement bait (never ask viewers to like, share, follow, subscribe, comment, tag friends, or save).';
+
+  const socialPostInstruction =
+    outputLanguage === 'vi'
+      ? '3. "socialPost": bài đăng mạng xã hội gồm ĐÚNG 3 đến 4 câu ngắn gọn, giọng văn tự nhiên gần gũi và khép lại bằng một suy ngẫm nhẹ nhàng hoặc thông điệp đọng lại (tuyệt đối không có câu kêu gọi tương tác hay engagement bait).'
+      : '3. "socialPost": a punchy social media post consisting of EXACTLY 3 to 4 sentences in a conversational tone, ending with a calm personal reflection or thought-provoking takeaway (strictly zero engagement bait or calls to interact).';
+
+  return [
+    META_POLICY_SYSTEM_INSTRUCTION,
+    sourceInstruction,
+    langInstruction,
+    'Return strictly valid JSON with 3 fields:',
+    transcriptDesc,
+    scriptClosingInstruction,
+    socialPostInstruction
+  ].join('\n');
+}
+
 /**
  * Gemini Flash service running exclusively on the Google Cloud backend.
  * Uses Gemini Flash for low latency, OCR + multimodal audio/image understanding, and high margin.
@@ -55,34 +192,7 @@ export class GeminiFlashService implements GeminiGenerator {
     outputLanguage: OutputLanguage,
     sourceKind: 'audio' | 'text' | 'image'
   ): string {
-    const langInstruction =
-      outputLanguage === 'vi'
-        ? 'Viết TOÀN BỘ kết quả đầu ra (kịch bản video và bài đăng mạng xã hội) bằng TIẾNG VIỆT tự nhiên, cuốn hút.'
-        : 'Write ALL outputs (the 60-second video script and the social media post) in crisp, natural ENGLISH.';
-
-    const sourceInstruction =
-      sourceKind === 'image'
-        ? 'Carefully read and extract (OCR) all visible text and key ideas from the provided image.'
-        : sourceKind === 'text'
-          ? 'Read the user raw notes/text carefully and preserve all key facts and core ideas.'
-          : 'Listen carefully to the user voice recording and transcribe the core message accurately.';
-
-    const transcriptDesc =
-      sourceKind === 'image'
-        ? '1. "transcript": accurate OCR text extracted from the image (cleaned into readable sentences).'
-        : sourceKind === 'text'
-          ? '1. "transcript": faithful cleaned summary of the user text input.'
-          : '1. "transcript": faithful cleaned transcript of what the speaker said.';
-
-    return [
-      'You are VoiceScript AI, an expert short-form content strategist.',
-      sourceInstruction,
-      langInstruction,
-      'Return strictly valid JSON with 3 fields:',
-      transcriptDesc,
-      '2. "videoScript60s": a ready-to-film 60-second short video script (TikTok/Reels/Shorts) structured clearly with an attention-grabbing opening HOOK (first 3 seconds), concise main body with key points, and a strong closing CTA.',
-      '3. "socialPost": a punchy social media post consisting of EXACTLY 3 to 4 sentences summarizing the idea with a conversational tone.'
-    ].join('\n');
+    return buildContentSystemPrompt(outputLanguage, sourceKind);
   }
 
   private generateMockResult(params: {
@@ -95,14 +205,14 @@ export class GeminiFlashService implements GeminiGenerator {
       return {
         transcript: cleanTranscript,
         videoScript60s: [
-          '[HOOK 0–3s] Bạn có biết chỉ cần vài dòng ghi chú ngắn, bạn đã có sẵn kịch bản video triệu view chưa?',
+          '[HOOK 0–3s] Đôi khi ý tưởng đắt giá nhất lại nằm ngay trong vài dòng ghi chú tưởng chừng rất đơn giản.',
           '',
-          `[NỘI DUNG CHÍNH 4–48s] Phần lớn người làm nội dung bị kẹt ở trang giấy trắng vì cố gắng viết quá hoàn hảo. Hãy đi thẳng vào ý cốt lõi: "${cleanTranscript}". Sau đó, chia thành 3 ý rõ ràng: vấn đề khách hàng gặp phải, giải pháp thực tế của bạn và một ví dụ dễ nhớ.`,
+          `[NỘI DUNG CHÍNH 4–48s] Nhiều người làm nội dung bị kẹt ở trang giấy trắng vì cố gắng viết thật hoàn hảo ngay từ đầu. Thay vào đó, hãy đi thẳng vào điểm cốt lõi: "${cleanTranscript}". Khi tách thành ba ý mạch lạc gồm vấn đề thực tế, góc nhìn rõ ràng và một ví dụ gần gũi, thông điệp sẽ trở nên dễ hiểu và tự nhiên hơn nhiều.`,
           '',
-          '[CTA 49–60s] Lưu lại video này ngay và áp dụng cho bài đăng tiếp theo của bạn nhé!'
+          '[KẾT MỞ 49–60s] Sự chân thật và đều đặn mỗi ngày luôn có sức lan tỏa bền bỉ hơn mọi công thức cầu kỳ.'
         ].join('\n'),
         socialPost:
-          'Đừng để ý tưởng hay bị bỏ quên chỉ vì bạn chưa có thời gian biên tập dài dòng. Chỉ từ ghi chú ngắn hoặc hình ảnh có chữ, AI sẽ giúp chắt lọc thành kịch bản video 60 giây sắc bén ngay lập tức. Sự đều đặn luôn thắng sự hoàn hảo trên mạng xã hội. Bạn đang muốn chia sẻ chủ đề nào trong tuần này?',
+          'Những ý tưởng giá trị thường xuất hiện vào lúc chúng ta ít ngờ nhất, chỉ cần được ghi lại kịp thời. Biến một ghi chú ngắn thành câu chuyện mạch lạc giúp tiết kiệm hàng giờ loay hoay trước màn hình trống. Khi nội dung đủ rõ ràng và chân thật, nó sẽ tự tìm thấy đúng người cần nghe. Đôi khi bắt đầu từ điều giản dị lại là bước đi nhẹ nhàng nhất.',
         modelUsed: `${this.config.geminiModel} (sandbox-preview)`
       };
     }
@@ -110,14 +220,14 @@ export class GeminiFlashService implements GeminiGenerator {
     return {
       transcript: cleanTranscript,
       videoScript60s: [
-        '[HOOK 0–3s] Stop staring at a blank screen—your next viral 60-second video is already in your notes.',
+        '[HOOK 0–3s] Sometimes the clearest 60-second story starts as a rough note you almost ignored.',
         '',
-        `[MAIN BODY 4–48s] Most creators burn hours trying to draft the perfect script. Here is the core takeaway from your input: "${cleanTranscript}". Break it into three punchy beats: name the relatable pain point, share your practical fix, and give one concrete takeaway viewers can try today.`,
+        `[MAIN BODY 4–48s] Most creators stall at a blank page because they try to polish every word too early. Start directly from your core idea: "${cleanTranscript}". Shape it into three crisp beats: a relatable problem, a practical perspective, and one grounded example that makes the insight click.`,
         '',
-        '[CTA 49–60s] Save this workflow for your next shoot and drop a comment with the topic you want to post next!'
+        '[SOFT CLOSING 49–60s] Clarity and consistency always outlast perfection—especially when your message feels genuinely human.'
       ].join('\n'),
       socialPost:
-        'Great content starts with one clear idea, not a two-hour writing session. Turn raw notes or text from an image into both a ready-to-film 60-second script and a crisp social post in seconds. Consistency beats perfection on every platform. What topic are you sharing today?',
+        'Great stories rarely begin as polished drafts; they start as one honest observation captured in the moment. Turning rough notes into a clear narrative removes the friction of staring at an empty screen. When a message is genuinely useful, it resonates on its own terms. Simplicity is often what makes an idea stay with someone long after the screen goes dark.',
       modelUsed: `${this.config.geminiModel} (sandbox-preview)`
     };
   }
@@ -139,7 +249,7 @@ export class GeminiFlashService implements GeminiGenerator {
     return raw;
   }
 
-  private async runStructuredGeneration(
+  private async callStructuredModel(
     parts: Array<
       { text: string } | { inlineData: { mimeType: string; data: string } }
     >
@@ -152,6 +262,7 @@ export class GeminiFlashService implements GeminiGenerator {
       model: this.config.geminiModel,
       contents: [{ role: 'user', parts }],
       config: {
+        systemInstruction: META_POLICY_SYSTEM_INSTRUCTION,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -186,6 +297,41 @@ export class GeminiFlashService implements GeminiGenerator {
       socialPost: parsed.socialPost.trim(),
       modelUsed: this.config.geminiModel
     };
+  }
+
+  private async runStructuredGeneration(
+    parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    >,
+    outputLanguage: OutputLanguage
+  ): Promise<AiGenerationResult> {
+    const initial = await this.callStructuredModel(parts);
+
+    const violations = [
+      ...detectEngagementBait(initial.videoScript60s),
+      ...detectEngagementBait(initial.socialPost)
+    ];
+
+    if (violations.length === 0) {
+      return initial;
+    }
+
+    // Automatic single rewrite pass if the model accidentally included engagement bait
+    const rewriteInstruction =
+      outputLanguage === 'vi'
+        ? 'Bản nháp sau có chứa cụm từ kêu gọi tương tác bị cấm theo Meta Policies (engagement bait). Hãy giữ nguyên "transcript" và ý chính, nhưng viết lại "videoScript60s" và "socialPost" hoàn toàn bằng TIẾNG VIỆT, loại bỏ 100% các từ/câu kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi, đăng ký kênh, để lại bình luận, lưu lại video; thay câu kết bằng một câu gợi mở suy nghĩ hoặc thông điệp đọng lại tự nhiên.'
+        : 'The draft below contains Meta Engagement Bait phrases. Keep "transcript" and the core insights intact, but rewrite "videoScript60s" and "socialPost" in crisp ENGLISH removing 100% of any requests to like, share, follow, subscribe, comment, tag friends, or save; replace the ending with a natural, calm soft closing.';
+
+    return this.callStructuredModel([
+      { text: rewriteInstruction },
+      {
+        text: JSON.stringify({
+          transcript: initial.transcript,
+          videoScript60s: initial.videoScript60s,
+          socialPost: initial.socialPost
+        })
+      }
+    ]);
   }
 
   async generateFromAudio(
@@ -224,7 +370,7 @@ export class GeminiFlashService implements GeminiGenerator {
       throw new Error('No audio content provided for Gemini processing.');
     }
 
-    return this.runStructuredGeneration(parts);
+    return this.runStructuredGeneration(parts, input.outputLanguage);
   }
 
   async generateFromText(
@@ -243,10 +389,10 @@ export class GeminiFlashService implements GeminiGenerator {
     }
 
     const prompt = this.buildPrompt(input.outputLanguage, 'text');
-    return this.runStructuredGeneration([
-      { text: prompt },
-      { text: `User raw text/notes:\n${cleanText}` }
-    ]);
+    return this.runStructuredGeneration(
+      [{ text: prompt }, { text: `User raw text/notes:\n${cleanText}` }],
+      input.outputLanguage
+    );
   }
 
   async generateFromImage(
@@ -268,14 +414,17 @@ export class GeminiFlashService implements GeminiGenerator {
     }
 
     const prompt = this.buildPrompt(input.outputLanguage, 'image');
-    return this.runStructuredGeneration([
-      { text: prompt },
-      {
-        inlineData: {
-          mimeType: input.mimeType,
-          data: input.imageBuffer.toString('base64')
+    return this.runStructuredGeneration(
+      [
+        { text: prompt },
+        {
+          inlineData: {
+            mimeType: input.mimeType,
+            data: input.imageBuffer.toString('base64')
+          }
         }
-      }
-    ]);
+      ],
+      input.outputLanguage
+    );
   }
 }
