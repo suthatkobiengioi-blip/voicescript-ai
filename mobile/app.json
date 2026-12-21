@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "VoiceScript AI",
+    "name": "Toorex",
     "slug": "voicescript-ai",
     "owner": "suthatkobiengioi-blips-team",
     "version": "1.0.0",
@@ -12,11 +12,11 @@
       "bundleIdentifier": "com.voicescriptai.app",
       "buildNumber": "1",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "VoiceScript AI cần quyền truy cập Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Microphone access to record your voice and turn it into 60-second video scripts and social posts.",
-        "NSCameraUsageDescription": "VoiceScript AI cần quyền Camera để chụp ảnh tài liệu/ghi chú có chữ và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Camera access to photograph text notes and convert them into 60-second video scripts and social posts.",
-        "NSPhotoLibraryUsageDescription": "VoiceScript AI cần quyền Thư viện ảnh để chọn hình ảnh chứa văn bản và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Photo Library access to pick images containing text for AI script generation.",
-        "NSPhotoLibraryAddUsageDescription": "VoiceScript AI cần quyền lưu vào Thư viện ảnh để lưu nhanh tệp audio video (.mp4) thẳng vào ứng dụng Ảnh (Photos) chỉ với 1 chạm. / VoiceScript AI needs permission to save generated audio videos (.mp4) directly into your Photos library with one tap.",
-        "NSUserTrackingUsageDescription": "VoiceScript AI sử dụng quyền này để hiển thị quảng cáo phù hợp hơn cho gói Miễn phí. Bạn vẫn có thể chọn không cho phép (mặc định chỉ hiển thị quảng cáo không cá nhân hóa). / VoiceScript AI uses this identifier to deliver more relevant ads on the Free tier. Non-personalized ads are used by default if you decline."
+        "NSMicrophoneUsageDescription": "Toorex cần quyền truy cập Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / Toorex needs Microphone access to record your voice and turn it into 60-second video scripts and social posts.",
+        "NSCameraUsageDescription": "Toorex cần quyền Camera để chụp ảnh tài liệu/ghi chú có chữ và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / Toorex needs Camera access to photograph text notes and convert them into 60-second video scripts and social posts.",
+        "NSPhotoLibraryUsageDescription": "Toorex cần quyền Thư viện ảnh để chọn hình ảnh chứa văn bản và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / Toorex needs Photo Library access to pick images containing text for script generation.",
+        "NSPhotoLibraryAddUsageDescription": "Toorex cần quyền lưu vào Thư viện ảnh để lưu nhanh tệp audio video (.mp4) thẳng vào ứng dụng Ảnh (Photos) chỉ với 1 chạm. / Toorex needs permission to save generated audio videos (.mp4) directly into your Photos library with one tap.",
+        "NSUserTrackingUsageDescription": "Toorex sử dụng quyền này để hiển thị quảng cáo phù hợp hơn cho gói Miễn phí. Bạn vẫn có thể chọn không cho phép (mặc định chỉ hiển thị quảng cáo không cá nhân hóa). / Toorex uses this identifier to deliver more relevant ads on the Free tier. Non-personalized ads are used by default if you decline."
       }
     },
     "android": {
@@ -41,21 +41,21 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "VoiceScript AI cần quyền Micro để ghi âm giọng nói và tạo kịch bản AI. / VoiceScript AI needs Microphone access to record audio for AI script generation."
+          "microphonePermission": "Toorex cần quyền Micro để ghi âm giọng nói và tạo kịch bản. / Toorex needs Microphone access to record audio for script generation."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "VoiceScript AI cần quyền Thư viện ảnh để chọn ảnh có chữ và tạo kịch bản AI. / VoiceScript AI needs Photo Library access to select images containing text for AI script generation.",
-          "cameraPermission": "VoiceScript AI cần quyền Camera để chụp ảnh có chữ và tạo kịch bản AI. / VoiceScript AI needs Camera access to capture images containing text for AI script generation."
+          "photosPermission": "Toorex cần quyền Thư viện ảnh để chọn ảnh có chữ và tạo kịch bản. / Toorex needs Photo Library access to select images containing text for script generation.",
+          "cameraPermission": "Toorex cần quyền Camera để chụp ảnh có chữ và tạo kịch bản. / Toorex needs Camera access to capture images containing text for script generation."
         }
       ],
       [
         "expo-media-library",
         {
-          "photosPermission": "VoiceScript AI cần quyền Thư viện ảnh để lưu nhanh tệp audio video (.mp4) vào Ảnh. / VoiceScript AI needs Photo Library access to save audio videos (.mp4) to Photos.",
-          "savePhotosPermission": "VoiceScript AI cần quyền lưu vào Thư viện ảnh để lưu thẳng tệp audio video (.mp4) vào Photos chỉ với 1 chạm. / VoiceScript AI needs permission to save audio videos (.mp4) directly into Photos."
+          "photosPermission": "Toorex cần quyền Thư viện ảnh để lưu nhanh tệp audio video (.mp4) vào Ảnh. / Toorex needs Photo Library access to save audio videos (.mp4) to Photos.",
+          "savePhotosPermission": "Toorex cần quyền lưu vào Thư viện ảnh để lưu thẳng tệp audio video (.mp4) vào Photos chỉ với 1 chạm. / Toorex needs permission to save audio videos (.mp4) directly into Photos."
         }
       ],
       [
@@ -64,7 +64,7 @@
           "androidAppId": "ca-app-pub-3940256099942544~3347511713",
           "iosAppId": "ca-app-pub-3940256099942544~1458002511",
           "delayAppMeasurementInit": true,
-          "userTrackingUsageDescription": "VoiceScript AI sử dụng quyền này để hiển thị quảng cáo phù hợp hơn cho gói Miễn phí. Bạn vẫn có thể chọn không cho phép (mặc định chỉ hiển thị quảng cáo không cá nhân hóa). / VoiceScript AI uses this identifier to deliver more relevant ads on the Free tier. Non-personalized ads are used by default if you decline."
+          "userTrackingUsageDescription": "Toorex sử dụng quyền này để hiển thị quảng cáo phù hợp hơn cho gói Miễn phí. Bạn vẫn có thể chọn không cho phép (mặc định chỉ hiển thị quảng cáo không cá nhân hóa). / Toorex uses this identifier to deliver more relevant ads on the Free tier. Non-personalized ads are used by default if you decline."
         }
       ],
       "expo-secure-store",

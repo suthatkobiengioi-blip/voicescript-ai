@@ -2,7 +2,7 @@ import { UiLanguage } from '../types/models';
 
 export const STRINGS = {
   vi: {
-    appTitle: 'VoiceScript AI',
+    appTitle: 'Toorex',
     tagline: 'Nói ra ý tưởng — Nhận ngay kịch bản 60s & bài đăng mạng xã hội',
     tabs: {
       home: 'Ghi âm',
@@ -10,7 +10,7 @@ export const STRINGS = {
       settings: 'Cài đặt'
     },
     auth: {
-      welcome: 'Bắt đầu với VoiceScript AI',
+      welcome: 'Bắt đầu với Toorex',
       subtitle: 'Đăng nhập nhanh để lưu lịch sử kịch bản và đồng bộ hạn mức hàng tháng.',
       emailPlaceholder: 'Nhập email của bạn (VD: ban@gmail.com)',
       namePlaceholder: 'Tên hiển thị (không bắt buộc)',
@@ -53,10 +53,10 @@ export const STRINGS = {
         'Hình ảnh vượt quá giới hạn 5 MB. Vui lòng chọn ảnh có dung lượng nhỏ hơn.',
       photoPermissionTitle: 'Chưa có quyền Thư viện ảnh',
       photoPermissionBody:
-        'Vui lòng cho phép VoiceScript AI truy cập Thư viện ảnh trong Cài đặt để chọn hình ảnh.',
+        'Vui lòng cho phép Toorex truy cập Thư viện ảnh trong Cài đặt để chọn hình ảnh.',
       cameraPermissionTitle: 'Chưa có quyền Camera',
       cameraPermissionBody:
-        'Vui lòng cho phép VoiceScript AI sử dụng Camera trong Cài đặt để chụp ảnh tài liệu/ghi chú.',
+        'Vui lòng cho phép Toorex sử dụng Camera trong Cài đặt để chụp ảnh tài liệu/ghi chú.',
       openSettingsBtn: 'Mở Cài đặt',
       cancelBtn: 'Đóng'
     },
@@ -73,11 +73,11 @@ export const STRINGS = {
     },
     micPermission: {
       title: 'Cho phép sử dụng Micro',
-      body: 'VoiceScript AI cần quyền Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video ngắn cùng bài đăng mạng xã hội. Âm thanh chỉ dùng để xử lý AI tức thời và không lưu trữ lâu dài.',
+      body: 'Toorex cần quyền Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video ngắn cùng bài đăng mạng xã hội. Âm thanh chỉ dùng để xử lý AI tức thời và không lưu trữ lâu dài.',
       allowBtn: 'Cho phép Micro',
       cancelBtn: 'Để sau',
       deniedTitle: 'Chưa có quyền Micro',
-      deniedBody: 'Bạn đã từ chối quyền Micro. Vui lòng mở Cài đặt điện thoại để bật quyền Micro cho VoiceScript AI.',
+      deniedBody: 'Bạn đã từ chối quyền Micro. Vui lòng mở Cài đặt điện thoại để bật quyền Micro cho Toorex.',
       openSettingsBtn: 'Mở Cài đặt'
     },
     result: {
@@ -102,7 +102,7 @@ export const STRINGS = {
       mp3SecondaryBtn: 'MP3',
       photosAddPermissionTitle: 'Chưa có quyền Lưu vào Thư viện ảnh',
       photosAddPermissionBody:
-        'Vui lòng cho phép VoiceScript AI thêm tệp vào Thư viện ảnh trong Cài đặt để lưu chỉ với 1 chạm.',
+        'Vui lòng cho phép Toorex thêm tệp vào Thư viện ảnh trong Cài đặt để lưu chỉ với 1 chạm.',
       pauseBtn: 'Tạm dừng',
       resumeBtn: 'Tiếp tục',
       stopBtn: 'Dừng',
@@ -192,7 +192,7 @@ export const STRINGS = {
       unlockCta: 'Mở khóa Pro'
     },
     upgrade: {
-      title: 'Nâng cấp VoiceScript AI Pro',
+      title: 'Nâng cấp Toorex Pro',
       price: '$9.99 AUD / tháng',
       subtitle: 'Thanh toán an toàn qua Apple App Store / Google Play (In-App Purchase). Hủy bất cứ lúc nào.',
       feature1: '100 bản ghi mỗi tháng (gấp 50 lần gói Free)',
@@ -217,7 +217,7 @@ export const STRINGS = {
     }
   },
   en: {
-    appTitle: 'VoiceScript AI',
+    appTitle: 'Toorex',
     tagline: 'Speak your idea — Get a 60s video script & social post instantly',
     tabs: {
       home: 'Record',
@@ -225,7 +225,7 @@ export const STRINGS = {
       settings: 'Settings'
     },
     auth: {
-      welcome: 'Welcome to VoiceScript AI',
+      welcome: 'Welcome to Toorex',
       subtitle: 'Quick sign-in to sync your monthly quota and saved script history.',
       emailPlaceholder: 'Enter your email (e.g. you@gmail.com)',
       namePlaceholder: 'Display name (optional)',
@@ -268,10 +268,10 @@ export const STRINGS = {
         'Image exceeds the 5 MB limit. Please choose a smaller image.',
       photoPermissionTitle: 'Photo Library Access Denied',
       photoPermissionBody:
-        'Please allow Photo Library access in Device Settings to select an image.',
+        'Please allow Toorex to access your Photo Library in Device Settings to select an image.',
       cameraPermissionTitle: 'Camera Access Denied',
       cameraPermissionBody:
-        'Please allow Camera access in Device Settings to capture a photo.',
+        'Please allow Toorex to use the Camera in Device Settings to capture a photo.',
       openSettingsBtn: 'Open Settings',
       cancelBtn: 'Close'
     },
@@ -288,11 +288,11 @@ export const STRINGS = {
     },
     micPermission: {
       title: 'Allow Microphone Access',
-      body: 'VoiceScript AI needs Microphone access to record your voice and turn it into a 60-second short video script and social media post. Audio is processed immediately and not stored long-term.',
+      body: 'Toorex needs Microphone access to record your voice and turn it into a 60-second short video script and social media post. Audio is processed immediately and not stored long-term.',
       allowBtn: 'Allow Microphone',
       cancelBtn: 'Not Now',
       deniedTitle: 'Microphone Access Denied',
-      deniedBody: 'Microphone permission is turned off. Please open Device Settings to enable Microphone access for VoiceScript AI.',
+      deniedBody: 'Microphone permission is turned off. Please open Device Settings to enable Microphone access for Toorex.',
       openSettingsBtn: 'Open Settings'
     },
     result: {
@@ -317,7 +317,7 @@ export const STRINGS = {
       mp3SecondaryBtn: 'MP3',
       photosAddPermissionTitle: 'Photo Library Save Permission Denied',
       photosAddPermissionBody:
-        'Please allow VoiceScript AI to add items to Photos in Device Settings for 1-tap saving.',
+        'Please allow Toorex to add items to Photos in Device Settings for 1-tap saving.',
       pauseBtn: 'Pause',
       resumeBtn: 'Resume',
       stopBtn: 'Stop',
@@ -407,7 +407,7 @@ export const STRINGS = {
       unlockCta: 'Unlock Pro'
     },
     upgrade: {
-      title: 'Upgrade to VoiceScript AI Pro',
+      title: 'Upgrade to Toorex Pro',
       price: '$9.99 AUD / month',
       subtitle: 'Secure In-App Purchase billed via Apple App Store or Google Play. Cancel anytime.',
       feature1: '100 recordings per month (50x Free tier)',

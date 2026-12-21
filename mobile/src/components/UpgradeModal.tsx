@@ -46,7 +46,7 @@ export function UpgradeModal({
             <View style={styles.topRow}>
               <View style={styles.proTag}>
                 <Ionicons name="sparkles" size={14} color={THEME.white} />
-                <Text style={styles.proTagText}>VOICESCRIPT PRO</Text>
+                <Text style={styles.proTagText}>TOOREX PRO</Text>
               </View>
               <TouchableOpacity
                 onPress={onClose}

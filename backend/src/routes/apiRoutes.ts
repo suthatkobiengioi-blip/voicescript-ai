@@ -861,7 +861,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.setHeader('Cache-Control', 'private, max-age=3600');
         res.setHeader(
           'Content-Disposition',
-          'attachment; filename="voicescript-audio.mp4"'
+          'attachment; filename="toorex-audio.mp4"'
         );
         res.setHeader('X-TTS-Cache', ttsCacheStatus);
         res.setHeader(

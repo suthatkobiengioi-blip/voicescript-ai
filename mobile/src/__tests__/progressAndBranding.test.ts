@@ -22,7 +22,7 @@ function collectAllStrings(value: unknown, out: string[] = []): string[] {
 }
 
 describe('Progress helpers & white-label UI strings', () => {
-  it('hides Gemini, Gemini Flash, and Vertex AI from all user-facing strings', () => {
+  it('hides Gemini, Vertex AI, and legacy VoiceScript branding from all user-facing strings', () => {
     const allTexts = [
       ...collectAllStrings(STRINGS.vi),
       ...collectAllStrings(STRINGS.en)
@@ -31,8 +31,11 @@ describe('Progress helpers & white-label UI strings', () => {
     expect(allTexts.length).toBeGreaterThan(40);
     for (const text of allTexts) {
       expect(text).not.toMatch(/gemini|vertex\s*ai/i);
+      expect(text).not.toMatch(/voicescript/i);
     }
 
+    expect(STRINGS.vi.appTitle).toBe('Toorex');
+    expect(STRINGS.en.appTitle).toBe('Toorex');
     expect(STRINGS.vi.home.processingTitle).toBe('Đang tạo nội dung...');
     expect(STRINGS.en.home.processingTitle).toBe('Creating your content...');
   });

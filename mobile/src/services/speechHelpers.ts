@@ -206,21 +206,22 @@ export function buildLocalTtsVideoCacheFilename(
 
 /**
  * Produces a clear, human-friendly MP3 filename for saving/sharing via
- * iOS Files, AirDrop, or Android share sheet (e.g. voicescript-script-vi.mp3).
+ * iOS Files, AirDrop, or Android share sheet (e.g. toorex-script-vi.mp3).
  */
 export function buildExportAudioFilename(
   section: TtsAudioSection,
   outputLanguage: OutputLanguage
 ): string {
-  return `voicescript-${section}-${outputLanguage}.mp3`;
+  return `toorex-${section}-${outputLanguage}.mp3`;
 }
 
 /**
- * Produces a clear, human-friendly MP4 filename for 1-tap saving into Photos / Gallery.
+ * Produces a clear, human-friendly MP4 filename for 1-tap saving into Photos / Gallery
+ * (e.g. toorex-script-vi.mp4).
  */
 export function buildExportVideoFilename(
   section: TtsAudioSection,
   outputLanguage: OutputLanguage
 ): string {
-  return `voicescript-${section}-${outputLanguage}.mp4`;
+  return `toorex-${section}-${outputLanguage}.mp4`;
 }

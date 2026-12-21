@@ -8,7 +8,7 @@ import Constants from 'expo-constants';
 const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string | undefined>;
 
 export const APP_CONFIG = {
-  appName: 'VoiceScript AI',
+  appName: 'Toorex',
   gcpProjectId: extra.gcpProjectId || 'project-06e7aa23-67ed-4e16-802',
   defaultApiBaseUrl:
     process.env.EXPO_PUBLIC_API_BASE_URL || 'https://voicescript-ai.cloud.run',

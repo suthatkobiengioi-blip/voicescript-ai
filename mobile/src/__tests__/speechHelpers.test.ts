@@ -146,16 +146,16 @@ describe('Text-to-Speech helpers', () => {
 
   it('builds human-friendly MP3 and MP4 export filenames for script and social sections', () => {
     expect(buildExportAudioFilename('script', 'vi')).toBe(
-      'voicescript-script-vi.mp3'
+      'toorex-script-vi.mp3'
     );
     expect(buildExportAudioFilename('social', 'en')).toBe(
-      'voicescript-social-en.mp3'
+      'toorex-social-en.mp3'
     );
     expect(buildExportVideoFilename('script', 'vi')).toBe(
-      'voicescript-script-vi.mp4'
+      'toorex-script-vi.mp4'
     );
     expect(buildExportVideoFilename('social', 'en')).toBe(
-      'voicescript-social-en.mp4'
+      'toorex-social-en.mp4'
     );
 
     const vNorth = buildLocalTtsVideoCacheFilename('Xin chào', 'vi', 'female', 'pro', 'north');

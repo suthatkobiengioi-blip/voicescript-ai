@@ -108,7 +108,7 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
       voiceGender: 'female'
     });
     expect(shareAsyncMock).toHaveBeenCalledWith(
-      'file:///cache/voicescript-script-vi.mp3',
+      'file:///cache/toorex-script-vi.mp3',
       {
         mimeType: 'audio/mpeg',
         UTI: 'public.mp3',
@@ -136,7 +136,7 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
     await expect(
       exportAndShareTtsAudio({
         api: fakeApi,
-        text: 'Hello VoiceScript AI',
+        text: 'Hello Toorex',
         outputLanguage: 'en',
         section: 'social'
       })
@@ -149,7 +149,7 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
     await expect(
       exportAndShareTtsAudio({
         api: fakeApi,
-        text: 'Hello VoiceScript AI',
+        text: 'Hello Toorex',
         outputLanguage: 'en',
         section: 'social'
       })
@@ -253,7 +253,7 @@ describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', 
       voiceRegion: 'south'
     });
     expect(assetCreateMock).toHaveBeenCalledWith(
-      'file:///cache/voicescript-script-vi.mp4'
+      'file:///cache/toorex-script-vi.mp4'
     );
     expect(shareAsyncMock).not.toHaveBeenCalled();
 
