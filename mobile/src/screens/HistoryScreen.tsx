@@ -14,9 +14,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
+import {
+  AudioExportError,
+  exportAndShareTtsAudio
+} from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
+import { TtsAudioSection } from '../services/speechHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
-import { GeneratedScriptItem, UiLanguage } from '../types/models';
+import {
+  GeneratedScriptItem,
+  OutputLanguage,
+  UiLanguage
+} from '../types/models';
 
 interface HistoryScreenProps {
   api: VoiceScriptApiClient;
@@ -39,12 +48,41 @@ export function HistoryScreen({
 }: HistoryScreenProps) {
   const t = getStrings(uiLang);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const speech = useSpeechPlayer(api);
 
   const handleQuickCopy = async (key: string, text: string) => {
     await Clipboard.setStringAsync(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1800);
+  };
+
+  const handleDownloadAudio = async (
+    key: string,
+    section: TtsAudioSection,
+    text: string,
+    outputLanguage: OutputLanguage
+  ) => {
+    if (downloadingKey) return;
+    setDownloadingKey(key);
+
+    try {
+      await exportAndShareTtsAudio({
+        api,
+        text,
+        outputLanguage,
+        section,
+        dialogTitle: t.result.shareDialogTitle
+      });
+    } catch (err: unknown) {
+      const body =
+        err instanceof AudioExportError && err.code === 'SHARING_UNAVAILABLE'
+          ? t.result.downloadUnavailableBody
+          : t.result.downloadErrorBody;
+      Alert.alert(t.result.downloadErrorTitle, body);
+    } finally {
+      setDownloadingKey(null);
+    }
   };
 
   const handleOpenItem = (item: GeneratedScriptItem) => {
@@ -227,7 +265,7 @@ export function HistoryScreen({
                 </TouchableOpacity>
               </View>
 
-              <View style={styles.audioRow}>
+              <View style={styles.audioPairRow}>
                 <TouchableOpacity
                   style={[
                     styles.copyChip,
@@ -263,6 +301,53 @@ export function HistoryScreen({
 
                 <TouchableOpacity
                   style={[
+                    styles.downloadChip,
+                    downloadingKey === `${item.id}:dl:video` &&
+                      styles.downloadChipLoading
+                  ]}
+                  onPress={() =>
+                    void handleDownloadAudio(
+                      `${item.id}:dl:video`,
+                      'script',
+                      item.videoScript60s,
+                      item.outputLanguage
+                    )
+                  }
+                  disabled={downloadingKey !== null}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.result.downloadBtn}
+                >
+                  {downloadingKey === `${item.id}:dl:video` ? (
+                    <ActivityIndicator size="small" color={THEME.accent} />
+                  ) : (
+                    <Ionicons
+                      name="download-outline"
+                      size={14}
+                      color={THEME.accent}
+                    />
+                  )}
+                  <Text style={styles.downloadChipText} numberOfLines={1}>
+                    {t.result.downloadShortBtn}
+                  </Text>
+                </TouchableOpacity>
+
+                {isVideoActive && showStopChip ? (
+                  <TouchableOpacity
+                    style={styles.stopChip}
+                    onPress={() => void speech.stop()}
+                    accessibilityLabel={t.result.stopBtn}
+                  >
+                    <Ionicons name="stop" size={14} color="#FCA5A5" />
+                    <Text style={styles.stopChipText} numberOfLines={1}>
+                      {t.result.stopBtn}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              <View style={styles.audioPairRow}>
+                <TouchableOpacity
+                  style={[
                     styles.copyChip,
                     socialChip.highlighted && styles.audioChipActive
                   ]}
@@ -294,7 +379,39 @@ export function HistoryScreen({
                   </Text>
                 </TouchableOpacity>
 
-                {showStopChip ? (
+                <TouchableOpacity
+                  style={[
+                    styles.downloadChip,
+                    downloadingKey === `${item.id}:dl:social` &&
+                      styles.downloadChipLoading
+                  ]}
+                  onPress={() =>
+                    void handleDownloadAudio(
+                      `${item.id}:dl:social`,
+                      'social',
+                      item.socialPost,
+                      item.outputLanguage
+                    )
+                  }
+                  disabled={downloadingKey !== null}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.result.downloadBtn}
+                >
+                  {downloadingKey === `${item.id}:dl:social` ? (
+                    <ActivityIndicator size="small" color={THEME.accent} />
+                  ) : (
+                    <Ionicons
+                      name="download-outline"
+                      size={14}
+                      color={THEME.accent}
+                    />
+                  )}
+                  <Text style={styles.downloadChipText} numberOfLines={1}>
+                    {t.result.downloadShortBtn}
+                  </Text>
+                </TouchableOpacity>
+
+                {isSocialActive && showStopChip ? (
                   <TouchableOpacity
                     style={styles.stopChip}
                     onPress={() => void speech.stop()}
@@ -394,10 +511,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8
   },
-  audioRow: {
+  audioPairRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8
+  },
+  downloadChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.4)',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10
+  },
+  downloadChipLoading: {
+    opacity: 0.75
+  },
+  downloadChipText: {
+    color: THEME.accent,
+    fontSize: 12,
+    fontWeight: '700'
   },
   copyChip: {
     flex: 1,

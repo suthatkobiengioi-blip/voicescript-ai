@@ -49,7 +49,8 @@
           "cameraPermission": "VoiceScript AI cần quyền Camera để chụp ảnh có chữ và tạo kịch bản AI. / VoiceScript AI needs Camera access to capture images containing text for AI script generation."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-sharing"
     ],
     "extra": {
       "gcpProjectId": "project-06e7aa23-67ed-4e16-802",

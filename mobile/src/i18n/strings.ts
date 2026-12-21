@@ -83,6 +83,9 @@ export const STRINGS = {
       copiedBtn: 'Đã sao chép!',
       listenBtn: 'Nghe audio',
       loadingAudioBtn: 'Đang tạo giọng AI...',
+      downloadBtn: 'Tải audio (MP3)',
+      downloadShortBtn: 'Tải MP3',
+      downloadingBtn: 'Đang tải MP3...',
       pauseBtn: 'Tạm dừng',
       resumeBtn: 'Tiếp tục',
       stopBtn: 'Dừng',
@@ -91,6 +94,12 @@ export const STRINGS = {
       pausedLabel: 'Đã tạm dừng',
       fallbackNotice:
         'Giọng AI tạm bận hoặc mất mạng — đang dùng giọng đọc dự phòng trên máy.',
+      shareDialogTitle: 'Lưu hoặc chia sẻ file Audio MP3',
+      downloadErrorTitle: 'Không thể tải file MP3',
+      downloadErrorBody:
+        'Không thể tải giọng đọc AI lúc này (mất mạng hoặc máy chủ đang bận). Vui lòng thử lại sau.',
+      downloadUnavailableBody:
+        'Thiết bị này hiện không hỗ trợ bảng lưu hoặc chia sẻ tệp.',
       recordNewBtn: 'Ghi âm bản mới',
       createNewBtn: 'Tạo nội dung mới'
     },
@@ -232,6 +241,9 @@ export const STRINGS = {
       copiedBtn: 'Copied!',
       listenBtn: 'Listen',
       loadingAudioBtn: 'Generating AI voice...',
+      downloadBtn: 'Download MP3',
+      downloadShortBtn: 'MP3',
+      downloadingBtn: 'Preparing MP3...',
       pauseBtn: 'Pause',
       resumeBtn: 'Resume',
       stopBtn: 'Stop',
@@ -240,6 +252,12 @@ export const STRINGS = {
       pausedLabel: 'Paused',
       fallbackNotice:
         'AI Voice unavailable or offline — using device fallback speech.',
+      shareDialogTitle: 'Save or share MP3 audio',
+      downloadErrorTitle: 'Could not download MP3',
+      downloadErrorBody:
+        'Unable to fetch AI audio right now (offline or server busy). Please try again shortly.',
+      downloadUnavailableBody:
+        'File saving and sharing is not available on this device.',
       recordNewBtn: 'Record Another',
       createNewBtn: 'Create Another'
     },

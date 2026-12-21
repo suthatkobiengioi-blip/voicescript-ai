@@ -2,6 +2,7 @@ import { OutputLanguage } from '../types/models';
 
 export type SpeechPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused';
 export type TtsVoiceGender = 'female' | 'male';
+export type TtsAudioSection = 'script' | 'social';
 
 export const MAX_SAFE_SPEECH_CHARS = 3000;
 
@@ -69,4 +70,15 @@ export function buildLocalTtsCacheFilename(
     .toString(16)
     .padStart(8, '0')}`;
   return `voicescript_tts_${outputLanguage}_${voiceGender}_${hex}.mp3`;
+}
+
+/**
+ * Produces a clear, human-friendly MP3 filename for saving/sharing via
+ * iOS Files, AirDrop, or Android share sheet (e.g. voicescript-script-vi.mp3).
+ */
+export function buildExportAudioFilename(
+  section: TtsAudioSection,
+  outputLanguage: OutputLanguage
+): string {
+  return `voicescript-${section}-${outputLanguage}.mp3`;
 }

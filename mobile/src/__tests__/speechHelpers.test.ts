@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildExportAudioFilename,
   buildLocalTtsCacheFilename,
   prepareTextForSpeech,
   resolveSpeechLanguage,
@@ -40,5 +41,14 @@ describe('Text-to-Speech helpers', () => {
     expect(f1.endsWith('.mp3')).toBe(true);
     expect(f1).not.toBe(f3);
     expect(f1).not.toBe(f4);
+  });
+
+  it('builds human-friendly MP3 export filenames for script and social sections', () => {
+    expect(buildExportAudioFilename('script', 'vi')).toBe(
+      'voicescript-script-vi.mp3'
+    );
+    expect(buildExportAudioFilename('social', 'en')).toBe(
+      'voicescript-social-en.mp3'
+    );
   });
 });

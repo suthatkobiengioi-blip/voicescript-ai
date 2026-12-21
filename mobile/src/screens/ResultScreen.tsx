@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +13,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
+import {
+  AudioExportError,
+  exportAndShareTtsAudio
+} from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { GeneratedScriptItem, UiLanguage } from '../types/models';
@@ -33,6 +38,9 @@ export function ResultScreen({
   const [copiedSection, setCopiedSection] = useState<'video' | 'social' | null>(
     null
   );
+  const [downloadingSection, setDownloadingSection] = useState<
+    'video' | 'social' | null
+  >(null);
   const speech = useSpeechPlayer(api);
 
   const handleCopy = async (section: 'video' | 'social', text: string) => {
@@ -46,11 +54,38 @@ export function ResultScreen({
     onBack();
   };
 
+  const handleDownloadAudio = async (
+    section: 'video' | 'social',
+    text: string
+  ) => {
+    if (downloadingSection) return;
+    setDownloadingSection(section);
+
+    try {
+      await exportAndShareTtsAudio({
+        api,
+        text,
+        outputLanguage: script.outputLanguage,
+        section: section === 'video' ? 'script' : 'social',
+        dialogTitle: t.result.shareDialogTitle
+      });
+    } catch (err: unknown) {
+      const body =
+        err instanceof AudioExportError && err.code === 'SHARING_UNAVAILABLE'
+          ? t.result.downloadUnavailableBody
+          : t.result.downloadErrorBody;
+      Alert.alert(t.result.downloadErrorTitle, body);
+    } finally {
+      setDownloadingSection(null);
+    }
+  };
+
   const renderAudioControls = (section: 'video' | 'social', text: string) => {
     const isActive = speech.activeId === section;
     const isLoading = isActive && speech.status === 'loading';
     const isPlaying = isActive && speech.status === 'playing';
     const isPaused = isActive && speech.status === 'paused';
+    const isDownloading = downloadingSection === section;
 
     const primaryIcon: keyof typeof Ionicons.glyphMap = isPlaying
       ? speech.canPause
@@ -118,6 +153,26 @@ export function ResultScreen({
             </Text>
           </TouchableOpacity>
         ) : null}
+
+        <TouchableOpacity
+          style={[
+            styles.downloadBtn,
+            isDownloading && styles.downloadBtnLoading
+          ]}
+          onPress={() => void handleDownloadAudio(section, text)}
+          disabled={downloadingSection !== null}
+          accessibilityRole="button"
+          accessibilityLabel={t.result.downloadBtn}
+        >
+          {isDownloading ? (
+            <ActivityIndicator size="small" color={THEME.accent} />
+          ) : (
+            <Ionicons name="download-outline" size={15} color={THEME.accent} />
+          )}
+          <Text style={styles.downloadBtnText} numberOfLines={1}>
+            {isDownloading ? t.result.downloadingBtn : t.result.downloadBtn}
+          </Text>
+        </TouchableOpacity>
 
         {isPlaying || isPaused ? (
           <Text style={styles.speechStateText}>
@@ -432,5 +487,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     flex: 1
+  },
+  downloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.4)',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10
+  },
+  downloadBtnLoading: {
+    opacity: 0.75
+  },
+  downloadBtnText: {
+    color: THEME.accent,
+    fontSize: 12,
+    fontWeight: '700'
   }
 });
