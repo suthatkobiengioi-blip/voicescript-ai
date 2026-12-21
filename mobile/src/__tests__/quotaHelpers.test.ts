@@ -3,7 +3,8 @@ import {
   formatQuotaStatusLabel,
   formatSeconds,
   getQuotaUsageRatio,
-  shouldAutoStopRecording
+  shouldAutoStopRecording,
+  shouldShowHomeQuotaBanner
 } from '../services/quotaHelpers';
 import { QuotaSnapshot } from '../types/models';
 
@@ -87,5 +88,14 @@ describe('Mobile quota & recording timer helpers', () => {
     expect(shouldAutoStopRecording(120, 120)).toBe(true);
     expect(shouldAutoStopRecording(299, 300)).toBe(false);
     expect(shouldAutoStopRecording(300, 300)).toBe(true);
+  });
+
+  it('shows HomeScreen QuotaBanner only for Free accounts and hides it for Pro/Unlimited', () => {
+    expect(shouldShowHomeQuotaBanner(freeQuota)).toBe(true);
+    expect(shouldShowHomeQuotaBanner(proQuota)).toBe(false);
+    expect(shouldShowHomeQuotaBanner(unlimitedQuota)).toBe(false);
+    expect(
+      shouldShowHomeQuotaBanner({ ...freeQuota, isUnlimited: true })
+    ).toBe(false);
   });
 });

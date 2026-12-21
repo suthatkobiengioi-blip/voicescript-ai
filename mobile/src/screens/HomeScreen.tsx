@@ -34,7 +34,8 @@ import {
 } from '../services/progressHelpers';
 import {
   formatSeconds,
-  shouldAutoStopRecording
+  shouldAutoStopRecording,
+  shouldShowHomeQuotaBanner
 } from '../services/quotaHelpers';
 import { WRITING_STYLE_OPTIONS } from '../services/writingStyleHelpers';
 import {
@@ -572,11 +573,13 @@ export function HomeScreen({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <QuotaBanner
-          quota={quota}
-          uiLang={uiLang}
-          onPressUpgrade={onOpenUpgrade}
-        />
+        {shouldShowHomeQuotaBanner(quota) ? (
+          <QuotaBanner
+            quota={quota}
+            uiLang={uiLang}
+            onPressUpgrade={onOpenUpgrade}
+          />
+        ) : null}
 
         {/* 3-mode input switcher: Record | Text | Image */}
         <View style={styles.modeBar}>
@@ -965,7 +968,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 18,
-    paddingTop: 12,
+    paddingTop: 16,
     paddingBottom: 28,
     gap: 14
   },

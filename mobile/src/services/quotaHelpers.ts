@@ -42,3 +42,12 @@ export function shouldAutoStopRecording(
 ): boolean {
   return elapsedSeconds >= maxDurationSeconds;
 }
+
+/**
+ * Keeps HomeScreen ultra-clean for Pro / Unlimited / Admin accounts by hiding
+ * the QuotaBanner there (plan & quota remain accessible in SettingsScreen),
+ * while still showing Free users their remaining free quota (e.g. 1/2).
+ */
+export function shouldShowHomeQuotaBanner(quota: QuotaSnapshot): boolean {
+  return quota.plan === 'free' && !quota.isUnlimited;
+}
