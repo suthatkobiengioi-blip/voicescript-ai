@@ -27,17 +27,21 @@ import {
   loadApiBaseUrl,
   loadAuthToken,
   loadVoicePreference,
+  loadWritingStyle,
   saveApiBaseUrl,
   saveAuthToken,
-  saveVoicePreference
+  saveVoicePreference,
+  saveWritingStyle
 } from './src/services/tokenStore';
+import { DEFAULT_WRITING_STYLE } from './src/services/writingStyleHelpers';
 import {
   GeneratedScriptItem,
   LegalLinks,
   QuotaSnapshot,
   UiLanguage,
   UserAccount,
-  VoicePreference
+  VoicePreference,
+  WritingStyle
 } from './src/types/models';
 
 type TabKey = 'home' | 'history' | 'settings';
@@ -57,6 +61,9 @@ export default function App() {
   });
   const [savedVoicePref, setSavedVoicePref] = useState<VoicePreference | null>(
     null
+  );
+  const [writingStyle, setWritingStyle] = useState<WritingStyle>(
+    DEFAULT_WRITING_STYLE
   );
 
   const [authLoading, setAuthLoading] = useState(false);
@@ -90,6 +97,11 @@ export default function App() {
     void saveVoicePreference(next).catch(() => undefined);
   }, []);
 
+  const handleChangeWritingStyle = useCallback((next: WritingStyle) => {
+    setWritingStyle(next);
+    void saveWritingStyle(next).catch(() => undefined);
+  }, []);
+
   const refreshHistory = useCallback(async () => {
     setRefreshingHistory(true);
     try {
@@ -105,9 +117,10 @@ export default function App() {
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const [savedUrl, loadedVoicePref] = await Promise.all([
+        const [savedUrl, loadedVoicePref, loadedWritingStyle] = await Promise.all([
           loadApiBaseUrl(),
-          loadVoicePreference()
+          loadVoicePreference(),
+          loadWritingStyle()
         ]);
         if (savedUrl) {
           setApiUrl(savedUrl);
@@ -115,6 +128,9 @@ export default function App() {
         }
         if (loadedVoicePref) {
           setSavedVoicePref(loadedVoicePref);
+        }
+        if (loadedWritingStyle) {
+          setWritingStyle(loadedWritingStyle);
         }
 
         const savedToken = await loadAuthToken();
@@ -326,6 +342,8 @@ export default function App() {
                   api={api}
                   quota={quota}
                   uiLang={uiLang}
+                  writingStyle={writingStyle}
+                  onChangeWritingStyle={handleChangeWritingStyle}
                   onResultReady={handleResultReady}
                   onOpenUpgrade={() => setUpgradeModalVisible(true)}
                 />

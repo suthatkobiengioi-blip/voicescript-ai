@@ -60,6 +60,17 @@ export const STRINGS = {
       openSettingsBtn: 'Mở Cài đặt',
       cancelBtn: 'Đóng'
     },
+    writingStyles: {
+      label: 'Phong cách viết nội dung',
+      options: {
+        natural: 'Tự nhiên',
+        professional: 'Chuyên gia',
+        humorous: 'Hài hước',
+        inspiring: 'Truyền cảm hứng',
+        storytelling: 'Kể chuyện',
+        soft_sell: 'Bán hàng tinh tế'
+      }
+    },
     micPermission: {
       title: 'Cho phép sử dụng Micro',
       body: 'VoiceScript AI cần quyền Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video ngắn cùng bài đăng mạng xã hội. Âm thanh chỉ dùng để xử lý AI tức thời và không lưu trữ lâu dài.',
@@ -238,6 +249,17 @@ export const STRINGS = {
         'Please allow Camera access in Device Settings to capture a photo.',
       openSettingsBtn: 'Open Settings',
       cancelBtn: 'Close'
+    },
+    writingStyles: {
+      label: 'Writing Style',
+      options: {
+        natural: 'Natural',
+        professional: 'Professional',
+        humorous: 'Humorous',
+        inspiring: 'Inspiring',
+        storytelling: 'Storytelling',
+        soft_sell: 'Soft-sell'
+      }
     },
     micPermission: {
       title: 'Allow Microphone Access',

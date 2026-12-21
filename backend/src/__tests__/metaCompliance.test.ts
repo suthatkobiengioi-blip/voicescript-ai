@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config/env';
 import {
   buildContentSystemPrompt,
+  buildWritingStyleInstruction,
   detectEngagementBait,
   formatSocialPostTwoParagraphs,
   GeminiFlashService,
-  META_POLICY_SYSTEM_INSTRUCTION
+  META_POLICY_SYSTEM_INSTRUCTION,
+  resolveWritingStyle
 } from '../services/geminiService';
-import { OutputLanguage } from '../types/domain';
+import { OutputLanguage, WRITING_STYLES } from '../types/domain';
 
 const BANNED_OUTPUT_TERMS: ReadonlyArray<RegExp> = [
   /\blike\b/i,
@@ -150,6 +152,66 @@ describe('VoiceScript AI — Meta Policies & Anti-Engagement Bait Compliance', (
 
     for (const clean of cleanClosings) {
       expect(detectEngagementBait(clean)).toEqual([]);
+    }
+  });
+
+  it('builds distinct bilingual prompt instructions for all 6 writingStyle values while preserving Meta anti-engagement bait rules', async () => {
+    expect(WRITING_STYLES).toEqual([
+      'natural',
+      'professional',
+      'humorous',
+      'inspiring',
+      'storytelling',
+      'soft_sell'
+    ]);
+    expect(resolveWritingStyle('soft_sell')).toBe('soft_sell');
+    expect(resolveWritingStyle('invalid_clickbait')).toBe('natural');
+    expect(resolveWritingStyle(undefined)).toBe('natural');
+
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      AI_MODE: 'mock',
+      GEMINI_MODEL: 'gemini-3.5-flash'
+    });
+    const service = new GeminiFlashService(config);
+
+    for (const lang of ['vi', 'en'] as OutputLanguage[]) {
+      const seenDirectives = new Set<string>();
+      const seenHooks = new Set<string>();
+
+      for (const style of WRITING_STYLES) {
+        const directive = buildWritingStyleInstruction(style, lang);
+        expect(seenDirectives.has(directive)).toBe(false);
+        seenDirectives.add(directive);
+
+        const prompt = buildContentSystemPrompt(lang, 'text', style);
+        expect(prompt).toContain(directive);
+        expect(prompt).toMatch(/Engagement Bait/i);
+
+        const res = await service.generateFromText({
+          text:
+            lang === 'vi'
+              ? 'Ghi lại một ý tưởng rõ ràng mỗi sáng.'
+              : 'Capture one clear insight every morning.',
+          outputLanguage: lang,
+          writingStyle: style
+        });
+
+        expect(detectEngagementBait(res.videoScript60s)).toEqual([]);
+        expect(detectEngagementBait(res.socialPost)).toEqual([]);
+        expect(res.socialPost.split('\n\n').filter(Boolean)).toHaveLength(2);
+
+        const combined = `${res.videoScript60s}\n${res.socialPost}`;
+        for (const banned of BANNED_OUTPUT_TERMS) {
+          expect(combined).not.toMatch(banned);
+        }
+
+        const firstLine = res.videoScript60s.split('\n')[0];
+        seenHooks.add(firstLine);
+      }
+
+      expect(seenDirectives.size).toBe(6);
+      expect(seenHooks.size).toBe(6);
     }
   });
 });

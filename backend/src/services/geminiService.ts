@@ -1,24 +1,33 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { AppConfig } from '../config/env';
-import { AiGenerationResult, OutputLanguage } from '../types/domain';
+import {
+  AiGenerationResult,
+  DEFAULT_WRITING_STYLE,
+  OutputLanguage,
+  WRITING_STYLES,
+  WritingStyle
+} from '../types/domain';
 
 export interface ProcessAudioInput {
   audioBuffer?: Buffer;
   mimeType?: string;
   demoTranscript?: string;
   outputLanguage: OutputLanguage;
+  writingStyle?: WritingStyle;
   durationSeconds: number;
 }
 
 export interface ProcessTextInput {
   text: string;
   outputLanguage: OutputLanguage;
+  writingStyle?: WritingStyle;
 }
 
 export interface ProcessImageInput {
   imageBuffer: Buffer;
   mimeType: string;
   outputLanguage: OutputLanguage;
+  writingStyle?: WritingStyle;
 }
 
 export interface GeminiGenerator {
@@ -172,14 +181,71 @@ export function formatSocialPostTwoParagraphs(rawPost: string): string {
   return `${first}\n\n${second}`;
 }
 
+export function resolveWritingStyle(raw?: string): WritingStyle {
+  if (raw && (WRITING_STYLES as readonly string[]).includes(raw)) {
+    return raw as WritingStyle;
+  }
+  return DEFAULT_WRITING_STYLE;
+}
+
+const WRITING_STYLE_DIRECTIVES: Record<
+  WritingStyle,
+  { vi: string; en: string }
+> = {
+  natural: {
+    vi: 'PHONG CÁCH VIẾT: TỰ NHIÊN / ĐỜI THƯỜNG (Natural). Dùng ngôn ngữ giao tiếp gần gũi, chân thật, nhịp câu vừa phải như đang trò chuyện trực tiếp với một người bạn tin cậy; tránh từ ngữ học thuật cứng nhắc hay văn mẫu.',
+    en: 'WRITING STYLE: NATURAL / CONVERSATIONAL (Natural). Use warm, everyday spoken language with an authentic, approachable rhythm—like speaking directly to a trusted friend—without stiff jargon or robotic phrasing.'
+  },
+  professional: {
+    vi: 'PHONG CÁCH VIẾT: CHUYÊN GIA (Professional). Dùng giọng điệu điềm tĩnh, sắc bén, giàu uy tín chuyên môn; lập luận chặt chẽ theo cấu trúc rõ ràng, từ vựng chuẩn mực dễ hiểu và nhịp điệu tự tin, súc tích.',
+    en: 'WRITING STYLE: PROFESSIONAL / EXPERT (Professional). Use an authoritative, structured, credible tone with crisp insights, clear domain vocabulary, and confident, concise pacing suitable for industry leaders.'
+  },
+  humorous: {
+    vi: 'PHONG CÁCH VIẾT: HÀI HƯỚC (Humorous). Dùng giọng điệu dí dỏm, thông minh, có cú twist duyên dáng hoặc quan sát đời thường khiến người xem bật cười nhẹ nhàng; nhịp câu linh hoạt, tươi vui nhưng vẫn truyền tải rõ ý cốt lõi và tuyệt đối không dùng câu kêu gọi tương tác bị cấm.',
+    en: 'WRITING STYLE: HUMOROUS / WITTY (Humorous). Use playful, sharp observational wit, light comedic timing, and relatable twists that bring a smile while keeping the core insight crystal clear and strictly avoiding forbidden engagement bait.'
+  },
+  inspiring: {
+    vi: 'PHONG CÁCH VIẾT: TRUYỀN CẢM HỨNG (Inspiring). Dùng giọng điệu ấm áp, giàu hình ảnh và nội lực tích cực; nhịp câu uyển chuyển, nâng đỡ cảm xúc giúp người nghe thấy được thấu hiểu và có thêm động lực bền bỉ sau khi xem xong.',
+    en: 'WRITING STYLE: INSPIRING / UPLIFTING (Inspiring). Use empathetic, evocative imagery and steady, empowering cadence that sparks quiet motivation, optimism, and a memorable emotional lift.'
+  },
+  storytelling: {
+    vi: 'PHONG CÁCH VIẾT: KỂ CHUYỆN (Storytelling). Dẫn dắt theo mạch truyện sinh động: mở đầu bằng một khoảnh khắc hoặc bối cảnh cụ thể, phát triển qua nút thắt/bước ngoặt gần gũi và khép lại bằng bài học đọng lại tự nhiên thay vì liệt kê khô khan.',
+    en: 'WRITING STYLE: STORYTELLING (Storytelling). Build a vivid narrative arc: open in a concrete scene or moment, move through a relatable turning point or tension, and land on an organic, lingering takeaway rather than a dry list.'
+  },
+  soft_sell: {
+    vi: 'PHONG CÁCH VIẾT: BÁN HÀNG TINH TẾ (Soft-sell). Dẫn dắt bằng giá trị thực tế và sự đồng cảm với nỗi đau/nhu cầu của người xem, lồng ghép giải pháp hoặc lợi ích một cách khéo léo, thuyết phục nhẹ nhàng mà không phô trương, không ép mua và TUYỆT ĐỐI không kêu gọi tương tác bị cấm (như like, share, follow, comment, bình luận nhận giá).',
+    en: 'WRITING STYLE: SOFT-SELL / VALUE-FIRST (Soft-sell). Lead with genuine empathy for a real pain point and weave in the practical value or solution subtly and persuasively—zero hard pressure, zero fake urgency, and STRICTLY zero forbidden engagement-bait CTAs (no like, share, follow, subscribe, or comment prompts).'
+  }
+};
+
+export function buildWritingStyleInstruction(
+  writingStyle: WritingStyle,
+  outputLanguage: OutputLanguage
+): string {
+  const safeStyle = resolveWritingStyle(writingStyle);
+  return WRITING_STYLE_DIRECTIVES[safeStyle][outputLanguage];
+}
+
 export function buildContentSystemPrompt(
   outputLanguage: OutputLanguage,
-  sourceKind: 'audio' | 'text' | 'image'
+  sourceKind: 'audio' | 'text' | 'image',
+  writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
 ): string {
+  const safeStyle = resolveWritingStyle(writingStyle);
   const langInstruction =
     outputLanguage === 'vi'
-      ? 'Viết TOÀN BỘ kết quả đầu ra (kịch bản video và bài đăng mạng xã hội) bằng TIẾNG VIỆT tự nhiên, chân thật, giàu cảm xúc.'
+      ? 'Viết TOÀN BỘ kết quả đầu ra (kịch bản video và bài đăng mạng xã hội) bằng TIẾNG VIỆT chuẩn xác, cuốn hút.'
       : 'Write ALL outputs (the 60-second video script and the social media post) in crisp, natural, authentic ENGLISH.';
+
+  const styleInstruction = buildWritingStyleInstruction(
+    safeStyle,
+    outputLanguage
+  );
+
+  const styleConsistencyRule =
+    outputLanguage === 'vi'
+      ? 'Áp dụng nhất quán giọng điệu, cách chọn từ và nhịp câu của phong cách viết trên cho CẢ "videoScript60s" (3 khối Hook | Nội dung chính | Kết mở) lẫn "socialPost" (2 đoạn cách nhau bằng dòng trống).'
+      : 'Apply the tone, vocabulary, and sentence rhythm of the selected writing style consistently across BOTH "videoScript60s" (Hook | Main Body | Soft Closing) and "socialPost" (2 distinct paragraphs).';
 
   const sourceInstruction =
     sourceKind === 'image'
@@ -197,18 +263,20 @@ export function buildContentSystemPrompt(
 
   const scriptClosingInstruction =
     outputLanguage === 'vi'
-      ? '2. "videoScript60s": kịch bản video ngắn 60 giây sẵn sàng quay (TikTok/Reels/Shorts), bố cục rõ ràng gồm: [HOOK 0–3s] mở đầu thu hút tự nhiên, [NỘI DUNG CHÍNH 4–48s] trình bày súc tích các ý cốt lõi, và [KẾT MỞ 49–60s] kết thúc bằng một câu gợi mở suy nghĩ, góc nhìn cá nhân hoặc thông điệp đọng lại tự nhiên. TUYỆT ĐỐI KHÔNG kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi kênh, đăng ký kênh, để lại bình luận hay lưu lại video.'
-      : '2. "videoScript60s": a ready-to-film 60-second short video script (TikTok/Reels/Shorts) clearly structured with [HOOK 0–3s] an organic attention-grabbing opening, [MAIN BODY 4–48s] concise core insights, and [SOFT CLOSING 49–60s] a natural soft closing using a thoughtful reflection, personal perspective, or lingering takeaway. STRICTLY NO engagement bait (never ask viewers to like, share, follow, subscribe, comment, tag friends, or save).';
+      ? '2. "videoScript60s": kịch bản video ngắn 60 giây sẵn sàng quay (TikTok/Reels/Shorts), bố cục rõ ràng gồm: [HOOK 0–3s] mở đầu thu hút tự nhiên đúng phong cách đã chọn, [NỘI DUNG CHÍNH 4–48s] trình bày súc tích các ý cốt lõi, và [KẾT MỞ 49–60s] kết thúc bằng một câu gợi mở suy nghĩ, góc nhìn cá nhân hoặc thông điệp đọng lại tự nhiên. TUYỆT ĐỐI KHÔNG kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi kênh, đăng ký kênh, để lại bình luận hay lưu lại video.'
+      : '2. "videoScript60s": a ready-to-film 60-second short video script (TikTok/Reels/Shorts) clearly structured with [HOOK 0–3s] an organic opening matching the selected writing style, [MAIN BODY 4–48s] concise core insights, and [SOFT CLOSING 49–60s] a natural soft closing using a thoughtful reflection, personal perspective, or lingering takeaway. STRICTLY NO engagement bait (never ask viewers to like, share, follow, subscribe, comment, tag friends, or save).';
 
   const socialPostInstruction =
     outputLanguage === 'vi'
-      ? '3. "socialPost": bài đăng mạng xã hội gồm ĐÚNG 3 đến 4 câu ngắn gọn, BẮT BUỘC chia thành ĐÚNG 2 đoạn riêng biệt cách nhau bằng một dòng trống thật (không in chữ \\n ra văn bản): Đoạn 1 (1–2 câu) mở đầu thu hút và nêu thông tin chính ngắn gọn; Đoạn 2 (1–2 câu) là góc nhìn đọng lại hoặc câu kết mở tự nhiên. Tuyệt đối tuân thủ Meta Policies & Monetization Policies (không kêu gọi tương tác hay engagement bait).'
-      : '3. "socialPost": a punchy social media post consisting of EXACTLY 3 to 4 sentences, STRICTLY formatted as TWO distinct short paragraphs separated by an actual blank line (never output literal backslash-n): Paragraph 1 (1–2 sentences) with an engaging opening and concise core insight; Paragraph 2 (1–2 sentences) with a lingering perspective or natural soft closing. Strictly comply with Meta Policies & Monetization Policies (zero engagement bait or calls to interact).';
+      ? '3. "socialPost": bài đăng mạng xã hội gồm ĐÚNG 3 đến 4 câu ngắn gọn đúng phong cách viết đã chọn, BẮT BUỘC chia thành ĐÚNG 2 đoạn riêng biệt cách nhau bằng một dòng trống thật (không in chữ \\n ra văn bản): Đoạn 1 (1–2 câu) mở đầu thu hút và nêu thông tin chính ngắn gọn; Đoạn 2 (1–2 câu) là góc nhìn đọng lại hoặc câu kết mở tự nhiên. Tuyệt đối tuân thủ Meta Policies & Monetization Policies (không kêu gọi tương tác hay engagement bait).'
+      : '3. "socialPost": a punchy social media post in the selected writing style consisting of EXACTLY 3 to 4 sentences, STRICTLY formatted as TWO distinct short paragraphs separated by an actual blank line (never output literal backslash-n): Paragraph 1 (1–2 sentences) with an engaging opening and concise core insight; Paragraph 2 (1–2 sentences) with a lingering perspective or natural soft closing. Strictly comply with Meta Policies & Monetization Policies (zero engagement bait or calls to interact).';
 
   return [
     META_POLICY_SYSTEM_INSTRUCTION,
     sourceInstruction,
     langInstruction,
+    styleInstruction,
+    styleConsistencyRule,
     'Return strictly valid JSON with 3 fields:',
     transcriptDesc,
     scriptClosingInstruction,
@@ -242,47 +310,110 @@ export class GeminiFlashService implements GeminiGenerator {
 
   private buildPrompt(
     outputLanguage: OutputLanguage,
-    sourceKind: 'audio' | 'text' | 'image'
+    sourceKind: 'audio' | 'text' | 'image',
+    writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
   ): string {
-    return buildContentSystemPrompt(outputLanguage, sourceKind);
+    return buildContentSystemPrompt(outputLanguage, sourceKind, writingStyle);
   }
 
   private generateMockResult(params: {
     seedText: string;
     outputLanguage: OutputLanguage;
+    writingStyle?: WritingStyle;
   }): AiGenerationResult {
     const cleanTranscript = params.seedText.trim();
+    const style = resolveWritingStyle(params.writingStyle);
 
     if (params.outputLanguage === 'vi') {
+      const hookByStyle: Record<WritingStyle, string> = {
+        natural:
+          'Đôi khi ý tưởng đắt giá nhất lại nằm ngay trong vài dòng ghi chú tưởng chừng rất đơn giản.',
+        professional:
+          'Dữ liệu thực tế cho thấy điểm nghẽn lớn nhất của đội ngũ sáng tạo nằm ở khâu cấu trúc thông điệp.',
+        humorous:
+          'Có ai từng mở máy lên định quay video nghiêm túc nhưng ngồi nhìn màn hình hết 20 phút vẫn chưa nói được câu nào chưa?',
+        inspiring:
+          'Mỗi câu chuyện chạm tới người nghe đều bắt đầu từ khoảnh khắc bạn dám nói ra điều mình thực sự tin tưởng.',
+        storytelling:
+          'Sáng hôm đó, tôi chỉ kịp ghi vội hai dòng trên điện thoại trước khi bước lên chuyến xe sớm.',
+        soft_sell:
+          'Nếu mỗi ngày bạn mất cả giờ để biến ý tưởng rời rạc thành bài đăng rõ ràng, có một cách nhẹ nhàng hơn nhiều.'
+      };
+
+      const closingByStyle: Record<WritingStyle, string> = {
+        natural:
+          'Sự chân thật và đều đặn mỗi ngày luôn có sức lan tỏa bền bỉ hơn mọi công thức cầu kỳ.',
+        professional:
+          'Một quy trình tinh gọn luôn tạo ra chất lượng ổn định và lợi thế dài hạn rõ rệt.',
+        humorous:
+          'Nói ngắn gọn, cười nhẹ một cái rồi bắt đầu luôn — đôi khi thế lại hiệu quả bất ngờ.',
+        inspiring:
+          'Một bước nhỏ hôm nay đủ sức mở ra cả một hành trình mới khi bạn giữ vững nhịp đi của riêng mình.',
+        storytelling:
+          'Và chính khoảnh khắc giản dị ấy lại trở thành khởi đầu cho những thay đổi lớn nhất về sau.',
+        soft_sell:
+          'Khi công cụ phù hợp gánh bớt phần rườm rà, bạn sẽ có thêm thời gian cho điều thực sự tạo nên giá trị.'
+      };
+
       return {
         transcript: cleanTranscript,
         videoScript60s: [
-          '[HOOK 0–3s] Đôi khi ý tưởng đắt giá nhất lại nằm ngay trong vài dòng ghi chú tưởng chừng rất đơn giản.',
+          `[HOOK 0–3s] ${hookByStyle[style]}`,
           '',
           `[NỘI DUNG CHÍNH 4–48s] Nhiều người làm nội dung bị kẹt ở trang giấy trắng vì cố gắng viết thật hoàn hảo ngay từ đầu. Thay vào đó, hãy đi thẳng vào điểm cốt lõi: "${cleanTranscript}". Khi tách thành ba ý mạch lạc gồm vấn đề thực tế, góc nhìn rõ ràng và một ví dụ gần gũi, thông điệp sẽ trở nên dễ hiểu và tự nhiên hơn nhiều.`,
           '',
-          '[KẾT MỞ 49–60s] Sự chân thật và đều đặn mỗi ngày luôn có sức lan tỏa bền bỉ hơn mọi công thức cầu kỳ.'
+          `[KẾT MỞ 49–60s] ${closingByStyle[style]}`
         ].join('\n'),
         socialPost: [
-          'Những ý tưởng giá trị thường xuất hiện vào lúc chúng ta ít ngờ nhất, chỉ cần được ghi lại kịp thời. Biến một ghi chú ngắn thành câu chuyện mạch lạc giúp tiết kiệm hàng giờ loay hoay trước màn hình trống.',
-          'Khi nội dung đủ rõ ràng và chân thật, nó sẽ tự tìm thấy đúng người cần nghe. Đôi khi bắt đầu từ điều giản dị lại là bước đi nhẹ nhàng nhất.'
+          `${hookByStyle[style]} Biến một ghi chú ngắn thành câu chuyện mạch lạc giúp tiết kiệm hàng giờ loay hoay trước màn hình trống.`,
+          `${closingByStyle[style]} Khi nội dung đủ rõ ràng và chân thật, nó sẽ tự tìm thấy đúng người cần nghe.`
         ].join('\n\n'),
         modelUsed: `${this.config.geminiModel} (sandbox-preview)`
       };
     }
 
+    const enHookByStyle: Record<WritingStyle, string> = {
+      natural:
+        'Sometimes the clearest 60-second story starts as a rough note you almost ignored.',
+      professional:
+        'Most content bottlenecks have nothing to do with talent—they come down to message structure.',
+      humorous:
+        'Ever opened your notes app ready to create a masterpiece, only to stare at a blinking cursor for twenty minutes?',
+      inspiring:
+        'Every voice that truly resonates begins the moment you trust a simple, honest thought.',
+      storytelling:
+        'It started on an ordinary Tuesday morning with two hurried lines scribbled on a phone screen.',
+      soft_sell:
+        'When turning rough ideas into polished drafts takes hours out of your week, a smarter workflow changes everything.'
+    };
+
+    const enClosingByStyle: Record<WritingStyle, string> = {
+      natural:
+        'Clarity and consistency always outlast perfection—especially when your message feels genuinely human.',
+      professional:
+        'A disciplined framework turns scattered insights into reliable, repeatable communication.',
+      humorous:
+        'Keep it brief, keep it light, and let the message do the heavy lifting.',
+      inspiring:
+        'Small, steady steps today quietly shape the momentum you will thank yourself for tomorrow.',
+      storytelling:
+        'Looking back, that small unfiltered moment turned out to be the part people remembered most.',
+      soft_sell:
+        'When the right process removes the friction, your energy stays focused on the work that matters most.'
+    };
+
     return {
       transcript: cleanTranscript,
       videoScript60s: [
-        '[HOOK 0–3s] Sometimes the clearest 60-second story starts as a rough note you almost ignored.',
+        `[HOOK 0–3s] ${enHookByStyle[style]}`,
         '',
         `[MAIN BODY 4–48s] Most creators stall at a blank page because they try to polish every word too early. Start directly from your core idea: "${cleanTranscript}". Shape it into three crisp beats: a relatable problem, a practical perspective, and one grounded example that makes the insight click.`,
         '',
-        '[SOFT CLOSING 49–60s] Clarity and consistency always outlast perfection—especially when your message feels genuinely human.'
+        `[SOFT CLOSING 49–60s] ${enClosingByStyle[style]}`
       ].join('\n'),
       socialPost: [
-        'Great stories rarely begin as polished drafts; they start as one honest observation captured in the moment. Turning rough notes into a clear narrative removes the friction of staring at an empty screen.',
-        'When a message is genuinely useful, it resonates on its own terms. Simplicity is often what makes an idea stay with someone long after the screen goes dark.'
+        `${enHookByStyle[style]} Turning rough notes into a clear narrative removes the friction of staring at an empty screen.`,
+        `${enClosingByStyle[style]} Simplicity is often what makes an idea stay with someone long after the screen goes dark.`
       ].join('\n\n'),
       modelUsed: `${this.config.geminiModel} (sandbox-preview)`
     };
@@ -359,7 +490,8 @@ export class GeminiFlashService implements GeminiGenerator {
     parts: Array<
       { text: string } | { inlineData: { mimeType: string; data: string } }
     >,
-    outputLanguage: OutputLanguage
+    outputLanguage: OutputLanguage,
+    writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
   ): Promise<AiGenerationResult> {
     const initial = await this.callStructuredModel(parts);
 
@@ -372,11 +504,16 @@ export class GeminiFlashService implements GeminiGenerator {
       return initial;
     }
 
+    const styleReminder = buildWritingStyleInstruction(
+      writingStyle,
+      outputLanguage
+    );
+
     // Automatic single rewrite pass if the model accidentally included engagement bait
     const rewriteInstruction =
       outputLanguage === 'vi'
-        ? 'Bản nháp sau có chứa cụm từ kêu gọi tương tác bị cấm theo Meta Policies (engagement bait). Hãy giữ nguyên "transcript" và ý chính, nhưng viết lại "videoScript60s" và "socialPost" hoàn toàn bằng TIẾNG VIỆT, loại bỏ 100% các từ/câu kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi, đăng ký kênh, để lại bình luận, lưu lại video; thay câu kết bằng một câu gợi mở suy nghĩ hoặc thông điệp đọng lại tự nhiên.'
-        : 'The draft below contains Meta Engagement Bait phrases. Keep "transcript" and the core insights intact, but rewrite "videoScript60s" and "socialPost" in crisp ENGLISH removing 100% of any requests to like, share, follow, subscribe, comment, tag friends, or save; replace the ending with a natural, calm soft closing.';
+        ? `Bản nháp sau có chứa cụm từ kêu gọi tương tác bị cấm theo Meta Policies (engagement bait). Hãy giữ nguyên "transcript", ý chính và ${styleReminder}, nhưng viết lại "videoScript60s" và "socialPost" hoàn toàn bằng TIẾNG VIỆT, loại bỏ 100% các từ/câu kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi, đăng ký kênh, để lại bình luận, lưu lại video; thay câu kết bằng một câu gợi mở suy nghĩ hoặc thông điệp đọng lại tự nhiên.`
+        : `The draft below contains Meta Engagement Bait phrases. Keep "transcript", the core insights, and ${styleReminder} intact, but rewrite "videoScript60s" and "socialPost" in crisp ENGLISH removing 100% of any requests to like, share, follow, subscribe, comment, tag friends, or save; replace the ending with a natural, calm soft closing.`;
 
     return this.callStructuredModel([
       { text: rewriteInstruction },
@@ -393,6 +530,8 @@ export class GeminiFlashService implements GeminiGenerator {
   async generateFromAudio(
     input: ProcessAudioInput
   ): Promise<AiGenerationResult> {
+    const writingStyle = resolveWritingStyle(input.writingStyle);
+
     if (this.config.aiMode === 'mock' || !this.client) {
       const seedText =
         input.demoTranscript?.trim() ||
@@ -401,11 +540,12 @@ export class GeminiFlashService implements GeminiGenerator {
           : `A ${Math.round(input.durationSeconds)}-second voice note about turning spoken ideas into daily short-form videos and social media posts effortlessly.`);
       return this.generateMockResult({
         seedText,
-        outputLanguage: input.outputLanguage
+        outputLanguage: input.outputLanguage,
+        writingStyle
       });
     }
 
-    const prompt = this.buildPrompt(input.outputLanguage, 'audio');
+    const prompt = this.buildPrompt(input.outputLanguage, 'audio', writingStyle);
     const parts: Array<
       | { text: string }
       | { inlineData: { mimeType: string; data: string } }
@@ -426,7 +566,11 @@ export class GeminiFlashService implements GeminiGenerator {
       throw new Error('No audio content provided for Gemini processing.');
     }
 
-    return this.runStructuredGeneration(parts, input.outputLanguage);
+    return this.runStructuredGeneration(
+      parts,
+      input.outputLanguage,
+      writingStyle
+    );
   }
 
   async generateFromText(
@@ -436,18 +580,21 @@ export class GeminiFlashService implements GeminiGenerator {
     if (!cleanText) {
       throw new Error('No text content provided for Gemini processing.');
     }
+    const writingStyle = resolveWritingStyle(input.writingStyle);
 
     if (this.config.aiMode === 'mock' || !this.client) {
       return this.generateMockResult({
         seedText: cleanText,
-        outputLanguage: input.outputLanguage
+        outputLanguage: input.outputLanguage,
+        writingStyle
       });
     }
 
-    const prompt = this.buildPrompt(input.outputLanguage, 'text');
+    const prompt = this.buildPrompt(input.outputLanguage, 'text', writingStyle);
     return this.runStructuredGeneration(
       [{ text: prompt }, { text: `User raw text/notes:\n${cleanText}` }],
-      input.outputLanguage
+      input.outputLanguage,
+      writingStyle
     );
   }
 
@@ -457,6 +604,7 @@ export class GeminiFlashService implements GeminiGenerator {
     if (!input.imageBuffer || input.imageBuffer.length === 0) {
       throw new Error('No image content provided for Gemini OCR processing.');
     }
+    const writingStyle = resolveWritingStyle(input.writingStyle);
 
     if (this.config.aiMode === 'mock' || !this.client) {
       const seedText =
@@ -465,11 +613,12 @@ export class GeminiFlashService implements GeminiGenerator {
           : 'Text extracted via OCR from the uploaded user image.';
       return this.generateMockResult({
         seedText,
-        outputLanguage: input.outputLanguage
+        outputLanguage: input.outputLanguage,
+        writingStyle
       });
     }
 
-    const prompt = this.buildPrompt(input.outputLanguage, 'image');
+    const prompt = this.buildPrompt(input.outputLanguage, 'image', writingStyle);
     return this.runStructuredGeneration(
       [
         { text: prompt },
@@ -480,7 +629,8 @@ export class GeminiFlashService implements GeminiGenerator {
           }
         }
       ],
-      input.outputLanguage
+      input.outputLanguage,
+      writingStyle
     );
   }
 }

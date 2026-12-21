@@ -2,6 +2,13 @@ export type PlanTier = 'free' | 'pro' | 'unlimited';
 export type OutputLanguage = 'vi' | 'en';
 export type UiLanguage = 'vi' | 'en';
 export type ContentInputType = 'audio' | 'text' | 'image';
+export type WritingStyle =
+  | 'natural'
+  | 'professional'
+  | 'humorous'
+  | 'inspiring'
+  | 'storytelling'
+  | 'soft_sell';
 export type VoiceTier = 'standard' | 'pro';
 export type VoiceGender = 'female' | 'male';
 export type VoiceRegion = 'north' | 'south';
@@ -44,6 +51,7 @@ export interface GeneratedScriptItem {
   uid: string;
   inputType?: ContentInputType;
   outputLanguage: OutputLanguage;
+  writingStyle?: WritingStyle;
   durationSeconds: number;
   transcript: string;
   videoScript60s: string;

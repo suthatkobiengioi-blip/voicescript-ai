@@ -23,6 +23,7 @@ import {
 import { formatSeconds } from '../services/quotaHelpers';
 import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
+import { getWritingStyleLabel } from '../services/writingStyleHelpers';
 import {
   GeneratedScriptItem,
   UiLanguage,
@@ -250,7 +251,15 @@ export function ResultScreen({
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.screenTitle}>{t.result.title}</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.screenTitle}>{t.result.title}</Text>
+          <View style={styles.styleBadge}>
+            <Ionicons name="color-wand-outline" size={13} color={THEME.accent} />
+            <Text style={styles.styleBadgeText} numberOfLines={1}>
+              {getWritingStyleLabel(script.writingStyle, uiLang)}
+            </Text>
+          </View>
+        </View>
 
         {speech.fallbackNotice ? (
           <View style={styles.fallbackBanner}>
@@ -387,10 +396,34 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingBottom: 32
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8
+  },
   screenTitle: {
     color: THEME.textPrimary,
     fontSize: 22,
-    fontWeight: '800'
+    fontWeight: '800',
+    flexShrink: 1
+  },
+  styleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(99, 102, 241, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(99, 102, 241, 0.5)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999
+  },
+  styleBadgeText: {
+    color: THEME.textPrimary,
+    fontSize: 12,
+    fontWeight: '700'
   },
   card: {
     backgroundColor: THEME.surface,

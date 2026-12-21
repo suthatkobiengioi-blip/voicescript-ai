@@ -803,4 +803,91 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(adminPro.headers['x-tts-voice']).toBe('Zephyr');
     expect(adminPro.headers['x-tts-language']).toBe('en-AU');
   });
+
+  it('validates writingStyle whitelist on /api/voice/process and /api/content/process, defaults to natural, and persists style in history', async () => {
+    const { app } = createTestHarness({
+      adminTestEmails: 'admin.style@example.com'
+    });
+    const token = await loginTestUser(app, 'admin.style@example.com');
+
+    // 1. Invalid writingStyle on /api/content/process -> HTTP 400 INVALID_INPUT
+    const badText = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        text: 'Thử nghiệm phong cách không hợp lệ.',
+        outputLanguage: 'vi',
+        writingStyle: 'aggressive_clickbait'
+      });
+    expect(badText.status).toBe(400);
+    expect(badText.body.error.code).toBe('INVALID_INPUT');
+
+    // 2. Invalid writingStyle on /api/voice/process -> HTTP 400 INVALID_INPUT
+    const badVoice = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .field('writingStyle', 'unknown_style')
+      .attach('audio', Buffer.from('fake-audio'), 'badstyle.m4a');
+    expect(badVoice.status).toBe(400);
+    expect(badVoice.body.error.code).toBe('INVALID_INPUT');
+
+    // 3. Omitting writingStyle defaults cleanly to 'natural'
+    const defaultRes = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        text: 'Ghi chú mặc định không truyền writingStyle.',
+        outputLanguage: 'vi'
+      });
+    expect(defaultRes.status).toBe(200);
+    expect(defaultRes.body.script.writingStyle).toBe('natural');
+
+    // 4. Valid writingStyle on audio, text, and image persists accurately
+    const audioRes = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '35')
+      .field('writingStyle', 'storytelling')
+      .attach('audio', Buffer.from('story-audio'), 'story.m4a');
+    expect(audioRes.status).toBe(200);
+    expect(audioRes.body.script.writingStyle).toBe('storytelling');
+
+    const softSellRes = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        text: 'Giải pháp ghi chép nhanh cho người bận rộn.',
+        outputLanguage: 'vi',
+        writingStyle: 'soft_sell'
+      });
+    expect(softSellRes.status).toBe(200);
+    expect(softSellRes.body.script.writingStyle).toBe('soft_sell');
+
+    const imgRes = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'en')
+      .field('writingStyle', 'humorous')
+      .attach('image', Buffer.from('fake-img'), {
+        filename: 'note.png',
+        contentType: 'image/png'
+      });
+    expect(imgRes.status).toBe(200);
+    expect(imgRes.body.script.writingStyle).toBe('humorous');
+
+    const history = await request(app)
+      .get('/api/history')
+      .set('Authorization', `Bearer ${token}`);
+    expect(history.status).toBe(200);
+    const savedStyles = (history.body.items as Array<{ writingStyle?: string }>).map(
+      (item) => item.writingStyle
+    );
+    expect(savedStyles).toContain('natural');
+    expect(savedStyles).toContain('storytelling');
+    expect(savedStyles).toContain('soft_sell');
+    expect(savedStyles).toContain('humorous');
+  });
 });

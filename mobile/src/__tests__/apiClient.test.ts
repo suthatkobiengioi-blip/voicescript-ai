@@ -233,4 +233,38 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
       }
     });
   });
+
+  it('forwards writingStyle on text and voice generation requests', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        script: {
+          id: 'scr_style_1',
+          inputType: 'text',
+          outputLanguage: 'vi',
+          writingStyle: 'soft_sell'
+        },
+        quota: { used: 1, limit: 2 }
+      })
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const client = new VoiceScriptApiClient('https://voicescript-ai.cloud.run');
+    client.setToken('tok_style');
+
+    const res = await client.processTextContent({
+      text: 'Ghi chú sản phẩm tự nhiên',
+      outputLanguage: 'vi',
+      writingStyle: 'soft_sell'
+    });
+
+    expect(res.script.writingStyle).toBe('soft_sell');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      text: 'Ghi chú sản phẩm tự nhiên',
+      outputLanguage: 'vi',
+      writingStyle: 'soft_sell'
+    });
+  });
 });

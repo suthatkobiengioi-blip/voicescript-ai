@@ -1,10 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { VoicePreference } from '../types/models';
+import { VoicePreference, WritingStyle } from '../types/models';
+import { isValidWritingStyle } from './writingStyleHelpers';
 
 const TOKEN_KEY = 'voicescript_auth_token';
 const API_URL_KEY = 'voicescript_api_base_url';
 const VOICE_PREF_KEY = 'voicescript_voice_preference';
+const WRITING_STYLE_KEY = 'voicescript_writing_style';
 
 export async function saveAuthToken(token: string): Promise<void> {
   if (Platform.OS === 'web') {
@@ -86,6 +88,33 @@ export async function loadVoicePreference(): Promise<VoicePreference | null> {
     const gender = parsed.gender === 'male' ? 'male' : 'female';
     const region = parsed.region === 'south' ? 'south' : 'north';
     return { tier, gender, region };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveWritingStyle(style: WritingStyle): Promise<void> {
+  if (Platform.OS === 'web') {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(WRITING_STYLE_KEY, style);
+    }
+    return;
+  }
+  await SecureStore.setItemAsync(WRITING_STYLE_KEY, style);
+}
+
+export async function loadWritingStyle(): Promise<WritingStyle | null> {
+  try {
+    let raw: string | null = null;
+    if (Platform.OS === 'web') {
+      raw =
+        typeof localStorage !== 'undefined'
+          ? localStorage.getItem(WRITING_STYLE_KEY)
+          : null;
+    } else {
+      raw = await SecureStore.getItemAsync(WRITING_STYLE_KEY);
+    }
+    return isValidWritingStyle(raw) ? raw : null;
   } catch {
     return null;
   }

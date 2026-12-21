@@ -36,12 +36,14 @@ import {
   formatSeconds,
   shouldAutoStopRecording
 } from '../services/quotaHelpers';
+import { WRITING_STYLE_OPTIONS } from '../services/writingStyleHelpers';
 import {
   ContentInputType,
   GeneratedScriptItem,
   OutputLanguage,
   QuotaSnapshot,
-  UiLanguage
+  UiLanguage,
+  WritingStyle
 } from '../types/models';
 
 const MAX_TEXT_CHARS = 8000;
@@ -60,6 +62,8 @@ interface HomeScreenProps {
   api: VoiceScriptApiClient;
   quota: QuotaSnapshot;
   uiLang: UiLanguage;
+  writingStyle: WritingStyle;
+  onChangeWritingStyle: (style: WritingStyle) => void;
   onResultReady: (script: GeneratedScriptItem, updatedQuota: QuotaSnapshot) => void;
   onOpenUpgrade: () => void;
 }
@@ -68,6 +72,8 @@ export function HomeScreen({
   api,
   quota,
   uiLang,
+  writingStyle,
+  onChangeWritingStyle,
   onResultReady,
   onOpenUpgrade
 }: HomeScreenProps) {
@@ -247,6 +253,7 @@ export function HomeScreen({
         audioUri: recordedUri,
         durationSeconds: recordedSeconds,
         outputLanguage,
+        writingStyle,
         onUploadProgress: handleUploadProgress
       });
 
@@ -276,7 +283,8 @@ export function HomeScreen({
     recorder,
     resetProcessingProgress,
     startProcessingProgress,
-    stopTimer
+    stopTimer,
+    writingStyle
   ]);
 
   const beginRecording = useCallback(async () => {
@@ -377,7 +385,8 @@ export function HomeScreen({
     try {
       const response = await api.processTextContent({
         text: trimmed,
-        outputLanguage
+        outputLanguage,
+        writingStyle
       });
       await completeProcessingProgress();
       setRawText('');
@@ -501,6 +510,7 @@ export function HomeScreen({
         mimeType: selectedImage.mimeType,
         fileName: selectedImage.fileName,
         outputLanguage,
+        writingStyle,
         onUploadProgress: handleUploadProgress
       });
       await completeProcessingProgress();
@@ -656,6 +666,47 @@ export function HomeScreen({
               </Text>
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* Horizontal scrollable Writing Style chip selector */}
+        <View style={styles.styleCard}>
+          <Text style={styles.langLabel}>{t.writingStyles.label}</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.styleChipsRow}
+          >
+            {WRITING_STYLE_OPTIONS.map((opt) => {
+              const active = writingStyle === opt.key;
+              const label = t.writingStyles.options[opt.key];
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[styles.styleChip, active && styles.styleChipActive]}
+                  onPress={() => onChangeWritingStyle(opt.key)}
+                  disabled={isRecording || isProcessing}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={label}
+                >
+                  <Ionicons
+                    name={opt.icon}
+                    size={14}
+                    color={active ? THEME.white : THEME.accent}
+                  />
+                  <Text
+                    style={[
+                      styles.styleChipText,
+                      active && styles.styleChipTextActive
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {inputMode === 'audio' ? (
@@ -986,6 +1037,44 @@ const styles = StyleSheet.create({
   },
   langPillTextActive: {
     color: THEME.textPrimary
+  },
+  styleCard: {
+    backgroundColor: THEME.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    gap: 8
+  },
+  styleChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 6
+  },
+  styleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: THEME.surfaceElevated,
+    borderWidth: 1,
+    borderColor: THEME.border
+  },
+  styleChipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary
+  },
+  styleChipText: {
+    color: THEME.textSecondary,
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  styleChipTextActive: {
+    color: THEME.white
   },
   centerStage: {
     flex: 1,

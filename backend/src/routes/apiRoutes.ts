@@ -23,8 +23,11 @@ import { normalizeTtsText, TtsGenerator } from '../services/ttsService';
 import { StorageRepository } from '../storage/storageRepository';
 import {
   ContentInputType,
+  DEFAULT_WRITING_STYLE,
   GeneratedScriptItem,
-  OutputLanguage
+  OutputLanguage,
+  WRITING_STYLES,
+  WritingStyle
 } from '../types/domain';
 
 function asyncHandler(
@@ -58,12 +61,14 @@ const localSessionSchema = z.object({
 
 const processBodySchema = z.object({
   outputLanguage: z.enum(['vi', 'en']).default('vi'),
+  writingStyle: z.enum(WRITING_STYLES).default(DEFAULT_WRITING_STYLE),
   durationSeconds: z.coerce.number().positive(),
   demoTranscript: z.string().max(4000).optional()
 });
 
 const contentBodySchema = z.object({
   outputLanguage: z.enum(['vi', 'en']).default('vi'),
+  writingStyle: z.enum(WRITING_STYLES).default(DEFAULT_WRITING_STYLE),
   text: z.string().optional()
 });
 
@@ -295,15 +300,16 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           error: {
             code: 'INVALID_INPUT',
             message:
-              'Thiếu thông tin thời lượng hoặc ngôn ngữ đầu ra (vi hoặc en).',
+              'Thiếu thông tin thời lượng, ngôn ngữ đầu ra (vi/en) hoặc phong cách viết không hợp lệ.',
             messageEn:
-              'Missing valid durationSeconds or outputLanguage (vi or en).'
+              'Missing valid durationSeconds, outputLanguage (vi or en), or writingStyle.'
           }
         });
         return;
       }
 
       const outputLanguage: OutputLanguage = parsed.data.outputLanguage;
+      const writingStyle: WritingStyle = parsed.data.writingStyle;
       const durationSeconds = parsed.data.durationSeconds;
       const audioFile = req.file;
 
@@ -332,6 +338,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           mimeType: audioFile?.mimetype,
           demoTranscript: parsed.data.demoTranscript,
           outputLanguage,
+          writingStyle,
           durationSeconds
         });
 
@@ -340,6 +347,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           uid: user.uid,
           inputType: 'audio',
           outputLanguage,
+          writingStyle,
           durationSeconds,
           transcript: aiResult.transcript,
           videoScript60s: aiResult.videoScript60s,
@@ -434,14 +442,17 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.status(400).json({
           error: {
             code: 'INVALID_INPUT',
-            message: 'Ngôn ngữ đầu ra không hợp lệ (chỉ hỗ trợ vi hoặc en).',
-            messageEn: 'Invalid outputLanguage (must be vi or en).'
+            message:
+              'Ngôn ngữ đầu ra (vi/en) hoặc phong cách viết không hợp lệ.',
+            messageEn:
+              'Invalid outputLanguage (must be vi or en) or writingStyle.'
           }
         });
         return;
       }
 
       const outputLanguage: OutputLanguage = parsed.data.outputLanguage;
+      const writingStyle: WritingStyle = parsed.data.writingStyle;
       const imageFile = req.file;
       const trimmedText = (parsed.data.text ?? '').trim();
 
@@ -505,7 +516,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           aiResult = await geminiService.generateFromImage({
             imageBuffer: imageFile.buffer,
             mimeType: normalizedImageMime,
-            outputLanguage
+            outputLanguage,
+            writingStyle
           });
         } else {
           if (!geminiService.generateFromText) {
@@ -513,7 +525,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           }
           aiResult = await geminiService.generateFromText({
             text: trimmedText,
-            outputLanguage
+            outputLanguage,
+            writingStyle
           });
         }
 
@@ -522,6 +535,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           uid: user.uid,
           inputType,
           outputLanguage,
+          writingStyle,
           durationSeconds: 0,
           transcript: aiResult.transcript,
           videoScript60s: aiResult.videoScript60s,

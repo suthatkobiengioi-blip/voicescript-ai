@@ -3,6 +3,18 @@ export type PlanTier = 'free' | 'pro' | 'unlimited';
 export type OutputLanguage = 'vi' | 'en';
 export type ContentInputType = 'audio' | 'text' | 'image';
 
+export const WRITING_STYLES = [
+  'natural',
+  'professional',
+  'humorous',
+  'inspiring',
+  'storytelling',
+  'soft_sell'
+] as const;
+
+export type WritingStyle = (typeof WRITING_STYLES)[number];
+export const DEFAULT_WRITING_STYLE: WritingStyle = 'natural';
+
 export interface PlanPolicy {
   tier: PlanTier;
   monthlyLimit: number;
@@ -57,6 +69,7 @@ export interface GeneratedScriptItem {
   uid: string;
   inputType?: ContentInputType;
   outputLanguage: OutputLanguage;
+  writingStyle?: WritingStyle;
   durationSeconds: number;
   transcript: string;
   videoScript60s: string;

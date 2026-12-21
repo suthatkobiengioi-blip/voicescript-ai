@@ -10,7 +10,8 @@ import {
   UserAccount,
   VoiceGender,
   VoiceRegion,
-  VoiceTier
+  VoiceTier,
+  WritingStyle
 } from '../types/models';
 
 export class ApiClientError extends Error {
@@ -159,11 +160,15 @@ export class VoiceScriptApiClient {
     audioUri?: string | null;
     durationSeconds: number;
     outputLanguage: OutputLanguage;
+    writingStyle?: WritingStyle;
     demoTranscript?: string;
     onUploadProgress?: (loaded: number, total: number) => void;
   }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
     const formData = new FormData();
     formData.append('outputLanguage', params.outputLanguage);
+    if (params.writingStyle) {
+      formData.append('writingStyle', params.writingStyle);
+    }
     formData.append(
       'durationSeconds',
       String(Math.max(1, Math.round(params.durationSeconds)))
@@ -238,17 +243,23 @@ export class VoiceScriptApiClient {
   async processTextContent(params: {
     text: string;
     outputLanguage: OutputLanguage;
+    writingStyle?: WritingStyle;
   }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+    const bodyPayload: Record<string, unknown> = {
+      text: params.text,
+      outputLanguage: params.outputLanguage
+    };
+    if (params.writingStyle) {
+      bodyPayload.writingStyle = params.writingStyle;
+    }
+
     const res = await fetch(`${this.baseUrl}/api/content/process`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...this.authHeaders()
       },
-      body: JSON.stringify({
-        text: params.text,
-        outputLanguage: params.outputLanguage
-      })
+      body: JSON.stringify(bodyPayload)
     });
     return this.parseJsonOrThrow(res);
   }
@@ -258,11 +269,15 @@ export class VoiceScriptApiClient {
     mimeType?: string | null;
     fileName?: string | null;
     outputLanguage: OutputLanguage;
+    writingStyle?: WritingStyle;
     onUploadProgress?: (loaded: number, total: number) => void;
   }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
     const endpoint = `${this.baseUrl}/api/content/process`;
     const formData = new FormData();
     formData.append('outputLanguage', params.outputLanguage);
+    if (params.writingStyle) {
+      formData.append('writingStyle', params.writingStyle);
+    }
 
     const cleanUri = params.imageUri.trim();
     const withoutQuery = cleanUri.split('?')[0];

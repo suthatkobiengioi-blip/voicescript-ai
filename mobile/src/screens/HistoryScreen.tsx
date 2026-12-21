@@ -25,6 +25,7 @@ import { formatSeconds } from '../services/quotaHelpers';
 import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
 import { TtsAudioSection } from '../services/speechHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
+import { getWritingStyleLabel } from '../services/writingStyleHelpers';
 import {
   GeneratedScriptItem,
   OutputLanguage,
@@ -241,6 +242,11 @@ export function HistoryScreen({
                   <Text style={styles.langBadge}>
                     {item.outputLanguage.toUpperCase()}
                   </Text>
+                  <View style={styles.styleBadge}>
+                    <Text style={styles.styleBadgeText} numberOfLines={1}>
+                      {getWritingStyleLabel(item.writingStyle, uiLang)}
+                    </Text>
+                  </View>
                   <Text style={styles.dateText}>
                     {dateStr} •{' '}
                     {item.inputType === 'text'
@@ -539,7 +545,8 @@ const styles = StyleSheet.create({
   badges: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
     flex: 1
   },
   langBadge: {
@@ -550,6 +557,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6
+  },
+  styleBadge: {
+    backgroundColor: 'rgba(99, 102, 241, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(99, 102, 241, 0.45)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6
+  },
+  styleBadgeText: {
+    color: THEME.textPrimary,
+    fontSize: 10,
+    fontWeight: '700'
   },
   dateText: {
     color: THEME.textMuted,
