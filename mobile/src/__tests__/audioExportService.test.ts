@@ -61,7 +61,7 @@ describe('audioExportService — MP3 cache reuse & expo-sharing', () => {
     shareAsyncMock.mockReset().mockResolvedValue(undefined);
   });
 
-  it('fetches MP3 once on cache miss, caches it, and reuses cache on repeat download', async () => {
+  it('strips structural script headers before calling POST /api/tts and reuses cache on repeat download', async () => {
     const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0xff, 0xfb]);
     const synthesizeSpeech = vi.fn().mockResolvedValue({
       audioBytes: mp3Bytes,
@@ -70,16 +70,21 @@ describe('audioExportService — MP3 cache reuse & expo-sharing', () => {
     });
     const fakeApi = { synthesizeSpeech } as unknown as VoiceScriptApiClient;
 
-    // 1st download: fetches from POST /api/tts and shares voicescript-script-vi.mp3
+    // 1st download: fetches from POST /api/tts with structural headers stripped
     await exportAndShareTtsAudio({
       api: fakeApi,
-      text: '**[HOOK]** Xin chào mọi người!',
+      text: '[HOOK 0-5s] Xin chào mọi người!\n\n[NỘI DUNG CHÍNH 6-48s] Đây là ý chính.\n\n[KẾT MỞ 49-60s] Hãy bắt đầu từ điều giản dị.',
       outputLanguage: 'vi',
       section: 'script',
       dialogTitle: 'Lưu hoặc chia sẻ file Audio MP3'
     });
 
     expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+    expect(synthesizeSpeech).toHaveBeenCalledWith({
+      text: 'Xin chào mọi người!\n\nĐây là ý chính.\n\nHãy bắt đầu từ điều giản dị.',
+      language: 'vi',
+      voiceGender: 'female'
+    });
     expect(shareAsyncMock).toHaveBeenCalledWith(
       'file:///cache/voicescript-script-vi.mp3',
       {
@@ -89,10 +94,10 @@ describe('audioExportService — MP3 cache reuse & expo-sharing', () => {
       }
     );
 
-    // 2nd download of identical script: reuses local cache without calling API again
+    // 2nd download with different header labels for the same spoken text: hits exact same local cache
     await exportAndShareTtsAudio({
       api: fakeApi,
-      text: '[HOOK] Xin chào mọi người!',
+      text: 'Hook: Xin chào mọi người!\nNội dung chính: Đây là ý chính.\nKết: Hãy bắt đầu từ điều giản dị.',
       outputLanguage: 'vi',
       section: 'script'
     });

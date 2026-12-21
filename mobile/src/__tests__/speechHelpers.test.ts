@@ -3,7 +3,9 @@ import {
   buildExportAudioFilename,
   buildLocalTtsCacheFilename,
   prepareTextForSpeech,
+  prepareTextForTts,
   resolveSpeechLanguage,
+  stripScriptSectionHeaders,
   supportsSpeechPause
 } from '../services/speechHelpers';
 
@@ -20,15 +22,71 @@ describe('Text-to-Speech helpers', () => {
   });
 
   it('cleans markdown formatting and truncates overly long scripts safely', () => {
-    const raw = '## **Hook**\n\nXin chào   __mọi người__!\n\n\n\nDùng `VoiceScript AI`.';
+    const raw =
+      '## **Hook**\n\nXin chào   __mọi người__!\n\n\n\nDùng `VoiceScript AI`.';
     expect(prepareTextForSpeech(raw)).toBe(
-      'Hook\n\nXin chào mọi người!\n\nDùng VoiceScript AI.'
+      'Xin chào mọi người!\n\nDùng VoiceScript AI.'
     );
 
     const longText = 'a'.repeat(120);
     const truncated = prepareTextForSpeech(longText, 50);
     expect(truncated.length).toBeLessThanOrEqual(50);
     expect(truncated.endsWith('…')).toBe(true);
+  });
+
+  it('strips Vietnamese structural headers, timestamps, and inline prefixes for natural TTS', () => {
+    const viScript = [
+      '[HOOK 0-5s] Đôi khi ý tưởng hay nhất lại nằm ngay trong vài dòng ghi chú ngắn.',
+      '',
+      '[NỘI DUNG CHÍNH 6-48s] Nhiều người bị kẹt trước trang giấy trắng vì muốn viết quá hoàn hảo.',
+      'Nội dung chính: Hãy đi thẳng vào một góc nhìn chân thật và dễ hiểu.',
+      '',
+      '[KẾT MỞ 49-60s] Sự đều đặn mỗi ngày luôn bền bỉ hơn mọi công thức cầu kỳ.',
+      'Kết: Một thay đổi nhỏ hôm nay tạo nên khác biệt lớn ngày mai'
+    ].join('\n');
+
+    const cleaned = prepareTextForTts(viScript);
+
+    expect(cleaned).not.toMatch(/\[.*\]/);
+    expect(cleaned).not.toMatch(/hook/i);
+    expect(cleaned).not.toMatch(/nội dung chính/i);
+    expect(cleaned).not.toMatch(/kết mở/i);
+    expect(cleaned).not.toMatch(/^kết:/im);
+    expect(cleaned).toBe(
+      [
+        'Đôi khi ý tưởng hay nhất lại nằm ngay trong vài dòng ghi chú ngắn.',
+        'Nhiều người bị kẹt trước trang giấy trắng vì muốn viết quá hoàn hảo.',
+        'Hãy đi thẳng vào một góc nhìn chân thật và dễ hiểu.',
+        'Sự đều đặn mỗi ngày luôn bền bỉ hơn mọi công thức cầu kỳ.',
+        'Một thay đổi nhỏ hôm nay tạo nên khác biệt lớn ngày mai.'
+      ].join('\n\n')
+    );
+  });
+
+  it('strips English structural headers, timestamps, [CTA], and inline prefixes for natural TTS', () => {
+    const enScript = [
+      '[00:00 - 00:03] [HOOK 0–3s] Sometimes the clearest story starts as a rough note.',
+      'Main body: Focus on one relatable problem and one practical insight.',
+      '[SOFT CLOSING 49-60s] Clarity always outlasts perfection.',
+      '[CTA] Closing: Protecting quiet mornings changes your entire day'
+    ].join('\n');
+
+    const cleaned = stripScriptSectionHeaders(enScript);
+
+    expect(cleaned).not.toMatch(/\[.*\]/);
+    expect(cleaned).not.toMatch(/hook/i);
+    expect(cleaned).not.toMatch(/main body/i);
+    expect(cleaned).not.toMatch(/soft closing/i);
+    expect(cleaned).not.toMatch(/closing:/i);
+    expect(cleaned).not.toMatch(/cta/i);
+    expect(cleaned).toBe(
+      [
+        'Sometimes the clearest story starts as a rough note.',
+        'Focus on one relatable problem and one practical insight.',
+        'Clarity always outlasts perfection.',
+        'Protecting quiet mornings changes your entire day.'
+      ].join('\n\n')
+    );
   });
 
   it('builds deterministic .mp3 cache filenames keyed by text, language, and gender', () => {

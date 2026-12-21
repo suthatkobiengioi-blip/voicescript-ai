@@ -24,27 +24,92 @@ export function supportsSpeechPause(platformOs: string): boolean {
   return platformOs !== 'android';
 }
 
+const SECTION_HEADER_KEYWORDS =
+  '(?:hook|mở\\s*đầu|intro|opening|nội\\s*dung\\s*chính|nội\\s*dung|thân\\s*bài|main\\s*body|body|kết\\s*mở|kết\\s*bài|kết\\s*luận|kết\\s*thúc|kết|soft\\s*closing|closing|outro|cta|call\\s*to\\s*action)';
+
+const OPTIONAL_TIMESTAMP =
+  '(?:\\s*(?:\\([^)\\n]{1,30}\\)|[0-9]{1,2}(?::[0-9]{2})?\\s*[-–—]\\s*[0-9]{1,2}(?::[0-9]{2})?s?))?';
+
+const STANDALONE_HEADER_LINE_REGEX = new RegExp(
+  `^\\s*(?:(?:[-*•]|[0-9]+[.)])\\s*)?${SECTION_HEADER_KEYWORDS}${OPTIONAL_TIMESTAMP}\\s*:?\\s*$`,
+  'iu'
+);
+
+const INLINE_HEADER_PREFIX_REGEX = new RegExp(
+  `^\\s*(?:(?:[-*•]|[0-9]+[.)])\\s*)?${SECTION_HEADER_KEYWORDS}${OPTIONAL_TIMESTAMP}\\s*(?::|[-–—]+)\\s*`,
+  'iu'
+);
+
 /**
- * Cleans markdown symbols and excessive whitespace so TTS engines
- * read scripts naturally without pronouncing formatting punctuation.
+ * Strips structural script headers & timestamps (e.g. [HOOK 0–3s], [NỘI DUNG CHÍNH 4–48s],
+ * [KẾT MỞ 49–60s], [SOFT CLOSING 49–60s], [00:00 - 00:03], [CTA], "Hook:", "Nội dung chính:",
+ * "Main body:", "Closing:") so TTS voices sound completely natural while keeping the on-screen
+ * script structure intact for visual reading.
  */
-export function prepareTextForSpeech(
+export function stripScriptSectionHeaders(rawText: string): string {
+  const withoutMarkdown = rawText
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\r\n/g, '\n');
+
+  const paragraphs: string[] = [];
+
+  for (const rawLine of withoutMarkdown.split('\n')) {
+    // 1. Remove any bracketed structural labels or timestamps like [HOOK 0-5s], [00:00 - 00:03], [KẾT MỞ 49–60s]
+    let line = rawLine.replace(/\[[^\]\n]{1,80}\]\s*:?\s*/g, '');
+
+    // 2. Skip standalone structural heading lines (e.g. "Hook", "Nội dung chính", "Soft Closing")
+    if (STANDALONE_HEADER_LINE_REGEX.test(line)) {
+      continue;
+    }
+
+    // 3. Strip inline start-of-line structural prefixes (e.g. "Hook:", "Nội dung chính:", "Kết:", "Main body:", "Closing:")
+    line = line.replace(INLINE_HEADER_PREFIX_REGEX, '');
+
+    // 4. Clean up any stray leading punctuation or extra spaces
+    line = line
+      .replace(/^[:\-–—]+\s*/, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+
+    if (!line) {
+      continue;
+    }
+
+    // Ensure a natural pause between script sections when joining paragraphs
+    const withNaturalEnd = /[.!?…:;]$/.test(line) ? line : `${line}.`;
+    paragraphs.push(withNaturalEnd);
+  }
+
+  return paragraphs.join('\n\n').trim();
+}
+
+/**
+ * Prepares script or social post text for natural TTS synthesis (Cloud TTS & expo-speech):
+ * strips structural headers/timestamps, cleans markdown, normalizes pauses, and enforces
+ * the safe character limit so playback and MP3 download share the exact same cache key.
+ */
+export function prepareTextForTts(
   rawText: string,
   maxLength: number = MAX_SAFE_SPEECH_CHARS
 ): string {
-  const cleaned = rawText
-    .replace(/\*\*|__|~~|`/g, '')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/\r\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
+  const cleaned = stripScriptSectionHeaders(rawText);
 
   if (cleaned.length <= maxLength) {
     return cleaned;
   }
 
   return `${cleaned.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
+}
+
+/**
+ * Alias kept for backward compatibility with existing callers/tests.
+ */
+export function prepareTextForSpeech(
+  rawText: string,
+  maxLength: number = MAX_SAFE_SPEECH_CHARS
+): string {
+  return prepareTextForTts(rawText, maxLength);
 }
 
 /**

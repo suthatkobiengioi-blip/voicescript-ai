@@ -7,7 +7,7 @@ import { OutputLanguage } from '../types/models';
 import { VoiceScriptApiClient } from './apiClient';
 import {
   buildLocalTtsCacheFilename,
-  prepareTextForSpeech,
+  prepareTextForTts,
   resolveSpeechLanguage,
   SpeechPlaybackStatus,
   supportsSpeechPause,
@@ -202,7 +202,7 @@ export function useSpeechPlayer(
       outputLanguage: OutputLanguage,
       voiceGender: TtsVoiceGender = 'female'
     ) => {
-      const cleanedText = prepareTextForSpeech(text);
+      const cleanedText = prepareTextForTts(text);
       if (!cleanedText) return;
 
       // Toggle pause/resume/cancel on the currently active section

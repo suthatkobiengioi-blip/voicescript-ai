@@ -6,7 +6,7 @@ import { VoiceScriptApiClient } from './apiClient';
 import {
   buildExportAudioFilename,
   buildLocalTtsCacheFilename,
-  prepareTextForSpeech,
+  prepareTextForTts,
   TtsAudioSection,
   TtsVoiceGender
 } from './speechHelpers';
@@ -41,7 +41,7 @@ export async function exportAndShareTtsAudio(
   params: ExportTtsAudioParams
 ): Promise<void> {
   const voiceGender = params.voiceGender ?? 'female';
-  const cleanedText = prepareTextForSpeech(params.text);
+  const cleanedText = prepareTextForTts(params.text);
 
   if (!cleanedText) {
     throw new AudioExportError('EMPTY_TEXT', 'Text content is empty.');
