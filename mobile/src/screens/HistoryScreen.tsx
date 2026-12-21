@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { VideoScriptView } from '../components/VideoScriptView';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
@@ -227,9 +228,11 @@ export function HistoryScreen({
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.previewText} numberOfLines={3}>
-                {item.videoScript60s}
-              </Text>
+              <VideoScriptView
+                scriptText={item.videoScript60s}
+                outputLanguage={item.outputLanguage}
+                compact
+              />
 
               <View style={styles.copyRow}>
                 <TouchableOpacity
@@ -501,11 +504,6 @@ const styles = StyleSheet.create({
     color: THEME.textMuted,
     fontSize: 11,
     flexShrink: 1
-  },
-  previewText: {
-    color: THEME.textPrimary,
-    fontSize: 14,
-    lineHeight: 20
   },
   copyRow: {
     flexDirection: 'row',

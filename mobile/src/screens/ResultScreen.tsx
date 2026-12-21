@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { VideoScriptView } from '../components/VideoScriptView';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
@@ -252,7 +253,10 @@ export function ResultScreen({
             </TouchableOpacity>
           </View>
           {renderAudioControls('video', script.videoScript60s)}
-          <Text style={styles.cardBody}>{script.videoScript60s}</Text>
+          <VideoScriptView
+            scriptText={script.videoScript60s}
+            outputLanguage={script.outputLanguage}
+          />
         </View>
 
         {/* Output 2: Short 3-4 sentence social media post */}
