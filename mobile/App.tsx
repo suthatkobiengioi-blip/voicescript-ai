@@ -268,6 +268,7 @@ export default function App() {
           />
         ) : selectedScript ? (
           <ResultScreen
+            api={api}
             script={selectedScript}
             uiLang={uiLang}
             onBack={() => setSelectedScript(null)}
@@ -298,6 +299,7 @@ export default function App() {
 
               {activeTab === 'history' && (
                 <HistoryScreen
+                  api={api}
                   items={historyItems}
                   uiLang={uiLang}
                   refreshing={refreshingHistory}

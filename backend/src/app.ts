@@ -1,13 +1,23 @@
 import cors from 'cors';
 import express, { Express } from 'express';
 import helmet from 'helmet';
-import { AppConfig, loadConfig, RATE_LIMIT_WINDOW_MS } from './config/env';
+import {
+  AppConfig,
+  loadConfig,
+  RATE_LIMIT_WINDOW_MS,
+  TTS_RATE_LIMIT_MAX_REQUESTS,
+  TTS_RATE_LIMIT_WINDOW_MS
+} from './config/env';
 import { AuthService } from './middleware/authMiddleware';
-import { AiRateLimiter } from './middleware/rateLimitMiddleware';
+import {
+  AiRateLimiter,
+  TtsRateLimiter
+} from './middleware/rateLimitMiddleware';
 import { createApiRouter } from './routes/apiRoutes';
 import { AccountService } from './services/accountService';
 import { GeminiFlashService, GeminiGenerator } from './services/geminiService';
 import { QuotaService } from './services/quotaService';
+import { GoogleCloudTtsService, TtsGenerator } from './services/ttsService';
 import { FirestoreStorageRepository } from './storage/firestoreStorage';
 import { MemoryStorageRepository } from './storage/memoryStorage';
 import { StorageRepository } from './storage/storageRepository';
@@ -16,9 +26,11 @@ export interface CreateAppOptions {
   config?: AppConfig;
   storage?: StorageRepository;
   geminiService?: GeminiGenerator;
+  ttsService?: TtsGenerator;
   nowFn?: () => Date;
   nowMsFn?: () => number;
   rateLimitWindowMs?: number;
+  ttsRateLimitMaxRequests?: number;
 }
 
 export interface VoiceScriptAppBundle {
@@ -28,6 +40,8 @@ export interface VoiceScriptAppBundle {
   authService: AuthService;
   quotaService: QuotaService;
   rateLimiter: AiRateLimiter;
+  ttsRateLimiter: TtsRateLimiter;
+  ttsService: TtsGenerator;
 }
 
 export function createVoiceScriptApp(
@@ -51,13 +65,30 @@ export function createVoiceScriptApp(
     options.nowMsFn,
     config.adminTestEmails
   );
+  const ttsRateLimiter = new TtsRateLimiter(
+    options.ttsRateLimitMaxRequests ?? TTS_RATE_LIMIT_MAX_REQUESTS,
+    TTS_RATE_LIMIT_WINDOW_MS,
+    options.nowMsFn,
+    config.adminTestEmails
+  );
   const geminiService =
     options.geminiService ?? new GeminiFlashService(config);
+  const ttsService =
+    options.ttsService ?? new GoogleCloudTtsService(config, options.nowMsFn);
   const accountService = new AccountService(storage, authService, rateLimiter);
 
   const app = express();
   app.use(helmet());
-  app.use(cors());
+  app.use(
+    cors({
+      exposedHeaders: [
+        'X-TTS-Cache',
+        'X-TTS-Voice',
+        'X-TTS-Language',
+        'X-TTS-Key'
+      ]
+    })
+  );
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/health', (_req, res) => {
@@ -80,7 +111,9 @@ export function createVoiceScriptApp(
       authService,
       quotaService,
       rateLimiter,
+      ttsRateLimiter,
       geminiService,
+      ttsService,
       accountService
     })
   );
@@ -113,6 +146,8 @@ export function createVoiceScriptApp(
     storage,
     authService,
     quotaService,
-    rateLimiter
+    rateLimiter,
+    ttsRateLimiter,
+    ttsService
   };
 }

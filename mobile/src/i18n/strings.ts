@@ -82,11 +82,15 @@ export const STRINGS = {
       copyBtn: 'Sao chép',
       copiedBtn: 'Đã sao chép!',
       listenBtn: 'Nghe audio',
+      loadingAudioBtn: 'Đang tạo giọng AI...',
       pauseBtn: 'Tạm dừng',
       resumeBtn: 'Tiếp tục',
       stopBtn: 'Dừng',
-      speakingLabel: 'Đang đọc...',
+      speakingLabel: 'Đang đọc (AI)...',
+      speakingFallbackLabel: 'Đang đọc (dự phòng)...',
       pausedLabel: 'Đã tạm dừng',
+      fallbackNotice:
+        'Giọng AI tạm bận hoặc mất mạng — đang dùng giọng đọc dự phòng trên máy.',
       recordNewBtn: 'Ghi âm bản mới',
       createNewBtn: 'Tạo nội dung mới'
     },
@@ -227,11 +231,15 @@ export const STRINGS = {
       copyBtn: 'Copy',
       copiedBtn: 'Copied!',
       listenBtn: 'Listen',
+      loadingAudioBtn: 'Generating AI voice...',
       pauseBtn: 'Pause',
       resumeBtn: 'Resume',
       stopBtn: 'Stop',
-      speakingLabel: 'Speaking...',
+      speakingLabel: 'Speaking (AI)...',
+      speakingFallbackLabel: 'Speaking (device)...',
       pausedLabel: 'Paused',
+      fallbackNotice:
+        'AI Voice unavailable or offline — using device fallback speech.',
       recordNewBtn: 'Record Another',
       createNewBtn: 'Create Another'
     },

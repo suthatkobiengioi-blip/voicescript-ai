@@ -102,4 +102,42 @@ describe('VoiceScriptApiClient — text & image OCR upload', () => {
     expect(sentHeaders.Authorization).toBe('Bearer tok_img');
     expect(sentBody).toBeInstanceOf(FormData);
   });
+
+  it('fetches MP3 audio bytes from POST /api/tts with Bearer auth', async () => {
+    const mp3Stub = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0xff, 0xfb]);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: {
+        get: (name: string) =>
+          name === 'X-TTS-Voice'
+            ? 'vi-VN-Neural2-A'
+            : name === 'X-TTS-Cache'
+              ? 'MISS'
+              : null
+      },
+      arrayBuffer: async () => mp3Stub.buffer
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const client = new VoiceScriptApiClient('https://voicescript-ai.cloud.run');
+    client.setToken('tok_tts');
+
+    const result = await client.synthesizeSpeech({
+      text: 'Xin chào VoiceScript AI',
+      language: 'vi',
+      voiceGender: 'female'
+    });
+
+    expect(result.audioBytes.byteLength).toBe(mp3Stub.byteLength);
+    expect(result.voiceName).toBe('vi-VN-Neural2-A');
+    expect(result.cacheStatus).toBe('MISS');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://voicescript-ai.cloud.run/api/tts');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer tok_tts',
+      'Content-Type': 'application/json'
+    });
+  });
 });

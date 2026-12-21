@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildLocalTtsCacheFilename,
   prepareTextForSpeech,
   resolveSpeechLanguage,
   supportsSpeechPause
@@ -27,5 +28,17 @@ describe('Text-to-Speech helpers', () => {
     const truncated = prepareTextForSpeech(longText, 50);
     expect(truncated.length).toBeLessThanOrEqual(50);
     expect(truncated.endsWith('…')).toBe(true);
+  });
+
+  it('builds deterministic .mp3 cache filenames keyed by text, language, and gender', () => {
+    const f1 = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female');
+    const f2 = buildLocalTtsCacheFilename('Xin chào', 'vi', 'female');
+    const f3 = buildLocalTtsCacheFilename('Xin chào', 'vi', 'male');
+    const f4 = buildLocalTtsCacheFilename('Hello', 'en', 'female');
+
+    expect(f1).toBe(f2);
+    expect(f1.endsWith('.mp3')).toBe(true);
+    expect(f1).not.toBe(f3);
+    expect(f1).not.toBe(f4);
   });
 });

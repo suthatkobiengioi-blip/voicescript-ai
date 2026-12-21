@@ -560,4 +560,122 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(adminImage.body.quota.used).toBe(2);
     expect(adminImage.body.quota.isExhausted).toBe(false);
   });
+
+  it('serves MP3 audio via POST /api/tts with auth, 3000-char limit, Neural2 voices, LRU cache hits, TTS rate limit, and Admin bypass', async () => {
+    const { app, advanceSeconds } = createTestHarness({
+      adminTestEmails: 'admin.tts@example.com'
+    });
+
+    // 1. Unauthenticated request MUST be rejected
+    const unauth = await request(app)
+      .post('/api/tts')
+      .send({ text: 'Xin chào VoiceScript AI', language: 'vi' });
+    expect(unauth.status).toBe(401);
+
+    const userToken = await loginTestUser(app, 'tts.user@example.com');
+
+    // 2. Reject empty or > 3000-char text
+    const emptyRes = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ text: '   ', language: 'vi' });
+    expect(emptyRes.status).toBe(400);
+
+    const tooLongRes = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ text: 'a'.repeat(3001), language: 'vi' });
+    expect(tooLongRes.status).toBe(400);
+
+    // 3. Valid Vietnamese synthesis -> MP3 + Neural2 voice + cache MISS
+    const viFirst = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        text: '**[HOOK]** Xin chào! Đây là kịch bản video 60 giây thử nghiệm.',
+        language: 'vi',
+        voiceGender: 'female'
+      });
+    expect(viFirst.status).toBe(200);
+    expect(viFirst.headers['content-type']).toContain('audio/mpeg');
+    expect(viFirst.headers['x-tts-cache']).toBe('MISS');
+    expect(viFirst.headers['x-tts-voice']).toContain('vi-VN-Neural2-A');
+    expect(viFirst.headers['x-tts-language']).toBe('vi-VN');
+    expect(Buffer.isBuffer(viFirst.body)).toBe(true);
+    expect((viFirst.body as Buffer).subarray(0, 3).toString('ascii')).toBe('ID3');
+
+    // 4. Replaying identical normalized text hits cache (X-TTS-Cache: HIT)
+    const viCached = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        text: '[HOOK] Xin chào! Đây là kịch bản video 60 giây thử nghiệm.',
+        language: 'vi',
+        voiceGender: 'female'
+      });
+    expect(viCached.status).toBe(200);
+    expect(viCached.headers['x-tts-cache']).toBe('HIT');
+    expect((viCached.body as Buffer).equals(viFirst.body as Buffer)).toBe(true);
+
+    // 5. Valid English (en-AU) male voice -> en-AU-Neural2-B
+    const enRes = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        text: 'Stop scrolling and try this 60 second video framework.',
+        language: 'en',
+        voiceGender: 'male'
+      });
+    expect(enRes.status).toBe(200);
+    expect(enRes.headers['x-tts-voice']).toContain('en-AU-Neural2-B');
+    expect(enRes.headers['x-tts-language']).toBe('en-AU');
+    expect(enRes.headers['x-tts-cache']).toBe('MISS');
+
+    // 6. Trigger sliding-window TTS rate limit (already used 2 uncached; next 8 succeed, 11th hits 429)
+    for (let i = 3; i <= 10; i += 1) {
+      const okRes = await request(app)
+        .post('/api/tts')
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ text: `Unique TTS phrase number ${i}`, language: 'en' });
+      expect(okRes.status).toBe(200);
+    }
+
+    const rateLimited = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ text: 'Unique TTS phrase number 11', language: 'en' });
+    expect(rateLimited.status).toBe(429);
+    expect(rateLimited.body.error.code).toBe('TTS_RATE_LIMITED');
+    expect(Number(rateLimited.headers['retry-after'])).toBeGreaterThan(0);
+
+    // Cached replay STILL works even while uncached rate limit is active!
+    const stillCached = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        text: '[HOOK] Xin chào! Đây là kịch bản video 60 giây thử nghiệm.',
+        language: 'vi',
+        voiceGender: 'female'
+      });
+    expect(stillCached.status).toBe(200);
+    expect(stillCached.headers['x-tts-cache']).toBe('HIT');
+
+    // After 61 seconds window clears
+    advanceSeconds(61);
+    const afterWait = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ text: 'Unique TTS phrase after cooldown', language: 'en' });
+    expect(afterWait.status).toBe(200);
+
+    // 7. Admin test email bypasses TTS rate limit completely
+    const adminToken = await loginTestUser(app, 'admin.tts@example.com');
+    for (let i = 1; i <= 12; i += 1) {
+      const adminRes = await request(app)
+        .post('/api/tts')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ text: `Admin TTS unlimited test ${i}`, language: 'vi' });
+      expect(adminRes.status).toBe(200);
+    }
+  });
 });

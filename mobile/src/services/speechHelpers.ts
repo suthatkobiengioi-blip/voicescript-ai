@@ -1,8 +1,9 @@
 import { OutputLanguage } from '../types/models';
 
-export type SpeechPlaybackStatus = 'idle' | 'playing' | 'paused';
+export type SpeechPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused';
+export type TtsVoiceGender = 'female' | 'male';
 
-export const MAX_SAFE_SPEECH_CHARS = 3800;
+export const MAX_SAFE_SPEECH_CHARS = 3000;
 
 /**
  * Maps generated content language to the native BCP-47 speech locale.
@@ -23,8 +24,8 @@ export function supportsSpeechPause(platformOs: string): boolean {
 }
 
 /**
- * Cleans markdown symbols and excessive whitespace so native iOS/Android TTS
- * reads scripts naturally without pronouncing formatting punctuation.
+ * Cleans markdown symbols and excessive whitespace so TTS engines
+ * read scripts naturally without pronouncing formatting punctuation.
  */
 export function prepareTextForSpeech(
   rawText: string,
@@ -43,4 +44,29 @@ export function prepareTextForSpeech(
   }
 
   return `${cleaned.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
+}
+
+/**
+ * Produces a compact deterministic cache filename for a given TTS text,
+ * language, and voice gender so replaying a script reuses the local MP3 file.
+ */
+export function buildLocalTtsCacheFilename(
+  normalizedText: string,
+  outputLanguage: OutputLanguage,
+  voiceGender: TtsVoiceGender = 'female'
+): string {
+  const input = `${outputLanguage}|${voiceGender}|${normalizedText}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0)
+    .toString(16)
+    .padStart(8, '0')}`;
+  return `voicescript_tts_${outputLanguage}_${voiceGender}_${hex}.mp3`;
 }

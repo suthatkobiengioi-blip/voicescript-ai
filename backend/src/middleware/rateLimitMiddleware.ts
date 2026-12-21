@@ -1,5 +1,10 @@
 import { NextFunction, Request, Response } from 'express';
-import { isAdminTestEmail, RATE_LIMIT_WINDOW_MS } from '../config/env';
+import {
+  isAdminTestEmail,
+  RATE_LIMIT_WINDOW_MS,
+  TTS_RATE_LIMIT_MAX_REQUESTS,
+  TTS_RATE_LIMIT_WINDOW_MS
+} from '../config/env';
 
 export interface RateLimitCheckResult {
   allowed: boolean;
@@ -77,5 +82,51 @@ export class AiRateLimiter {
 
       next();
     };
+  }
+}
+
+/**
+ * Sliding-window rate limiter dedicated to uncached Cloud TTS synthesis calls.
+ * Allows listening to multiple script sections naturally while protecting against
+ * scripted abuse. Cache hits bypass this limiter completely.
+ */
+export class TtsRateLimiter {
+  private readonly requestTimestamps = new Map<string, number[]>();
+
+  constructor(
+    private readonly maxRequests: number = TTS_RATE_LIMIT_MAX_REQUESTS,
+    private readonly windowMs: number = TTS_RATE_LIMIT_WINDOW_MS,
+    private readonly nowMsFn: () => number = () => Date.now(),
+    private readonly adminTestEmails: readonly string[] = []
+  ) {}
+
+  isBypassed(email?: string): boolean {
+    return isAdminTestEmail(email, this.adminTestEmails);
+  }
+
+  consume(uid: string): RateLimitCheckResult {
+    const now = this.nowMsFn();
+    const cutoff = now - this.windowMs;
+    const recent = (this.requestTimestamps.get(uid) ?? []).filter(
+      (ts) => ts > cutoff
+    );
+
+    if (recent.length >= this.maxRequests) {
+      const oldestInWindow = recent[0];
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((oldestInWindow + this.windowMs - now) / 1000)
+      );
+      this.requestTimestamps.set(uid, recent);
+      return { allowed: false, retryAfterSeconds };
+    }
+
+    recent.push(now);
+    this.requestTimestamps.set(uid, recent);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  clearUser(uid: string): void {
+    this.requestTimestamps.delete(uid);
   }
 }

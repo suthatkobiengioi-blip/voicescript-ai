@@ -8,13 +8,18 @@ import {
   MAX_AUDIO_FILE_BYTES,
   MAX_IMAGE_FILE_BYTES,
   MAX_TEXT_INPUT_CHARS,
+  MAX_TTS_TEXT_CHARS,
   PLAN_POLICIES
 } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
-import { AiRateLimiter } from '../middleware/rateLimitMiddleware';
+import {
+  AiRateLimiter,
+  TtsRateLimiter
+} from '../middleware/rateLimitMiddleware';
 import { AccountService } from '../services/accountService';
 import { GeminiGenerator } from '../services/geminiService';
 import { QuotaError, QuotaService } from '../services/quotaService';
+import { normalizeTtsText, TtsGenerator } from '../services/ttsService';
 import { StorageRepository } from '../storage/storageRepository';
 import {
   ContentInputType,
@@ -62,6 +67,12 @@ const contentBodySchema = z.object({
   text: z.string().optional()
 });
 
+const ttsBodySchema = z.object({
+  text: z.string(),
+  language: z.enum(['vi', 'vi-VN', 'en', 'en-AU', 'en-US']).default('vi'),
+  voiceGender: z.enum(['female', 'male', 'neutral']).default('female')
+});
+
 const iapSyncSchema = z.object({
   provider: z.enum(['apple', 'google', 'revenuecat', 'sandbox']),
   plan: z.enum(['free', 'pro']),
@@ -75,7 +86,9 @@ export interface ApiRouterDeps {
   authService: AuthService;
   quotaService: QuotaService;
   rateLimiter: AiRateLimiter;
+  ttsRateLimiter: TtsRateLimiter;
   geminiService: GeminiGenerator;
+  ttsService: TtsGenerator;
   accountService: AccountService;
 }
 
@@ -87,7 +100,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     authService,
     quotaService,
     rateLimiter,
+    ttsRateLimiter,
     geminiService,
+    ttsService,
     accountService
   } = deps;
 
@@ -545,6 +560,119 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
               'Không thể xử lý nội dung bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
             messageEn:
               'AI processing failed. Your monthly quota was not charged; please try again.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * High-quality AI Text-to-Speech endpoint powered by Google Cloud Text-to-Speech
+   * (Neural2 / WaveNet voices via internal IAM ADC — no hardcoded API keys).
+   * - Requires authenticated account
+   * - Enforces 3,000-character safety cap
+   * - Serves cached MP3s immediately (X-TTS-Cache: HIT) without hitting Cloud TTS API or rate limit
+   * - Rate-limits uncached syntheses per account (bypassed for ADMIN_TEST_EMAILS)
+   */
+  router.post(
+    '/tts',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = ttsBodySchema.safeParse(req.body ?? {});
+
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Dữ liệu yêu cầu đọc audio không hợp lệ (kiểm tra text, language, voiceGender).',
+            messageEn:
+              'Invalid TTS payload (check text, language, and voiceGender).'
+          }
+        });
+        return;
+      }
+
+      const normalizedText = normalizeTtsText(parsed.data.text);
+      if (normalizedText.length === 0) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Vui lòng cung cấp văn bản để chuyển thành giọng nói.',
+            messageEn: 'Please provide non-empty text for audio synthesis.'
+          }
+        });
+        return;
+      }
+
+      if (normalizedText.length > MAX_TTS_TEXT_CHARS) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: `Văn bản đọc audio vượt quá giới hạn an toàn ${MAX_TTS_TEXT_CHARS} ký tự.`,
+            messageEn: `Text exceeds the ${MAX_TTS_TEXT_CHARS}-character safety limit for audio synthesis.`
+          }
+        });
+        return;
+      }
+
+      const ttsInput = {
+        text: normalizedText,
+        language: parsed.data.language,
+        voiceGender: parsed.data.voiceGender
+      };
+
+      // Cache hits return immediately with zero Cloud TTS API cost and no rate-limit penalty
+      const cached = ttsService.getCached(ttsInput);
+      if (cached) {
+        res.status(200);
+        res.setHeader('Content-Type', cached.contentType);
+        res.setHeader('Content-Length', String(cached.audioBuffer.length));
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-TTS-Cache', 'HIT');
+        res.setHeader('X-TTS-Voice', cached.voiceName);
+        res.setHeader('X-TTS-Language', cached.languageCode);
+        res.setHeader('X-TTS-Key', cached.cacheKey.slice(0, 16));
+        res.send(cached.audioBuffer);
+        return;
+      }
+
+      if (!ttsRateLimiter.isBypassed(user.email)) {
+        const rateCheck = ttsRateLimiter.consume(user.uid);
+        if (!rateCheck.allowed) {
+          res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+          res.status(429).json({
+            error: {
+              code: 'TTS_RATE_LIMITED',
+              retryAfterSeconds: rateCheck.retryAfterSeconds,
+              message: `Bạn đang tạo âm thanh quá nhanh. Vui lòng đợi ${rateCheck.retryAfterSeconds} giây hoặc nghe lại các đoạn đã tải.`,
+              messageEn: `Too many audio synthesis requests. Please wait ${rateCheck.retryAfterSeconds} seconds.`
+            }
+          });
+          return;
+        }
+      }
+
+      try {
+        const result = await ttsService.synthesize(ttsInput);
+        res.status(200);
+        res.setHeader('Content-Type', result.contentType);
+        res.setHeader('Content-Length', String(result.audioBuffer.length));
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-TTS-Cache', result.cacheHit ? 'HIT' : 'MISS');
+        res.setHeader('X-TTS-Voice', result.voiceName);
+        res.setHeader('X-TTS-Language', result.languageCode);
+        res.setHeader('X-TTS-Key', result.cacheKey.slice(0, 16));
+        res.send(result.audioBuffer);
+      } catch (err: unknown) {
+        console.error('[VoiceScript AI Backend] /tts error:', err);
+        res.status(502).json({
+          error: {
+            code: 'TTS_SYNTHESIS_FAILED',
+            message:
+              'Không thể tạo giọng đọc AI lúc này. Ứng dụng sẽ tự chuyển sang giọng đọc dự phòng.',
+            messageEn:
+              'AI voice synthesis is temporarily unavailable. Falling back to device speech.'
           }
         });
       }

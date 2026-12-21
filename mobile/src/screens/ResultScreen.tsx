@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,22 +11,29 @@ import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
+import { VoiceScriptApiClient } from '../services/apiClient';
 import { formatSeconds } from '../services/quotaHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { GeneratedScriptItem, UiLanguage } from '../types/models';
 
 interface ResultScreenProps {
+  api: VoiceScriptApiClient;
   script: GeneratedScriptItem;
   uiLang: UiLanguage;
   onBack: () => void;
 }
 
-export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
+export function ResultScreen({
+  api,
+  script,
+  uiLang,
+  onBack
+}: ResultScreenProps) {
   const t = getStrings(uiLang);
   const [copiedSection, setCopiedSection] = useState<'video' | 'social' | null>(
     null
   );
-  const speech = useSpeechPlayer();
+  const speech = useSpeechPlayer(api);
 
   const handleCopy = async (section: 'video' | 'social', text: string) => {
     await Clipboard.setStringAsync(text);
@@ -40,6 +48,7 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
 
   const renderAudioControls = (section: 'video' | 'social', text: string) => {
     const isActive = speech.activeId === section;
+    const isLoading = isActive && speech.status === 'loading';
     const isPlaying = isActive && speech.status === 'playing';
     const isPaused = isActive && speech.status === 'paused';
 
@@ -51,13 +60,15 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
         ? 'play'
         : 'volume-high-outline';
 
-    const primaryLabel = isPlaying
-      ? speech.canPause
-        ? t.result.pauseBtn
-        : t.result.stopBtn
-      : isPaused
-        ? t.result.resumeBtn
-        : t.result.listenBtn;
+    const primaryLabel = isLoading
+      ? t.result.loadingAudioBtn
+      : isPlaying
+        ? speech.canPause
+          ? t.result.pauseBtn
+          : t.result.stopBtn
+        : isPaused
+          ? t.result.resumeBtn
+          : t.result.listenBtn;
 
     const showStopBtn = (isPlaying && speech.canPause) || isPaused;
 
@@ -66,7 +77,7 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
         <TouchableOpacity
           style={[
             styles.audioBtn,
-            (isPlaying || isPaused) && styles.audioBtnActive
+            (isLoading || isPlaying || isPaused) && styles.audioBtnActive
           ]}
           onPress={() =>
             void speech.playOrTogglePause(section, text, script.outputLanguage)
@@ -74,15 +85,19 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
           accessibilityRole="button"
           accessibilityLabel={primaryLabel}
         >
-          <Ionicons
-            name={primaryIcon}
-            size={15}
-            color={isPlaying || isPaused ? THEME.white : THEME.accent}
-          />
+          {isLoading ? (
+            <ActivityIndicator size="small" color={THEME.white} />
+          ) : (
+            <Ionicons
+              name={primaryIcon}
+              size={15}
+              color={isPlaying || isPaused ? THEME.white : THEME.accent}
+            />
+          )}
           <Text
             style={[
               styles.audioBtnText,
-              (isPlaying || isPaused) && styles.audioBtnTextActive
+              (isLoading || isPlaying || isPaused) && styles.audioBtnTextActive
             ]}
             numberOfLines={1}
           >
@@ -106,7 +121,11 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
 
         {isPlaying || isPaused ? (
           <Text style={styles.speechStateText}>
-            {isPlaying ? t.result.speakingLabel : t.result.pausedLabel}
+            {isPlaying
+              ? speech.engine === 'fallback'
+                ? t.result.speakingFallbackLabel
+                : t.result.speakingLabel
+              : t.result.pausedLabel}
           </Text>
         ) : null}
       </View>
@@ -145,6 +164,19 @@ export function ResultScreen({ script, uiLang, onBack }: ResultScreenProps) {
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.screenTitle}>{t.result.title}</Text>
+
+        {speech.fallbackNotice ? (
+          <View style={styles.fallbackBanner}>
+            <Ionicons
+              name="information-circle-outline"
+              size={16}
+              color={THEME.warning}
+            />
+            <Text style={styles.fallbackBannerText}>
+              {t.result.fallbackNotice}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Output 1: 60-second short video script with engaging Hook */}
         <View style={styles.card}>
@@ -383,5 +415,22 @@ const styles = StyleSheet.create({
     color: THEME.white,
     fontSize: 16,
     fontWeight: '700'
+  },
+  fallbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9
+  },
+  fallbackBannerText: {
+    color: '#FDE68A',
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1
   }
 });

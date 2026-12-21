@@ -6,6 +6,12 @@ export const RATE_LIMIT_WINDOW_MS = 60_000; // 1 AI request per minute per accou
 export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB hard upload ceiling
 export const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024; // 5 MB hard image upload ceiling
 export const MAX_TEXT_INPUT_CHARS = 8000;
+export const MAX_TTS_TEXT_CHARS = 3000; // Safe ceiling per Cloud TTS synthesis request
+export const TTS_RATE_LIMIT_WINDOW_MS = 60_000; // 1-minute sliding window for uncached TTS calls
+export const TTS_RATE_LIMIT_MAX_REQUESTS = 10; // Max 10 uncached TTS calls/minute per account
+export const TTS_CACHE_MAX_ENTRIES = 60;
+export const TTS_CACHE_MAX_BYTES = 20 * 1024 * 1024; // 20 MB bounded in-memory MP3 cache
+export const TTS_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',

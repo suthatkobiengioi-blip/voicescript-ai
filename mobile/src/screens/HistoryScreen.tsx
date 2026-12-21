@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   RefreshControl,
@@ -12,11 +13,13 @@ import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
+import { VoiceScriptApiClient } from '../services/apiClient';
 import { formatSeconds } from '../services/quotaHelpers';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { GeneratedScriptItem, UiLanguage } from '../types/models';
 
 interface HistoryScreenProps {
+  api: VoiceScriptApiClient;
   items: GeneratedScriptItem[];
   uiLang: UiLanguage;
   refreshing: boolean;
@@ -26,6 +29,7 @@ interface HistoryScreenProps {
 }
 
 export function HistoryScreen({
+  api,
   items,
   uiLang,
   refreshing,
@@ -35,7 +39,7 @@ export function HistoryScreen({
 }: HistoryScreenProps) {
   const t = getStrings(uiLang);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const speech = useSpeechPlayer();
+  const speech = useSpeechPlayer(api);
 
   const handleQuickCopy = async (key: string, text: string) => {
     await Clipboard.setStringAsync(text);
@@ -65,6 +69,19 @@ export function HistoryScreen({
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{t.history.title}</Text>
+
+      {speech.fallbackNotice ? (
+        <View style={styles.fallbackBanner}>
+          <Ionicons
+            name="information-circle-outline"
+            size={15}
+            color={THEME.warning}
+          />
+          <Text style={styles.fallbackBannerText}>
+            {t.result.fallbackNotice}
+          </Text>
+        </View>
+      ) : null}
 
       <FlatList
         data={items}
@@ -104,8 +121,17 @@ export function HistoryScreen({
           const isCardPaused = isCardAudioActive && speech.status === 'paused';
 
           const getAudioChipState = (active: boolean, idleLabel: string) => {
+            if (active && speech.status === 'loading') {
+              return {
+                loading: true,
+                icon: 'volume-high-outline' as keyof typeof Ionicons.glyphMap,
+                label: t.result.loadingAudioBtn,
+                highlighted: true
+              };
+            }
             if (active && speech.status === 'playing') {
               return {
+                loading: false,
                 icon: (speech.canPause ? 'pause' : 'stop') as keyof typeof Ionicons.glyphMap,
                 label: speech.canPause ? t.result.pauseBtn : t.result.stopBtn,
                 highlighted: true
@@ -113,12 +139,14 @@ export function HistoryScreen({
             }
             if (active && speech.status === 'paused') {
               return {
+                loading: false,
                 icon: 'play' as keyof typeof Ionicons.glyphMap,
                 label: t.result.resumeBtn,
                 highlighted: true
               };
             }
             return {
+              loading: false,
               icon: 'volume-high-outline' as keyof typeof Ionicons.glyphMap,
               label: idleLabel,
               highlighted: false
@@ -213,11 +241,15 @@ export function HistoryScreen({
                     )
                   }
                 >
-                  <Ionicons
-                    name={videoChip.icon}
-                    size={14}
-                    color={videoChip.highlighted ? THEME.white : THEME.accent}
-                  />
+                  {videoChip.loading ? (
+                    <ActivityIndicator size="small" color={THEME.white} />
+                  ) : (
+                    <Ionicons
+                      name={videoChip.icon}
+                      size={14}
+                      color={videoChip.highlighted ? THEME.white : THEME.accent}
+                    />
+                  )}
                   <Text
                     style={[
                       styles.copyChipText,
@@ -242,11 +274,15 @@ export function HistoryScreen({
                     )
                   }
                 >
-                  <Ionicons
-                    name={socialChip.icon}
-                    size={14}
-                    color={socialChip.highlighted ? THEME.white : THEME.accent}
-                  />
+                  {socialChip.loading ? (
+                    <ActivityIndicator size="small" color={THEME.white} />
+                  ) : (
+                    <Ionicons
+                      name={socialChip.icon}
+                      size={14}
+                      color={socialChip.highlighted ? THEME.white : THEME.accent}
+                    />
+                  )}
                   <Text
                     style={[
                       styles.copyChipText,
@@ -406,5 +442,23 @@ const styles = StyleSheet.create({
     color: '#FCA5A5',
     fontSize: 12,
     fontWeight: '700'
+  },
+  fallbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10
+  },
+  fallbackBannerText: {
+    color: '#FDE68A',
+    fontSize: 12,
+    lineHeight: 16,
+    flex: 1
   }
 });

@@ -314,6 +314,69 @@ export class VoiceScriptApiClient {
     return this.parseJsonOrThrow(res);
   }
 
+  async synthesizeSpeech(params: {
+    text: string;
+    language: OutputLanguage;
+    voiceGender?: 'female' | 'male';
+  }): Promise<{
+    audioBytes: Uint8Array;
+    voiceName?: string;
+    cacheStatus?: string;
+  }> {
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), 25_000)
+      : null;
+
+    try {
+      const res = await fetch(`${this.baseUrl}/api/tts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg, application/json',
+          ...this.authHeaders()
+        },
+        body: JSON.stringify({
+          text: params.text,
+          language: params.language,
+          voiceGender: params.voiceGender ?? 'female'
+        }),
+        signal: controller?.signal
+      });
+
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: ApiErrorInfo;
+        };
+        throw new ApiClientError(res.status, {
+          code: data.error?.code || 'TTS_SYNTHESIS_FAILED',
+          message:
+            data.error?.message ||
+            `Không thể tải giọng đọc AI (HTTP ${res.status}).`,
+          messageEn: data.error?.messageEn,
+          retryAfterSeconds: data.error?.retryAfterSeconds
+        });
+      }
+
+      const buffer = await res.arrayBuffer();
+      const audioBytes = new Uint8Array(buffer);
+      if (audioBytes.byteLength === 0) {
+        throw new Error('Empty MP3 audio received from TTS endpoint.');
+      }
+
+      return {
+        audioBytes,
+        voiceName: res.headers?.get?.('X-TTS-Voice') || undefined,
+        cacheStatus: res.headers?.get?.('X-TTS-Cache') || undefined
+      };
+    } finally {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+    }
+  }
+
   async listHistory(): Promise<GeneratedScriptItem[]> {
     const res = await fetch(`${this.baseUrl}/api/history`, {
       headers: this.authHeaders()
