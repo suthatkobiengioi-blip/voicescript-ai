@@ -62,18 +62,21 @@ export function UpgradeModal({
             <Text style={styles.subtitle}>{t.upgrade.subtitle}</Text>
 
             <View style={styles.featureList}>
-              {[t.upgrade.feature1, t.upgrade.feature2, t.upgrade.feature3].map(
-                (feature) => (
-                  <View key={feature} style={styles.featureRow}>
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={20}
-                      color={THEME.success}
-                    />
-                    <Text style={styles.featureText}>{feature}</Text>
-                  </View>
-                )
-              )}
+              {[
+                t.upgrade.feature1,
+                t.upgrade.feature2,
+                t.upgrade.feature3,
+                t.upgrade.feature4
+              ].map((feature) => (
+                <View key={feature} style={styles.featureRow}>
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={20}
+                    color={THEME.success}
+                  />
+                  <Text style={styles.featureText}>{feature}</Text>
+                </View>
+              ))}
             </View>
 
             <View style={styles.fairUseBox}>

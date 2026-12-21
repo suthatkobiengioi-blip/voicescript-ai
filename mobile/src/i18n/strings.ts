@@ -150,7 +150,25 @@ export const STRINGS = {
       termsOfUse: 'Điều khoản sử dụng (Terms of Use)',
       signOutBtn: 'Đăng xuất',
       dangerSection: 'Vùng nguy hiểm',
-      deleteAccountBtn: 'Xóa tài khoản vĩnh viễn'
+      deleteAccountBtn: 'Xóa tài khoản vĩnh viễn',
+      adFreeProActive: 'Trải nghiệm 100% không quảng cáo đang được bật.',
+      freeAdsNotice: 'Gói Miễn phí hiển thị quảng cáo nhẹ. Nâng cấp Pro để trải nghiệm 100% không quảng cáo.'
+    },
+    ads: {
+      badge: 'Quảng cáo',
+      sponsoredBadge: 'Tài trợ',
+      bannerPreviewTitle: 'Không gian quảng cáo (Preview)',
+      bannerPreviewSub: 'Adaptive Banner • Chỉ hiện ở gói Free',
+      removeAdsCta: 'Bỏ QC',
+      inlinePreviewTitle: 'Không gian quảng cáo tự nhiên (Preview)',
+      inlinePreviewBody:
+        'Khu vực thẻ quảng cáo hiển thị nhẹ nhàng trong Lịch sử cho tài khoản Free. Nâng cấp Pro để ẩn hoàn toàn.',
+      inlineUpgradeCta: 'Không quảng cáo với Pro',
+      interstitialTitle: 'Không gian quảng cáo xen kẽ (Preview)',
+      interstitialBody:
+        'Trên bản EAS Build chính thức, quảng cáo xen kẽ AdMob chỉ xuất hiện tối đa 1 lần mỗi 3 phút sau khi tạo nội dung (chỉ áp dụng cho gói Free).',
+      interstitialContinueBtn: 'Tiếp tục xem kết quả',
+      interstitialUpgradeBtn: 'Nâng cấp Pro — Bỏ quảng cáo'
     },
     voiceSelector: {
       sectionTitle: 'Giọng đọc AI cao cấp',
@@ -180,6 +198,7 @@ export const STRINGS = {
       feature1: '100 bản ghi mỗi tháng (gấp 50 lần gói Free)',
       feature2: 'Thời lượng ghi âm 3–5 phút mỗi bản (tối đa 5 phút)',
       feature3: 'Mở khóa 4 giọng đọc AI cao cấp (Nam/Nữ Miền Bắc & Miền Nam)',
+      feature4: 'Trải nghiệm 100% không quảng cáo (Ad-free experience)',
       fairUseTitle: 'Chính sách Sử dụng Hợp lý (Fair Use Policy)',
       fairUseBody:
         'Gói Pro bao gồm tối đa 100 bản ghi/tháng, thời lượng tối đa 5 phút/bản và giới hạn chống spam 1 yêu cầu/phút để đảm bảo dịch vụ ổn định cho mọi người dùng.',
@@ -346,7 +365,25 @@ export const STRINGS = {
       termsOfUse: 'Terms of Use',
       signOutBtn: 'Sign Out',
       dangerSection: 'Danger Zone',
-      deleteAccountBtn: 'Delete Account Permanently'
+      deleteAccountBtn: 'Delete Account Permanently',
+      adFreeProActive: '100% ad-free experience is active on your account.',
+      freeAdsNotice: 'Free plan displays light ads. Upgrade to Pro for a 100% ad-free experience.'
+    },
+    ads: {
+      badge: 'Ad',
+      sponsoredBadge: 'Sponsored',
+      bannerPreviewTitle: 'Ad Space (Preview)',
+      bannerPreviewSub: 'Adaptive Banner • Free tier only',
+      removeAdsCta: 'No Ads',
+      inlinePreviewTitle: 'Inline Ad Space (Preview)',
+      inlinePreviewBody:
+        'Gentle native ad slot shown inside History for Free accounts. Upgrade to Pro to remove all ads.',
+      inlineUpgradeCta: 'Go Ad-Free with Pro',
+      interstitialTitle: 'Interstitial Ad Space (Preview)',
+      interstitialBody:
+        'In EAS Builds, a Google AdMob interstitial appears at most once every 3 minutes after generating content (Free tier only).',
+      interstitialContinueBtn: 'Continue to Result',
+      interstitialUpgradeBtn: 'Upgrade Pro — Remove Ads'
     },
     voiceSelector: {
       sectionTitle: 'Premium AI Voices',
@@ -376,6 +413,7 @@ export const STRINGS = {
       feature1: '100 recordings per month (50x Free tier)',
       feature2: '3–5 minutes per recording (5-minute cap)',
       feature3: 'Unlock Premium Studio AI Voices (Male/Female, North/South)',
+      feature4: '100% ad-free experience (no banners or interstitials)',
       fairUseTitle: 'Fair Use Policy',
       fairUseBody:
         'Pro includes up to 100 recordings/month, up to 5 minutes per recording, and a 1 request/minute anti-spam limit to guarantee reliable performance for all users.',

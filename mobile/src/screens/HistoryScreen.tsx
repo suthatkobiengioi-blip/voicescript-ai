@@ -12,11 +12,13 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { AdSlotInlineCard } from '../components/AdSlotInlineCard';
 import { ProVoiceSelector } from '../components/ProVoiceSelector';
 import { SocialPostView } from '../components/SocialPostView';
 import { VideoScriptView } from '../components/VideoScriptView';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
+import { shouldShowInlineHistoryAd } from '../services/adService';
 import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
@@ -32,12 +34,14 @@ import { getWritingStyleLabel } from '../services/writingStyleHelpers';
 import {
   GeneratedScriptItem,
   OutputLanguage,
+  QuotaSnapshot,
   UiLanguage,
   VoicePreference
 } from '../types/models';
 
 interface HistoryScreenProps {
   api: VoiceScriptApiClient;
+  quota: QuotaSnapshot;
   items: GeneratedScriptItem[];
   uiLang: UiLanguage;
   isPro: boolean;
@@ -52,6 +56,7 @@ interface HistoryScreenProps {
 
 export function HistoryScreen({
   api,
+  quota,
   items,
   uiLang,
   isPro,
@@ -255,7 +260,9 @@ export function HistoryScreen({
             <Text style={styles.emptySubtitle}>{t.history.emptySubtitle}</Text>
           </View>
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
+          const showInlineAfter =
+            index === 0 && shouldShowInlineHistoryAd(quota, items.length);
           const scriptKey = `${item.id}:script`;
           const postKey = `${item.id}:post`;
           const videoAudioKey = `${item.id}:audio:video`;
@@ -306,11 +313,12 @@ export function HistoryScreen({
           const showStopChip = (isCardPlaying && speech.canPause) || isCardPaused;
 
           return (
-            <TouchableOpacity
-              style={styles.card}
-              onPress={() => handleOpenItem(item)}
-              activeOpacity={0.85}
-            >
+            <>
+              <TouchableOpacity
+                style={styles.card}
+                onPress={() => handleOpenItem(item)}
+                activeOpacity={0.85}
+              >
               <View style={styles.cardTop}>
                 <View style={styles.badges}>
                   <Text style={styles.langBadge}>
@@ -664,7 +672,17 @@ export function HistoryScreen({
                   </TouchableOpacity>
                 ) : null}
               </View>
-            </TouchableOpacity>
+              </TouchableOpacity>
+              {showInlineAfter ? (
+                <View style={styles.inlineAdSpacing}>
+                  <AdSlotInlineCard
+                    quota={quota}
+                    uiLang={uiLang}
+                    onPressUpgrade={onOpenUpgrade}
+                  />
+                </View>
+              ) : null}
+            </>
           );
         }}
       />
@@ -688,6 +706,9 @@ const styles = StyleSheet.create({
   listContent: {
     gap: 12,
     paddingBottom: 24
+  },
+  inlineAdSpacing: {
+    marginTop: 12
   },
   emptyList: {
     flexGrow: 1,

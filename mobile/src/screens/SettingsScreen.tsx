@@ -104,6 +104,27 @@ export function SettingsScreen({
 
         <Text style={styles.fairUseNote}>{quota.fairUsePolicyNote[uiLang]}</Text>
 
+        <View
+          style={[
+            styles.adBenefitRow,
+            isPro ? styles.adBenefitRowPro : styles.adBenefitRowFree
+          ]}
+        >
+          <Ionicons
+            name={isPro ? 'shield-checkmark' : 'megaphone-outline'}
+            size={15}
+            color={isPro ? THEME.success : THEME.textSecondary}
+          />
+          <Text
+            style={[
+              styles.adBenefitText,
+              isPro && styles.adBenefitTextPro
+            ]}
+          >
+            {isPro ? t.settings.adFreeProActive : t.settings.freeAdsNotice}
+          </Text>
+        </View>
+
         {quota.plan === 'free' ? (
           <TouchableOpacity style={styles.upgradeBtn} onPress={onOpenUpgrade}>
             <Ionicons name="sparkles" size={18} color={THEME.white} />
@@ -282,6 +303,33 @@ const styles = StyleSheet.create({
     color: THEME.textSecondary,
     fontSize: 12,
     lineHeight: 18
+  },
+  adBenefitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 1
+  },
+  adBenefitRowPro: {
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderColor: 'rgba(16, 185, 129, 0.4)'
+  },
+  adBenefitRowFree: {
+    backgroundColor: THEME.surfaceElevated,
+    borderColor: THEME.border
+  },
+  adBenefitText: {
+    color: THEME.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1
+  },
+  adBenefitTextPro: {
+    color: '#A7F3D0',
+    fontWeight: '600'
   },
   upgradeBtn: {
     flexDirection: 'row',

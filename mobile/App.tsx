@@ -10,6 +10,8 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { AdSlotBanner } from './src/components/AdSlotBanner';
+import { InterstitialPreviewModal } from './src/components/InterstitialPreviewModal';
 import { UpgradeModal } from './src/components/UpgradeModal';
 import { APP_CONFIG } from './src/config/appConfig';
 import { THEME } from './src/config/theme';
@@ -19,6 +21,11 @@ import { HistoryScreen } from './src/screens/HistoryScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { ResultScreen } from './src/screens/ResultScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import {
+  initializeAdMobIfAvailable,
+  preloadInterstitialAd,
+  presentPostGenerationInterstitial
+} from './src/services/adService';
 import { ApiClientError, VoiceScriptApiClient } from './src/services/apiClient';
 import { purchaseProMonthly, restorePurchases } from './src/services/iapService';
 import { resolveEffectiveVoicePreference } from './src/services/speechHelpers';
@@ -77,6 +84,8 @@ export default function App() {
 
   const [upgradeModalVisible, setUpgradeModalVisible] = useState(false);
   const [iapLoading, setIapLoading] = useState(false);
+  const [pendingResultScript, setPendingResultScript] =
+    useState<GeneratedScriptItem | null>(null);
 
   const t = getStrings(uiLang);
 
@@ -101,6 +110,16 @@ export default function App() {
     setWritingStyle(next);
     void saveWritingStyle(next).catch(() => undefined);
   }, []);
+
+  // Safely initialize native AdMob SDK on EAS Builds (no-op in Expo Go / Web)
+  useEffect(() => {
+    void initializeAdMobIfAvailable();
+  }, []);
+
+  // Preload interstitial ad only for Free accounts; clears automatically on Pro/Unlimited
+  useEffect(() => {
+    preloadInterstitialAd(quota);
+  }, [quota]);
 
   const refreshHistory = useCallback(async () => {
     setRefreshingHistory(true);
@@ -199,7 +218,26 @@ export default function App() {
   ) => {
     setQuota(updatedQuota);
     setHistoryItems((prev) => [script, ...prev]);
-    setSelectedScript(script);
+
+    void presentPostGenerationInterstitial({
+      quota: updatedQuota,
+      onShowExpoGoPreview: () => setPendingResultScript(script)
+    }).then((outcome) => {
+      if (outcome !== 'shown_preview') {
+        setSelectedScript(script);
+      }
+    });
+  };
+
+  const handleDismissInterstitialPreview = (openUpgradeAfter = false) => {
+    const scriptToOpen = pendingResultScript;
+    setPendingResultScript(null);
+    if (scriptToOpen) {
+      setSelectedScript(scriptToOpen);
+    }
+    if (openUpgradeAfter) {
+      setUpgradeModalVisible(true);
+    }
   };
 
   const handleDeleteHistoryItem = async (id: string) => {
@@ -352,6 +390,7 @@ export default function App() {
               {activeTab === 'history' && (
                 <HistoryScreen
                   api={api}
+                  quota={quota}
                   items={historyItems}
                   uiLang={uiLang}
                   isPro={isProUser}
@@ -381,6 +420,15 @@ export default function App() {
                 />
               )}
             </View>
+
+            {/* Placement 1: Adaptive Banner cleanly docked right above bottom tab bar (Home & History only, Free plan only) */}
+            {activeTab === 'home' || activeTab === 'history' ? (
+              <AdSlotBanner
+                quota={quota}
+                uiLang={uiLang}
+                onPressUpgrade={() => setUpgradeModalVisible(true)}
+              />
+            ) : null}
 
             <View style={styles.tabBar}>
               {(
@@ -418,6 +466,13 @@ export default function App() {
             </View>
           </View>
         )}
+
+        <InterstitialPreviewModal
+          visible={pendingResultScript !== null}
+          uiLang={uiLang}
+          onContinue={() => handleDismissInterstitialPreview(false)}
+          onUpgrade={() => handleDismissInterstitialPreview(true)}
+        />
 
         <UpgradeModal
           visible={upgradeModalVisible}
