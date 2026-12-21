@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,7 +19,8 @@ import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
-  exportAndShareTtsAudio
+  exportAndShareTtsAudio,
+  saveTtsAudioToPhotos
 } from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
 import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
@@ -55,10 +57,20 @@ export function ResultScreen({
   const [copiedSection, setCopiedSection] = useState<'video' | 'social' | null>(
     null
   );
-  const [downloadingSection, setDownloadingSection] = useState<
+  const [savingPhotoSection, setSavingPhotoSection] = useState<
     'video' | 'social' | null
   >(null);
+  const [savedPhotoSection, setSavedPhotoSection] = useState<
+    'video' | 'social' | null
+  >(null);
+  const [exportingMp3Section, setExportingMp3Section] = useState<
+    'video' | 'social' | null
+  >(null);
+  const [savedToastVisible, setSavedToastVisible] = useState(false);
   const speech = useSpeechPlayer(api, { onProRequired: onOpenUpgrade });
+
+  const isBusyExporting =
+    savingPhotoSection !== null || exportingMp3Section !== null;
 
   const handleCopy = async (section: 'video' | 'social', text: string) => {
     await Clipboard.setStringAsync(text);
@@ -76,12 +88,57 @@ export function ResultScreen({
     onChangeVoicePreference(next);
   };
 
-  const handleDownloadAudio = async (
+  const handleSaveToPhotos = async (
     section: 'video' | 'social',
     text: string
   ) => {
-    if (downloadingSection) return;
-    setDownloadingSection(section);
+    if (isBusyExporting) return;
+    setSavingPhotoSection(section);
+
+    try {
+      await saveTtsAudioToPhotos({
+        api,
+        text,
+        outputLanguage: script.outputLanguage,
+        section: section === 'video' ? 'script' : 'social',
+        voicePreference
+      });
+      setSavedPhotoSection(section);
+      setSavedToastVisible(true);
+      setTimeout(() => {
+        setSavedPhotoSection((prev) => (prev === section ? null : prev));
+        setSavedToastVisible(false);
+      }, 3000);
+    } catch (err: unknown) {
+      if (err instanceof AudioExportError && err.code === 'PRO_REQUIRED') {
+        onOpenUpgrade();
+        return;
+      }
+      if (err instanceof AudioExportError && err.code === 'PERMISSION_DENIED') {
+        Alert.alert(
+          t.result.photosAddPermissionTitle,
+          t.result.photosAddPermissionBody,
+          [
+            { text: t.home.cancelBtn, style: 'cancel' },
+            {
+              text: t.home.openSettingsBtn,
+              onPress: () => {
+                void Linking.openSettings();
+              }
+            }
+          ]
+        );
+        return;
+      }
+      Alert.alert(t.result.downloadErrorTitle, t.result.downloadErrorBody);
+    } finally {
+      setSavingPhotoSection(null);
+    }
+  };
+
+  const handleExportMp3 = async (section: 'video' | 'social', text: string) => {
+    if (isBusyExporting) return;
+    setExportingMp3Section(section);
 
     try {
       await exportAndShareTtsAudio({
@@ -103,7 +160,7 @@ export function ResultScreen({
           : t.result.downloadErrorBody;
       Alert.alert(t.result.downloadErrorTitle, body);
     } finally {
-      setDownloadingSection(null);
+      setExportingMp3Section(null);
     }
   };
 
@@ -112,7 +169,9 @@ export function ResultScreen({
     const isLoading = isActive && speech.status === 'loading';
     const isPlaying = isActive && speech.status === 'playing';
     const isPaused = isActive && speech.status === 'paused';
-    const isDownloading = downloadingSection === section;
+    const isSavingPhotos = savingPhotoSection === section;
+    const isSavedPhotos = savedPhotoSection === section;
+    const isExportingMp3 = exportingMp3Section === section;
 
     const primaryIcon: keyof typeof Ionicons.glyphMap = isPlaying
       ? speech.canPause
@@ -187,23 +246,64 @@ export function ResultScreen({
           </TouchableOpacity>
         ) : null}
 
+        {/* Primary 1-tap Save to Photos / Gallery button */}
         <TouchableOpacity
           style={[
             styles.downloadBtn,
-            isDownloading && styles.downloadBtnLoading
+            isSavingPhotos && styles.downloadBtnLoading,
+            isSavedPhotos && styles.downloadBtnSaved
           ]}
-          onPress={() => void handleDownloadAudio(section, text)}
-          disabled={downloadingSection !== null}
+          onPress={() => void handleSaveToPhotos(section, text)}
+          disabled={isBusyExporting}
           accessibilityRole="button"
           accessibilityLabel={t.result.downloadBtn}
         >
-          {isDownloading ? (
+          {isSavingPhotos ? (
             <ActivityIndicator size="small" color={THEME.accent} />
           ) : (
-            <Ionicons name="download-outline" size={15} color={THEME.accent} />
+            <Ionicons
+              name={isSavedPhotos ? 'checkmark-circle' : 'images-outline'}
+              size={15}
+              color={isSavedPhotos ? THEME.success : THEME.accent}
+            />
           )}
-          <Text style={styles.downloadBtnText} numberOfLines={1}>
-            {isDownloading ? t.result.downloadingBtn : t.result.downloadBtn}
+          <Text
+            style={[
+              styles.downloadBtnText,
+              isSavedPhotos && styles.downloadBtnTextSaved
+            ]}
+            numberOfLines={1}
+          >
+            {isSavingPhotos
+              ? t.result.downloadingBtn
+              : isSavedPhotos
+                ? t.result.savedToPhotosBtn
+                : t.result.downloadBtn}
+          </Text>
+        </TouchableOpacity>
+
+        {/* Compact secondary option to share raw .mp3 */}
+        <TouchableOpacity
+          style={[
+            styles.mp3SubBtn,
+            isExportingMp3 && styles.downloadBtnLoading
+          ]}
+          onPress={() => void handleExportMp3(section, text)}
+          disabled={isBusyExporting}
+          accessibilityRole="button"
+          accessibilityLabel={t.result.shareDialogTitle}
+        >
+          {isExportingMp3 ? (
+            <ActivityIndicator size="small" color={THEME.textSecondary} />
+          ) : (
+            <Ionicons
+              name="share-outline"
+              size={13}
+              color={THEME.textSecondary}
+            />
+          )}
+          <Text style={styles.mp3SubBtnText} numberOfLines={1}>
+            {t.result.mp3SecondaryBtn}
           </Text>
         </TouchableOpacity>
 
@@ -260,6 +360,19 @@ export function ResultScreen({
             </Text>
           </View>
         </View>
+
+        {savedToastVisible ? (
+          <View style={styles.savedBanner}>
+            <Ionicons
+              name="checkmark-circle"
+              size={16}
+              color={THEME.success}
+            />
+            <Text style={styles.savedBannerText}>
+              {t.result.savedToPhotosToast}
+            </Text>
+          </View>
+        ) : null}
 
         {speech.fallbackNotice ? (
           <View style={styles.fallbackBanner}>
@@ -571,9 +684,49 @@ const styles = StyleSheet.create({
   downloadBtnLoading: {
     opacity: 0.75
   },
+  downloadBtnSaved: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderColor: 'rgba(16, 185, 129, 0.5)'
+  },
   downloadBtnText: {
     color: THEME.accent,
     fontSize: 12,
     fontWeight: '700'
+  },
+  downloadBtnTextSaved: {
+    color: THEME.success
+  },
+  mp3SubBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: THEME.surfaceElevated,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 10
+  },
+  mp3SubBtnText: {
+    color: THEME.textSecondary,
+    fontSize: 11,
+    fontWeight: '700'
+  },
+  savedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.5)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9
+  },
+  savedBannerText: {
+    color: '#A7F3D0',
+    fontSize: 13,
+    fontWeight: '700',
+    flex: 1
   }
 });

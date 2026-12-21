@@ -18,6 +18,10 @@ import { AccountService } from './services/accountService';
 import { GeminiFlashService, GeminiGenerator } from './services/geminiService';
 import { QuotaService } from './services/quotaService';
 import { GoogleCloudTtsService, TtsGenerator } from './services/ttsService';
+import {
+  FfmpegTtsVideoService,
+  TtsVideoGenerator
+} from './services/ttsVideoService';
 import { FirestoreStorageRepository } from './storage/firestoreStorage';
 import { MemoryStorageRepository } from './storage/memoryStorage';
 import { StorageRepository } from './storage/storageRepository';
@@ -27,6 +31,7 @@ export interface CreateAppOptions {
   storage?: StorageRepository;
   geminiService?: GeminiGenerator;
   ttsService?: TtsGenerator;
+  ttsVideoService?: TtsVideoGenerator;
   nowFn?: () => Date;
   nowMsFn?: () => number;
   rateLimitWindowMs?: number;
@@ -42,6 +47,7 @@ export interface VoiceScriptAppBundle {
   rateLimiter: AiRateLimiter;
   ttsRateLimiter: TtsRateLimiter;
   ttsService: TtsGenerator;
+  ttsVideoService: TtsVideoGenerator;
 }
 
 export function createVoiceScriptApp(
@@ -75,6 +81,9 @@ export function createVoiceScriptApp(
     options.geminiService ?? new GeminiFlashService(config);
   const ttsService =
     options.ttsService ?? new GoogleCloudTtsService(config, options.nowMsFn);
+  const ttsVideoService =
+    options.ttsVideoService ??
+    new FfmpegTtsVideoService(config, options.nowMsFn);
   const accountService = new AccountService(storage, authService, rateLimiter);
 
   const app = express();
@@ -83,6 +92,7 @@ export function createVoiceScriptApp(
     cors({
       exposedHeaders: [
         'X-TTS-Cache',
+        'X-TTS-Video-Cache',
         'X-TTS-Voice',
         'X-TTS-Language',
         'X-TTS-Key',
@@ -118,6 +128,7 @@ export function createVoiceScriptApp(
       ttsRateLimiter,
       geminiService,
       ttsService,
+      ttsVideoService,
       accountService
     })
   );
@@ -152,6 +163,7 @@ export function createVoiceScriptApp(
     quotaService,
     rateLimiter,
     ttsRateLimiter,
-    ttsService
+    ttsService,
+    ttsVideoService
   };
 }

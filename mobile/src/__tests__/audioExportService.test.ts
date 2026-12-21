@@ -6,6 +6,10 @@ const isAvailableAsyncMock = vi.fn<() => Promise<boolean>>();
 const shareAsyncMock = vi.fn<
   (uri: string, options?: Record<string, unknown>) => Promise<void>
 >();
+const requestMediaPermsMock = vi.fn<
+  (writeOnly?: boolean) => Promise<{ granted: boolean }>
+>();
+const saveToLibraryAsyncMock = vi.fn<(uri: string) => Promise<void>>();
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'ios' }
@@ -21,6 +25,12 @@ vi.mock('expo-sharing', () => ({
   isAvailableAsync: () => isAvailableAsyncMock(),
   shareAsync: (uri: string, options?: Record<string, unknown>) =>
     shareAsyncMock(uri, options)
+}));
+
+vi.mock('expo-media-library', () => ({
+  requestPermissionsAsync: (writeOnly?: boolean) =>
+    requestMediaPermsMock(writeOnly),
+  saveToLibraryAsync: (uri: string) => saveToLibraryAsyncMock(uri)
 }));
 
 vi.mock('expo-file-system', () => {
@@ -57,14 +67,17 @@ vi.mock('expo-file-system', () => {
 import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
-  exportAndShareTtsAudio
+  exportAndShareTtsAudio,
+  saveTtsAudioToPhotos
 } from '../services/audioExportService';
 
-describe('audioExportService — MP3 cache reuse & expo-sharing', () => {
+describe('audioExportService — 1-tap Save to Photos & secondary MP3 sharing', () => {
   beforeEach(() => {
     virtualFiles.clear();
     isAvailableAsyncMock.mockReset().mockResolvedValue(true);
     shareAsyncMock.mockReset().mockResolvedValue(undefined);
+    requestMediaPermsMock.mockReset().mockResolvedValue({ granted: true });
+    saveToLibraryAsyncMock.mockReset().mockResolvedValue(undefined);
   });
 
   it('strips structural script headers before calling POST /api/tts and reuses cache on repeat download', async () => {
@@ -203,6 +216,66 @@ describe('audioExportService — MP3 cache reuse & expo-sharing', () => {
     ).rejects.toMatchObject({
       name: 'AudioExportError',
       code: 'PRO_REQUIRED'
+    });
+  });
+
+  it('saves MP4 directly into Photos/Gallery in 1 tap without Share Sheet and reuses local MP4 cache', async () => {
+    const mp4Stub = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70
+    ]);
+    const synthesizeSpeechVideo = vi.fn().mockResolvedValue({
+      videoBytes: mp4Stub,
+      voiceName: 'Aoede',
+      cacheStatus: 'HIT',
+      videoCacheStatus: 'MISS'
+    });
+    const fakeApi = { synthesizeSpeechVideo } as unknown as VoiceScriptApiClient;
+
+    await saveTtsAudioToPhotos({
+      api: fakeApi,
+      text: '[HOOK 0-3s] Chào buổi sáng Sài Gòn!\n[KẾT MỞ 49-60s] Bắt đầu ngày mới nhẹ nhàng.',
+      outputLanguage: 'vi',
+      section: 'script',
+      voicePreference: { tier: 'pro', gender: 'female', region: 'south' }
+    });
+
+    expect(requestMediaPermsMock).toHaveBeenCalledWith(true);
+    expect(synthesizeSpeechVideo).toHaveBeenCalledTimes(1);
+    expect(synthesizeSpeechVideo).toHaveBeenCalledWith({
+      text: 'Chào buổi sáng Sài Gòn!\n\nBắt đầu ngày mới nhẹ nhàng.',
+      language: 'vi',
+      voiceGender: 'female',
+      voiceTier: 'pro',
+      voiceRegion: 'south'
+    });
+    expect(saveToLibraryAsyncMock).toHaveBeenCalledWith(
+      'file:///cache/voicescript-script-vi.mp4'
+    );
+    expect(shareAsyncMock).not.toHaveBeenCalled();
+
+    // 2nd tap reuses local cached MP4 without hitting backend again
+    await saveTtsAudioToPhotos({
+      api: fakeApi,
+      text: 'Hook: Chào buổi sáng Sài Gòn!\nKết: Bắt đầu ngày mới nhẹ nhàng.',
+      outputLanguage: 'vi',
+      section: 'script',
+      voicePreference: { tier: 'pro', gender: 'female', region: 'south' }
+    });
+    expect(synthesizeSpeechVideo).toHaveBeenCalledTimes(1);
+    expect(saveToLibraryAsyncMock).toHaveBeenCalledTimes(2);
+
+    // Denied Photo Library permission throws PERMISSION_DENIED cleanly
+    requestMediaPermsMock.mockResolvedValueOnce({ granted: false });
+    await expect(
+      saveTtsAudioToPhotos({
+        api: fakeApi,
+        text: 'Nội dung thử quyền ảnh.',
+        outputLanguage: 'vi',
+        section: 'social'
+      })
+    ).rejects.toMatchObject({
+      name: 'AudioExportError',
+      code: 'PERMISSION_DENIED'
     });
   });
 });

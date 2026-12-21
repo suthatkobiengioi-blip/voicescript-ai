@@ -14,7 +14,8 @@
       "infoPlist": {
         "NSMicrophoneUsageDescription": "VoiceScript AI cần quyền truy cập Micro để ghi âm giọng nói của bạn và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Microphone access to record your voice and turn it into 60-second video scripts and social posts.",
         "NSCameraUsageDescription": "VoiceScript AI cần quyền Camera để chụp ảnh tài liệu/ghi chú có chữ và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Camera access to photograph text notes and convert them into 60-second video scripts and social posts.",
-        "NSPhotoLibraryUsageDescription": "VoiceScript AI cần quyền Thư viện ảnh để chọn hình ảnh chứa văn bản và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Photo Library access to pick images containing text for AI script generation."
+        "NSPhotoLibraryUsageDescription": "VoiceScript AI cần quyền Thư viện ảnh để chọn hình ảnh chứa văn bản và chuyển thành kịch bản video 60 giây cùng bài đăng mạng xã hội. / VoiceScript AI needs Photo Library access to pick images containing text for AI script generation.",
+        "NSPhotoLibraryAddUsageDescription": "VoiceScript AI cần quyền lưu vào Thư viện ảnh để lưu nhanh tệp audio video (.mp4) thẳng vào ứng dụng Ảnh (Photos) chỉ với 1 chạm. / VoiceScript AI needs permission to save generated audio videos (.mp4) directly into your Photos library with one tap."
       }
     },
     "android": {
@@ -47,6 +48,13 @@
         {
           "photosPermission": "VoiceScript AI cần quyền Thư viện ảnh để chọn ảnh có chữ và tạo kịch bản AI. / VoiceScript AI needs Photo Library access to select images containing text for AI script generation.",
           "cameraPermission": "VoiceScript AI cần quyền Camera để chụp ảnh có chữ và tạo kịch bản AI. / VoiceScript AI needs Camera access to capture images containing text for AI script generation."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "VoiceScript AI cần quyền Thư viện ảnh để lưu nhanh tệp audio video (.mp4) vào Ảnh. / VoiceScript AI needs Photo Library access to save audio videos (.mp4) to Photos.",
+          "savePhotosPermission": "VoiceScript AI cần quyền lưu vào Thư viện ảnh để lưu thẳng tệp audio video (.mp4) vào Photos chỉ với 1 chạm. / VoiceScript AI needs permission to save audio videos (.mp4) directly into Photos."
         }
       ],
       "expo-secure-store",

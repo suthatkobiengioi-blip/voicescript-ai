@@ -431,6 +431,88 @@ export class VoiceScriptApiClient {
     }
   }
 
+  async synthesizeSpeechVideo(params: {
+    text: string;
+    language: OutputLanguage;
+    voiceGender?: VoiceGender;
+    voiceTier?: VoiceTier;
+    voiceRegion?: VoiceRegion;
+  }): Promise<{
+    videoBytes: Uint8Array;
+    voiceName?: string;
+    cacheStatus?: string;
+    videoCacheStatus?: string;
+    voiceTier?: string;
+    modelUsed?: string;
+    voiceRegion?: string;
+  }> {
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), 45_000)
+      : null;
+
+    const payload: Record<string, unknown> = {
+      text: params.text,
+      language: params.language,
+      voiceGender: params.voiceGender ?? 'female'
+    };
+    if (params.voiceTier) {
+      payload.voiceTier = params.voiceTier;
+    }
+    if (params.voiceTier === 'pro' && params.voiceRegion) {
+      payload.voiceRegion = params.voiceRegion;
+    }
+
+    try {
+      const res = await fetch(`${this.baseUrl}/api/tts/video`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'video/mp4, application/json',
+          ...this.authHeaders()
+        },
+        body: JSON.stringify(payload),
+        signal: controller?.signal
+      });
+
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: ApiErrorInfo;
+        };
+        throw new ApiClientError(res.status, {
+          code: data.error?.code || 'TTS_VIDEO_EXPORT_FAILED',
+          message:
+            data.error?.message ||
+            `Không thể tạo tệp lưu vào Thư viện ảnh (HTTP ${res.status}).`,
+          messageEn: data.error?.messageEn,
+          retryAfterSeconds: data.error?.retryAfterSeconds,
+          details: data.error?.details
+        });
+      }
+
+      const buffer = await res.arrayBuffer();
+      const videoBytes = new Uint8Array(buffer);
+      if (videoBytes.byteLength === 0) {
+        throw new Error('Empty MP4 video received from TTS video endpoint.');
+      }
+
+      return {
+        videoBytes,
+        voiceName: res.headers?.get?.('X-TTS-Voice') || undefined,
+        cacheStatus: res.headers?.get?.('X-TTS-Cache') || undefined,
+        videoCacheStatus: res.headers?.get?.('X-TTS-Video-Cache') || undefined,
+        voiceTier: res.headers?.get?.('X-TTS-Tier') || undefined,
+        modelUsed: res.headers?.get?.('X-TTS-Model') || undefined,
+        voiceRegion: res.headers?.get?.('X-TTS-Region') || undefined
+      };
+    } finally {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+    }
+  }
+
   async listHistory(): Promise<GeneratedScriptItem[]> {
     const res = await fetch(`${this.baseUrl}/api/history`, {
       headers: this.authHeaders()

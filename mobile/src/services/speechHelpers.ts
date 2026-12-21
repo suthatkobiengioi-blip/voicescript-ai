@@ -184,6 +184,27 @@ export function buildLocalTtsCacheFilename(
 }
 
 /**
+ * Produces a deterministic local cache filename for the Photos-ready .mp4
+ * audio card keyed by tier, language, gender, region, and normalized text.
+ */
+export function buildLocalTtsVideoCacheFilename(
+  normalizedText: string,
+  outputLanguage: OutputLanguage,
+  voiceGender: TtsVoiceGender = 'female',
+  voiceTier: TtsVoiceTier = 'standard',
+  voiceRegion?: TtsVoiceRegion
+): string {
+  const mp3Name = buildLocalTtsCacheFilename(
+    normalizedText,
+    outputLanguage,
+    voiceGender,
+    voiceTier,
+    voiceRegion
+  );
+  return mp3Name.replace(/^voicescript_tts_/, 'voicescript_vid_').replace(/\.mp3$/, '.mp4');
+}
+
+/**
  * Produces a clear, human-friendly MP3 filename for saving/sharing via
  * iOS Files, AirDrop, or Android share sheet (e.g. voicescript-script-vi.mp3).
  */
@@ -192,4 +213,14 @@ export function buildExportAudioFilename(
   outputLanguage: OutputLanguage
 ): string {
   return `voicescript-${section}-${outputLanguage}.mp3`;
+}
+
+/**
+ * Produces a clear, human-friendly MP4 filename for 1-tap saving into Photos / Gallery.
+ */
+export function buildExportVideoFilename(
+  section: TtsAudioSection,
+  outputLanguage: OutputLanguage
+): string {
+  return `voicescript-${section}-${outputLanguage}.mp4`;
 }

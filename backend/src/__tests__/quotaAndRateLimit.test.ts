@@ -890,4 +890,111 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(savedStyles).toContain('soft_sell');
     expect(savedStyles).toContain('humorous');
   });
+
+  it('serves Photos-ready MP4 via POST /api/tts/video reusing cached TTS MP3, enforcing PRO_REQUIRED, and caching rendered MP4', async () => {
+    const { app } = createTestHarness({
+      adminTestEmails: 'admin.video@example.com'
+    });
+
+    const freeToken = await loginTestUser(app, 'free.video@example.com');
+
+    // 1. Free user requesting Pro voice on /api/tts/video -> HTTP 403 PRO_REQUIRED
+    const freeProVideo = await request(app)
+      .post('/api/tts/video')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Xin chào từ VoiceScript AI.',
+        language: 'vi',
+        voiceTier: 'pro',
+        voiceGender: 'female',
+        voiceRegion: 'south'
+      });
+    expect(freeProVideo.status).toBe(403);
+    expect(freeProVideo.body.error.code).toBe('PRO_REQUIRED');
+
+    // 2. Warm TTS MP3 cache via POST /api/tts first
+    const audioRes = await request(app)
+      .post('/api/tts')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Đây là đoạn audio đã nghe trước đó.',
+        language: 'vi'
+      });
+    expect(audioRes.status).toBe(200);
+    expect(audioRes.headers['x-tts-cache']).toBe('MISS');
+
+    // 3. POST /api/tts/video reuses cached MP3 (X-TTS-Cache: HIT) and renders MP4 (X-TTS-Video-Cache: MISS)
+    const videoFirst = await request(app)
+      .post('/api/tts/video')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Đây là đoạn audio đã nghe trước đó.',
+        language: 'vi'
+      });
+    expect(videoFirst.status).toBe(200);
+    expect(videoFirst.headers['content-type']).toContain('video/mp4');
+    expect(videoFirst.headers['x-tts-cache']).toBe('HIT');
+    expect(videoFirst.headers['x-tts-video-cache']).toBe('MISS');
+    expect(Buffer.isBuffer(videoFirst.body)).toBe(true);
+    expect((videoFirst.body as Buffer).subarray(4, 8).toString('ascii')).toBe(
+      'ftyp'
+    );
+
+    // 4. Repeat POST /api/tts/video hits both TTS cache and Video LRU cache
+    const videoSecond = await request(app)
+      .post('/api/tts/video')
+      .set('Authorization', `Bearer ${freeToken}`)
+      .send({
+        text: 'Đây là đoạn audio đã nghe trước đó.',
+        language: 'vi'
+      });
+    expect(videoSecond.status).toBe(200);
+    expect(videoSecond.headers['x-tts-cache']).toBe('HIT');
+    expect(videoSecond.headers['x-tts-video-cache']).toBe('HIT');
+    expect((videoSecond.body as Buffer).equals(videoFirst.body as Buffer)).toBe(
+      true
+    );
+
+    // 5. Real FFmpeg muxing smoke test with bundled static ffmpeg & cover PNG
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const os = await import('node:os');
+    const {
+      FfmpegTtsVideoService,
+      resolveFfmpegBinaryPath
+    } = await import('../services/ttsVideoService');
+
+    const ffmpegBin = resolveFfmpegBinaryPath();
+    const tmpMp3 = path.join(os.tmpdir(), `vs-test-tone-${Date.now()}.mp3`);
+    try {
+      await promisify(execFile)(ffmpegBin, [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=1',
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '64k',
+        '-y',
+        tmpMp3
+      ]);
+      const realMp3Buf = fs.readFileSync(tmpMp3);
+      const liveConfig = loadConfig({ NODE_ENV: 'test', AI_MODE: 'live' });
+      const videoSvc = new FfmpegTtsVideoService(liveConfig);
+      const rendered = await videoSvc.renderMp4FromAudio({
+        audioBuffer: realMp3Buf,
+        cacheKey: 'real-ffmpeg-smoke'
+      });
+      expect(rendered.contentType).toBe('video/mp4');
+      expect(rendered.cacheHit).toBe(false);
+      expect(rendered.videoBuffer.length).toBeGreaterThan(5000);
+      expect(rendered.videoBuffer.subarray(4, 8).toString('ascii')).toBe('ftyp');
+    } finally {
+      if (fs.existsSync(tmpMp3)) fs.unlinkSync(tmpMp3);
+    }
+  });
 });

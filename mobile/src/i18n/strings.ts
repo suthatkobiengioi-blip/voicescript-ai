@@ -94,9 +94,15 @@ export const STRINGS = {
       copiedBtn: 'Đã sao chép!',
       listenBtn: 'Nghe audio',
       loadingAudioBtn: 'Đang tạo giọng AI...',
-      downloadBtn: 'Tải audio (MP3)',
-      downloadShortBtn: 'Tải MP3',
-      downloadingBtn: 'Đang tải MP3...',
+      downloadBtn: 'Lưu vào Ảnh',
+      downloadShortBtn: 'Lưu Ảnh',
+      downloadingBtn: 'Đang lưu...',
+      savedToPhotosBtn: 'Đã lưu Ảnh!',
+      savedToPhotosToast: 'Đã lưu vào Thư viện ảnh!',
+      mp3SecondaryBtn: 'MP3',
+      photosAddPermissionTitle: 'Chưa có quyền Lưu vào Thư viện ảnh',
+      photosAddPermissionBody:
+        'Vui lòng cho phép VoiceScript AI thêm tệp vào Thư viện ảnh trong Cài đặt để lưu chỉ với 1 chạm.',
       pauseBtn: 'Tạm dừng',
       resumeBtn: 'Tiếp tục',
       stopBtn: 'Dừng',
@@ -106,9 +112,9 @@ export const STRINGS = {
       fallbackNotice:
         'Giọng AI tạm bận hoặc mất mạng — đang dùng giọng đọc dự phòng trên máy.',
       shareDialogTitle: 'Lưu hoặc chia sẻ file Audio MP3',
-      downloadErrorTitle: 'Không thể tải file MP3',
+      downloadErrorTitle: 'Không thể lưu vào Thư viện ảnh',
       downloadErrorBody:
-        'Không thể tải giọng đọc AI lúc này (mất mạng hoặc máy chủ đang bận). Vui lòng thử lại sau.',
+        'Không thể chuẩn bị tệp audio lúc này (mất mạng hoặc máy chủ đang bận). Vui lòng thử lại sau.',
       downloadUnavailableBody:
         'Thiết bị này hiện không hỗ trợ bảng lưu hoặc chia sẻ tệp.',
       recordNewBtn: 'Ghi âm bản mới',
@@ -284,9 +290,15 @@ export const STRINGS = {
       copiedBtn: 'Copied!',
       listenBtn: 'Listen',
       loadingAudioBtn: 'Generating AI voice...',
-      downloadBtn: 'Download MP3',
-      downloadShortBtn: 'MP3',
-      downloadingBtn: 'Preparing MP3...',
+      downloadBtn: 'Save to Photos',
+      downloadShortBtn: 'Photos',
+      downloadingBtn: 'Saving...',
+      savedToPhotosBtn: 'Saved!',
+      savedToPhotosToast: 'Saved to Photos!',
+      mp3SecondaryBtn: 'MP3',
+      photosAddPermissionTitle: 'Photo Library Save Permission Denied',
+      photosAddPermissionBody:
+        'Please allow VoiceScript AI to add items to Photos in Device Settings for 1-tap saving.',
       pauseBtn: 'Pause',
       resumeBtn: 'Resume',
       stopBtn: 'Stop',
@@ -296,9 +308,9 @@ export const STRINGS = {
       fallbackNotice:
         'AI Voice unavailable or offline — using device fallback speech.',
       shareDialogTitle: 'Save or share MP3 audio',
-      downloadErrorTitle: 'Could not download MP3',
+      downloadErrorTitle: 'Could not save to Photos',
       downloadErrorBody:
-        'Unable to fetch AI audio right now (offline or server busy). Please try again shortly.',
+        'Unable to prepare the audio file right now (offline or server busy). Please try again shortly.',
       downloadUnavailableBody:
         'File saving and sharing is not available on this device.',
       recordNewBtn: 'Record Another',

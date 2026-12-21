@@ -20,6 +20,7 @@ import { AccountService } from '../services/accountService';
 import { GeminiGenerator } from '../services/geminiService';
 import { QuotaError, QuotaService } from '../services/quotaService';
 import { normalizeTtsText, TtsGenerator } from '../services/ttsService';
+import { TtsVideoGenerator } from '../services/ttsVideoService';
 import { StorageRepository } from '../storage/storageRepository';
 import {
   ContentInputType,
@@ -96,6 +97,7 @@ export interface ApiRouterDeps {
   ttsRateLimiter: TtsRateLimiter;
   geminiService: GeminiGenerator;
   ttsService: TtsGenerator;
+  ttsVideoService: TtsVideoGenerator;
   accountService: AccountService;
 }
 
@@ -110,6 +112,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     ttsRateLimiter,
     geminiService,
     ttsService,
+    ttsVideoService,
     accountService
   } = deps;
 
@@ -727,6 +730,162 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
               'Không thể tạo giọng đọc AI lúc này. Ứng dụng sẽ tự chuyển sang giọng đọc dự phòng.',
             messageEn:
               'AI voice synthesis is temporarily unavailable. Falling back to device speech.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * 1-tap Photos / Gallery MP4 audio card export endpoint:
+   * - Reuses cached TTS MP3 audio when already generated (zero extra Cloud TTS calls!)
+   * - Enforces the exact same PRO_REQUIRED (HTTP 403) gate and TTS rate limit
+   * - Muxes MP3 audio with the minimalist VoiceScript AI branded cover into a Photos-ready
+   *   H.264 + AAC + faststart MP4 video file with bounded LRU caching.
+   */
+  router.post(
+    '/tts/video',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = ttsBodySchema.safeParse(req.body ?? {});
+
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Dữ liệu xuất video audio không hợp lệ (kiểm tra text, language, voiceGender, voiceTier, voiceRegion).',
+            messageEn:
+              'Invalid audio-video export payload (check text, language, voiceGender, voiceTier, and voiceRegion).'
+          }
+        });
+        return;
+      }
+
+      const normalizedText = normalizeTtsText(parsed.data.text);
+      if (normalizedText.length === 0) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Vui lòng cung cấp văn bản để tạo file lưu vào Thư viện ảnh.',
+            messageEn: 'Please provide non-empty text to export.'
+          }
+        });
+        return;
+      }
+
+      if (normalizedText.length > MAX_TTS_TEXT_CHARS) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: `Văn bản vượt quá giới hạn an toàn ${MAX_TTS_TEXT_CHARS} ký tự.`,
+            messageEn: `Text exceeds the ${MAX_TTS_TEXT_CHARS}-character safety limit.`
+          }
+        });
+        return;
+      }
+
+      const requestedProVoice =
+        parsed.data.voiceTier === 'pro' ||
+        parsed.data.voiceRegion !== undefined;
+
+      if (requestedProVoice) {
+        const quota = await quotaService.getQuotaSnapshot(user);
+        const hasProAccess =
+          quota.plan === 'pro' ||
+          quota.plan === 'unlimited' ||
+          Boolean(quota.isUnlimited);
+
+        if (!hasProAccess) {
+          res.status(403).json({
+            error: {
+              code: 'PRO_REQUIRED',
+              message:
+                'Giọng đọc AI cao cấp (Nam/Nữ Miền Bắc & Miền Nam) chỉ dành riêng cho tài khoản Pro. Hãy nâng cấp để mở khóa.',
+              messageEn:
+                'Premium AI voices (regional Male/Female studio voices) require an active Pro subscription.',
+              details: {
+                upgradeRequired: true,
+                currentPlan: quota.plan
+              }
+            }
+          });
+          return;
+        }
+      }
+
+      const effectiveTier = requestedProVoice ? 'pro' : 'standard';
+      const ttsInput = {
+        text: normalizedText,
+        language: parsed.data.language,
+        voiceGender: parsed.data.voiceGender,
+        voiceTier: effectiveTier as 'standard' | 'pro',
+        voiceRegion: requestedProVoice
+          ? (parsed.data.voiceRegion ?? 'north')
+          : undefined
+      };
+
+      try {
+        // Reuse cached TTS MP3 directly (no Cloud TTS API call and no rate-limit penalty)
+        let ttsResult = ttsService.getCached(ttsInput);
+        let ttsCacheStatus: 'HIT' | 'MISS' = 'HIT';
+
+        if (!ttsResult) {
+          ttsCacheStatus = 'MISS';
+          if (!ttsRateLimiter.isBypassed(user.email)) {
+            const rateCheck = ttsRateLimiter.consume(user.uid);
+            if (!rateCheck.allowed) {
+              res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+              res.status(429).json({
+                error: {
+                  code: 'TTS_RATE_LIMITED',
+                  retryAfterSeconds: rateCheck.retryAfterSeconds,
+                  message: `Bạn đang tạo âm thanh quá nhanh. Vui lòng đợi ${rateCheck.retryAfterSeconds} giây.`,
+                  messageEn: `Too many synthesis requests. Please wait ${rateCheck.retryAfterSeconds} seconds.`
+                }
+              });
+              return;
+            }
+          }
+          ttsResult = await ttsService.synthesize(ttsInput);
+        }
+
+        const videoResult = await ttsVideoService.renderMp4FromAudio({
+          audioBuffer: ttsResult.audioBuffer,
+          cacheKey: ttsResult.cacheKey
+        });
+
+        res.status(200);
+        res.setHeader('Content-Type', videoResult.contentType);
+        res.setHeader('Content-Length', String(videoResult.videoBuffer.length));
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="voicescript-audio.mp4"'
+        );
+        res.setHeader('X-TTS-Cache', ttsCacheStatus);
+        res.setHeader(
+          'X-TTS-Video-Cache',
+          videoResult.cacheHit ? 'HIT' : 'MISS'
+        );
+        res.setHeader('X-TTS-Voice', ttsResult.voiceName);
+        res.setHeader('X-TTS-Language', ttsResult.languageCode);
+        res.setHeader('X-TTS-Tier', ttsResult.voiceTier);
+        res.setHeader('X-TTS-Model', ttsResult.modelUsed);
+        if (ttsResult.voiceRegion) {
+          res.setHeader('X-TTS-Region', ttsResult.voiceRegion);
+        }
+        res.setHeader('X-TTS-Key', ttsResult.cacheKey.slice(0, 16));
+        res.send(videoResult.videoBuffer);
+      } catch (err: unknown) {
+        console.error('[VoiceScript AI Backend] /tts/video error:', err);
+        res.status(502).json({
+          error: {
+            code: 'TTS_VIDEO_EXPORT_FAILED',
+            message:
+              'Không thể tạo tệp lưu vào Thư viện ảnh lúc này. Vui lòng thử lại sau.',
+            messageEn:
+              'Could not prepare the Photos video file right now. Please try again shortly.'
           }
         });
       }

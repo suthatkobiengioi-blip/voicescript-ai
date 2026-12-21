@@ -13,6 +13,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@ffmpeg-installer/linux-x64": "^4.1.0",
     "@google-cloud/firestore": "^7.11.0",
     "@google/genai": "^3.12.0",
     "cors": "^2.8.5",

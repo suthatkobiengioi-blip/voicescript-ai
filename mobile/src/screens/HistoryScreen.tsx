@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Linking,
   RefreshControl,
   StyleSheet,
   Text,
@@ -19,7 +20,8 @@ import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
-  exportAndShareTtsAudio
+  exportAndShareTtsAudio,
+  saveTtsAudioToPhotos
 } from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
 import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
@@ -62,8 +64,13 @@ export function HistoryScreen({
 }: HistoryScreenProps) {
   const t = getStrings(uiLang);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [exportingMp3Key, setExportingMp3Key] = useState<string | null>(null);
+  const [savedToastVisible, setSavedToastVisible] = useState(false);
   const speech = useSpeechPlayer(api, { onProRequired: onOpenUpgrade });
+
+  const isBusyExporting = savingKey !== null || exportingMp3Key !== null;
 
   const handleQuickCopy = async (key: string, text: string) => {
     await Clipboard.setStringAsync(text);
@@ -76,14 +83,64 @@ export function HistoryScreen({
     onChangeVoicePreference(next);
   };
 
-  const handleDownloadAudio = async (
+  const handleSaveToPhotos = async (
     key: string,
     section: TtsAudioSection,
     text: string,
     outputLanguage: OutputLanguage
   ) => {
-    if (downloadingKey) return;
-    setDownloadingKey(key);
+    if (isBusyExporting) return;
+    setSavingKey(key);
+
+    try {
+      await saveTtsAudioToPhotos({
+        api,
+        text,
+        outputLanguage,
+        section,
+        voicePreference
+      });
+      setSavedKey(key);
+      setSavedToastVisible(true);
+      setTimeout(() => {
+        setSavedKey((prev) => (prev === key ? null : prev));
+        setSavedToastVisible(false);
+      }, 3000);
+    } catch (err: unknown) {
+      if (err instanceof AudioExportError && err.code === 'PRO_REQUIRED') {
+        onOpenUpgrade();
+        return;
+      }
+      if (err instanceof AudioExportError && err.code === 'PERMISSION_DENIED') {
+        Alert.alert(
+          t.result.photosAddPermissionTitle,
+          t.result.photosAddPermissionBody,
+          [
+            { text: t.home.cancelBtn, style: 'cancel' },
+            {
+              text: t.home.openSettingsBtn,
+              onPress: () => {
+                void Linking.openSettings();
+              }
+            }
+          ]
+        );
+        return;
+      }
+      Alert.alert(t.result.downloadErrorTitle, t.result.downloadErrorBody);
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const handleExportMp3 = async (
+    key: string,
+    section: TtsAudioSection,
+    text: string,
+    outputLanguage: OutputLanguage
+  ) => {
+    if (isBusyExporting) return;
+    setExportingMp3Key(key);
 
     try {
       await exportAndShareTtsAudio({
@@ -105,7 +162,7 @@ export function HistoryScreen({
           : t.result.downloadErrorBody;
       Alert.alert(t.result.downloadErrorTitle, body);
     } finally {
-      setDownloadingKey(null);
+      setExportingMp3Key(null);
     }
   };
 
@@ -131,6 +188,15 @@ export function HistoryScreen({
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{t.history.title}</Text>
+
+      {savedToastVisible ? (
+        <View style={styles.savedBanner}>
+          <Ionicons name="checkmark-circle" size={15} color={THEME.success} />
+          <Text style={styles.savedBannerText}>
+            {t.result.savedToPhotosToast}
+          </Text>
+        </View>
+      ) : null}
 
       {speech.fallbackNotice ? (
         <View style={styles.fallbackBanner}>
@@ -360,32 +426,85 @@ export function HistoryScreen({
                 <TouchableOpacity
                   style={[
                     styles.downloadChip,
-                    downloadingKey === `${item.id}:dl:video` &&
-                      styles.downloadChipLoading
+                    savingKey === `${item.id}:photo:video` &&
+                      styles.downloadChipLoading,
+                    savedKey === `${item.id}:photo:video` &&
+                      styles.downloadChipSaved
                   ]}
                   onPress={() =>
-                    void handleDownloadAudio(
-                      `${item.id}:dl:video`,
+                    void handleSaveToPhotos(
+                      `${item.id}:photo:video`,
                       'script',
                       item.videoScript60s,
                       item.outputLanguage
                     )
                   }
-                  disabled={downloadingKey !== null}
+                  disabled={isBusyExporting}
                   accessibilityRole="button"
                   accessibilityLabel={t.result.downloadBtn}
                 >
-                  {downloadingKey === `${item.id}:dl:video` ? (
+                  {savingKey === `${item.id}:photo:video` ? (
                     <ActivityIndicator size="small" color={THEME.accent} />
                   ) : (
                     <Ionicons
-                      name="download-outline"
+                      name={
+                        savedKey === `${item.id}:photo:video`
+                          ? 'checkmark-circle'
+                          : 'images-outline'
+                      }
                       size={14}
-                      color={THEME.accent}
+                      color={
+                        savedKey === `${item.id}:photo:video`
+                          ? THEME.success
+                          : THEME.accent
+                      }
                     />
                   )}
-                  <Text style={styles.downloadChipText} numberOfLines={1}>
-                    {t.result.downloadShortBtn}
+                  <Text
+                    style={[
+                      styles.downloadChipText,
+                      savedKey === `${item.id}:photo:video` &&
+                        styles.downloadChipTextSaved
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {savingKey === `${item.id}:photo:video`
+                      ? t.result.downloadingBtn
+                      : savedKey === `${item.id}:photo:video`
+                        ? t.result.savedToPhotosBtn
+                        : t.result.downloadShortBtn}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.mp3SubChip,
+                    exportingMp3Key === `${item.id}:mp3:video` &&
+                      styles.downloadChipLoading
+                  ]}
+                  onPress={() =>
+                    void handleExportMp3(
+                      `${item.id}:mp3:video`,
+                      'script',
+                      item.videoScript60s,
+                      item.outputLanguage
+                    )
+                  }
+                  disabled={isBusyExporting}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.result.shareDialogTitle}
+                >
+                  {exportingMp3Key === `${item.id}:mp3:video` ? (
+                    <ActivityIndicator size="small" color={THEME.textSecondary} />
+                  ) : (
+                    <Ionicons
+                      name="share-outline"
+                      size={13}
+                      color={THEME.textSecondary}
+                    />
+                  )}
+                  <Text style={styles.mp3SubChipText} numberOfLines={1}>
+                    {t.result.mp3SecondaryBtn}
                   </Text>
                 </TouchableOpacity>
 
@@ -442,32 +561,85 @@ export function HistoryScreen({
                 <TouchableOpacity
                   style={[
                     styles.downloadChip,
-                    downloadingKey === `${item.id}:dl:social` &&
-                      styles.downloadChipLoading
+                    savingKey === `${item.id}:photo:social` &&
+                      styles.downloadChipLoading,
+                    savedKey === `${item.id}:photo:social` &&
+                      styles.downloadChipSaved
                   ]}
                   onPress={() =>
-                    void handleDownloadAudio(
-                      `${item.id}:dl:social`,
+                    void handleSaveToPhotos(
+                      `${item.id}:photo:social`,
                       'social',
                       item.socialPost,
                       item.outputLanguage
                     )
                   }
-                  disabled={downloadingKey !== null}
+                  disabled={isBusyExporting}
                   accessibilityRole="button"
                   accessibilityLabel={t.result.downloadBtn}
                 >
-                  {downloadingKey === `${item.id}:dl:social` ? (
+                  {savingKey === `${item.id}:photo:social` ? (
                     <ActivityIndicator size="small" color={THEME.accent} />
                   ) : (
                     <Ionicons
-                      name="download-outline"
+                      name={
+                        savedKey === `${item.id}:photo:social`
+                          ? 'checkmark-circle'
+                          : 'images-outline'
+                      }
                       size={14}
-                      color={THEME.accent}
+                      color={
+                        savedKey === `${item.id}:photo:social`
+                          ? THEME.success
+                          : THEME.accent
+                      }
                     />
                   )}
-                  <Text style={styles.downloadChipText} numberOfLines={1}>
-                    {t.result.downloadShortBtn}
+                  <Text
+                    style={[
+                      styles.downloadChipText,
+                      savedKey === `${item.id}:photo:social` &&
+                        styles.downloadChipTextSaved
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {savingKey === `${item.id}:photo:social`
+                      ? t.result.downloadingBtn
+                      : savedKey === `${item.id}:photo:social`
+                        ? t.result.savedToPhotosBtn
+                        : t.result.downloadShortBtn}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.mp3SubChip,
+                    exportingMp3Key === `${item.id}:mp3:social` &&
+                      styles.downloadChipLoading
+                  ]}
+                  onPress={() =>
+                    void handleExportMp3(
+                      `${item.id}:mp3:social`,
+                      'social',
+                      item.socialPost,
+                      item.outputLanguage
+                    )
+                  }
+                  disabled={isBusyExporting}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.result.shareDialogTitle}
+                >
+                  {exportingMp3Key === `${item.id}:mp3:social` ? (
+                    <ActivityIndicator size="small" color={THEME.textSecondary} />
+                  ) : (
+                    <Ionicons
+                      name="share-outline"
+                      size={13}
+                      color={THEME.textSecondary}
+                    />
+                  )}
+                  <Text style={styles.mp3SubChipText} numberOfLines={1}>
+                    {t.result.mp3SecondaryBtn}
                   </Text>
                 </TouchableOpacity>
 
@@ -601,10 +773,52 @@ const styles = StyleSheet.create({
   downloadChipLoading: {
     opacity: 0.75
   },
+  downloadChipSaved: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderColor: 'rgba(16, 185, 129, 0.5)'
+  },
   downloadChipText: {
     color: THEME.accent,
     fontSize: 12,
     fontWeight: '700'
+  },
+  downloadChipTextSaved: {
+    color: THEME.success
+  },
+  mp3SubChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: THEME.surfaceElevated,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 8
+  },
+  mp3SubChipText: {
+    color: THEME.textSecondary,
+    fontSize: 11,
+    fontWeight: '700'
+  },
+  savedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.5)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10
+  },
+  savedBannerText: {
+    color: '#A7F3D0',
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1
   },
   copyChip: {
     flex: 1,

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildExportAudioFilename,
+  buildExportVideoFilename,
   buildLocalTtsCacheFilename,
+  buildLocalTtsVideoCacheFilename,
   prepareTextForSpeech,
   prepareTextForTts,
   resolveEffectiveVoicePreference,
@@ -142,12 +144,24 @@ describe('Text-to-Speech helpers', () => {
     });
   });
 
-  it('builds human-friendly MP3 export filenames for script and social sections', () => {
+  it('builds human-friendly MP3 and MP4 export filenames for script and social sections', () => {
     expect(buildExportAudioFilename('script', 'vi')).toBe(
       'voicescript-script-vi.mp3'
     );
     expect(buildExportAudioFilename('social', 'en')).toBe(
       'voicescript-social-en.mp3'
     );
+    expect(buildExportVideoFilename('script', 'vi')).toBe(
+      'voicescript-script-vi.mp4'
+    );
+    expect(buildExportVideoFilename('social', 'en')).toBe(
+      'voicescript-social-en.mp4'
+    );
+
+    const vNorth = buildLocalTtsVideoCacheFilename('Xin chào', 'vi', 'female', 'pro', 'north');
+    const vSouth = buildLocalTtsVideoCacheFilename('Xin chào', 'vi', 'female', 'pro', 'south');
+    expect(vNorth.endsWith('.mp4')).toBe(true);
+    expect(vSouth.endsWith('.mp4')).toBe(true);
+    expect(vNorth).not.toBe(vSouth);
   });
 });
