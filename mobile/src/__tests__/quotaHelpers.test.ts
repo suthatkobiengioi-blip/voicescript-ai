@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   formatQuotaStatusLabel,
   formatSeconds,
+  getAccountAvatarInitial,
+  getAccountHeaderLabel,
+  getPlanBadgeLabel,
   getQuotaUsageRatio,
   shouldAutoStopRecording,
   shouldShowHomeQuotaBanner
@@ -97,5 +100,36 @@ describe('Mobile quota & recording timer helpers', () => {
     expect(
       shouldShowHomeQuotaBanner({ ...freeQuota, isUnlimited: true })
     ).toBe(false);
+  });
+
+  it('formats compact account header initial, label, and plan badge cleanly', () => {
+    expect(
+      getAccountAvatarInitial({
+        displayName: 'Nguyễn An',
+        email: 'an@gmail.com'
+      })
+    ).toBe('N');
+    expect(
+      getAccountAvatarInitial({
+        displayName: '   ',
+        email: 'suthatkobiengioi@gmail.com'
+      })
+    ).toBe('S');
+    expect(
+      getAccountHeaderLabel({
+        displayName: 'Sen Nguyen',
+        email: 'sen@gmail.com'
+      })
+    ).toBe('Sen Nguyen');
+    expect(
+      getAccountHeaderLabel({
+        displayName: '',
+        email: 'suthatkobiengioi@gmail.com'
+      })
+    ).toBe('suthatkobiengioi@gmail.com');
+
+    expect(getPlanBadgeLabel(freeQuota)).toBe('FREE');
+    expect(getPlanBadgeLabel(proQuota)).toBe('PRO');
+    expect(getPlanBadgeLabel(unlimitedQuota)).toBe('UNLIMITED');
   });
 });

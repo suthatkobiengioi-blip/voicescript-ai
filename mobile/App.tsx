@@ -381,12 +381,14 @@ export default function App() {
               {activeTab === 'home' && (
                 <HomeScreen
                   api={api}
+                  user={user}
                   quota={quota}
                   uiLang={uiLang}
                   writingStyle={writingStyle}
                   onChangeWritingStyle={handleChangeWritingStyle}
                   onResultReady={handleResultReady}
                   onOpenUpgrade={() => setUpgradeModalVisible(true)}
+                  onOpenSettings={() => setActiveTab('settings')}
                 />
               )}
 

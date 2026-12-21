@@ -1,4 +1,4 @@
-import { QuotaSnapshot, UiLanguage } from '../types/models';
+import { QuotaSnapshot, UiLanguage, UserAccount } from '../types/models';
 
 export function formatSeconds(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -50,4 +50,37 @@ export function shouldAutoStopRecording(
  */
 export function shouldShowHomeQuotaBanner(quota: QuotaSnapshot): boolean {
   return quota.plan === 'free' && !quota.isUnlimited;
+}
+
+/**
+ * Resolves the single-line account label for the compact HomeScreen account header
+ * (prefers user's displayName when present, falling back to email).
+ */
+export function getAccountHeaderLabel(
+  user: Pick<UserAccount, 'displayName' | 'email'>
+): string {
+  const name = user.displayName?.trim();
+  const email = user.email?.trim();
+  if (name) return name;
+  if (email) return email;
+  return 'Toorex';
+}
+
+/**
+ * Extracts a clean uppercase initial for the circular account avatar.
+ */
+export function getAccountAvatarInitial(
+  user: Pick<UserAccount, 'displayName' | 'email'>
+): string {
+  const source = user.displayName?.trim() || user.email?.trim() || 'T';
+  const firstChar = Array.from(source)[0] ?? 'T';
+  return firstChar.toLocaleUpperCase();
+}
+
+export function getPlanBadgeLabel(
+  quota: QuotaSnapshot
+): 'UNLIMITED' | 'PRO' | 'FREE' {
+  if (quota.plan === 'unlimited' || quota.isUnlimited) return 'UNLIMITED';
+  if (quota.plan === 'pro') return 'PRO';
+  return 'FREE';
 }
