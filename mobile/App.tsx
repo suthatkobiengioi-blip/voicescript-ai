@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -29,23 +30,35 @@ import {
 } from './src/services/adService';
 import { ApiClientError, VoiceScriptApiClient } from './src/services/apiClient';
 import { purchaseProMonthly, restorePurchases } from './src/services/iapService';
+import {
+  DEFAULT_LANGUAGE_MODE,
+  DEFAULT_TWO_FACTOR_SETTINGS,
+  resolveEffectiveUiLanguage
+} from './src/services/settingsHelpers';
 import { resolveEffectiveVoicePreference } from './src/services/speechHelpers';
+import { detectSystemUiLanguage } from './src/services/systemLanguageService';
 import {
   clearAuthToken,
   loadApiBaseUrl,
   loadAuthToken,
+  loadLanguageMode,
+  loadTwoFactorSettings,
   loadVoicePreference,
   loadWritingStyle,
   saveApiBaseUrl,
   saveAuthToken,
+  saveLanguageMode,
+  saveTwoFactorSettings,
   saveVoicePreference,
   saveWritingStyle
 } from './src/services/tokenStore';
 import { DEFAULT_WRITING_STYLE } from './src/services/writingStyleHelpers';
 import {
   GeneratedScriptItem,
+  LanguagePreferenceMode,
   LegalLinks,
   QuotaSnapshot,
+  TwoFactorSettings,
   UiLanguage,
   UserAccount,
   VoicePreference,
@@ -58,7 +71,19 @@ export default function App() {
   const api = useMemo(() => new VoiceScriptApiClient(), []);
 
   const [bootstrapping, setBootstrapping] = useState(true);
-  const [uiLang, setUiLang] = useState<UiLanguage>('vi');
+  const [languageMode, setLanguageMode] = useState<LanguagePreferenceMode>(
+    DEFAULT_LANGUAGE_MODE
+  );
+  const [systemUiLang, setSystemUiLang] = useState<UiLanguage>(() =>
+    detectSystemUiLanguage()
+  );
+  const uiLang = useMemo(
+    () => resolveEffectiveUiLanguage(languageMode, systemUiLang),
+    [languageMode, systemUiLang]
+  );
+  const [twoFactorSettings, setTwoFactorSettings] = useState<TwoFactorSettings>(
+    DEFAULT_TWO_FACTOR_SETTINGS
+  );
   const [apiUrl, setApiUrl] = useState<string>(APP_CONFIG.defaultApiBaseUrl);
 
   const [user, setUser] = useState<UserAccount | null>(null);
@@ -112,6 +137,37 @@ export default function App() {
     void saveWritingStyle(next).catch(() => undefined);
   }, []);
 
+  const handleChangeLanguageMode = useCallback(
+    (next: LanguagePreferenceMode) => {
+      setLanguageMode(next);
+      if (next === 'system') {
+        setSystemUiLang(detectSystemUiLanguage());
+      }
+      void saveLanguageMode(next).catch(() => undefined);
+    },
+    []
+  );
+
+  const handleChangeTwoFactorSettings = useCallback(
+    (next: TwoFactorSettings) => {
+      setTwoFactorSettings(next);
+      void saveTwoFactorSettings(next).catch(() => undefined);
+    },
+    []
+  );
+
+  // Auto-sync app UI language when returning from iPhone / Android System Settings
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        setSystemUiLang(detectSystemUiLanguage());
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, []);
+
   // Safely initialize native AdMob SDK on EAS Builds (no-op in Expo Go / Web)
   useEffect(() => {
     void initializeAdMobIfAvailable();
@@ -137,10 +193,18 @@ export default function App() {
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const [savedUrl, loadedVoicePref, loadedWritingStyle] = await Promise.all([
+        const [
+          savedUrl,
+          loadedVoicePref,
+          loadedWritingStyle,
+          loadedLangMode,
+          loadedTwoFactor
+        ] = await Promise.all([
           loadApiBaseUrl(),
           loadVoicePreference(),
-          loadWritingStyle()
+          loadWritingStyle(),
+          loadLanguageMode(),
+          loadTwoFactorSettings()
         ]);
         if (savedUrl) {
           setApiUrl(savedUrl);
@@ -151,6 +215,12 @@ export default function App() {
         }
         if (loadedWritingStyle) {
           setWritingStyle(loadedWritingStyle);
+        }
+        if (loadedLangMode) {
+          setLanguageMode(loadedLangMode);
+        }
+        if (loadedTwoFactor) {
+          setTwoFactorSettings(loadedTwoFactor);
         }
 
         const savedToken = await loadAuthToken();
@@ -345,7 +415,7 @@ export default function App() {
         {!user || !quota ? (
           <AuthScreen
             uiLang={uiLang}
-            onChangeUiLang={setUiLang}
+            onChangeUiLang={(lang) => handleChangeLanguageMode(lang)}
             initialApiUrl={apiUrl}
             loading={authLoading}
             errorMessage={authError}
@@ -409,9 +479,10 @@ export default function App() {
                   quota={quota}
                   legal={legal}
                   uiLang={uiLang}
-                  voicePreference={effectiveVoicePreference}
-                  onChangeVoicePreference={handleChangeVoicePreference}
-                  onChangeUiLang={setUiLang}
+                  languageMode={languageMode}
+                  twoFactorSettings={twoFactorSettings}
+                  onChangeLanguageMode={handleChangeLanguageMode}
+                  onChangeTwoFactorSettings={handleChangeTwoFactorSettings}
                   onOpenUpgrade={() => setUpgradeModalVisible(true)}
                   onRestorePurchases={handleRestorePurchases}
                   onSignOut={handleSignOut}

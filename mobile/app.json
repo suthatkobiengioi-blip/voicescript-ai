@@ -68,7 +68,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-localization"
     ],
     "extra": {
       "gcpProjectId": "project-06e7aa23-67ed-4e16-802",

@@ -19,6 +19,16 @@ export interface VoicePreference {
   region: VoiceRegion;
 }
 
+export type LanguagePreferenceMode = 'system' | UiLanguage;
+
+export type TwoFactorMethod = 'totp' | 'passkey' | 'sms';
+
+export interface TwoFactorSettings {
+  enabled: boolean;
+  method: TwoFactorMethod;
+  updatedAt?: string;
+}
+
 export interface UserAccount {
   uid: string;
   email: string;
