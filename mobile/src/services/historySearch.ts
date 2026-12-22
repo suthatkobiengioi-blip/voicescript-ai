@@ -76,6 +76,91 @@ export function extractAvailableHistoryDates(
     }));
 }
 
+export interface CalendarDayCell {
+  /** Local `YYYY-MM-DD` key for this cell, or `null` for leading/trailing padding cells. */
+  dateKey: string | null;
+  day: number | null;
+}
+
+/**
+ * Parses a manual date string in `dd/MM/yyyy` (or `d/M/yyyy`, tolerating `-` separators)
+ * into a local `YYYY-MM-DD` key via `toLocalDateKey`.
+ * Strictly validates real calendar dates (rejects 32/12/2026, 30/02/2026, 29/02/2025, etc.).
+ */
+export function parseDateInputToLocalKey(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const match = /^(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4})$/.exec(
+    trimmed
+  );
+  if (!match) return null;
+
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+
+  if (
+    !Number.isInteger(day) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(year) ||
+    year < 1900 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return null;
+  }
+
+  // Construct in local timezone and verify JS Date did not roll over an invalid calendar date
+  const candidate = new Date(year, month - 1, day, 12, 0, 0);
+  if (
+    candidate.getFullYear() !== year ||
+    candidate.getMonth() !== month - 1 ||
+    candidate.getDate() !== day
+  ) {
+    return null;
+  }
+
+  const key = toLocalDateKey(candidate);
+  return key === UNKNOWN_DATE_KEY ? null : key;
+}
+
+/**
+ * Builds a Monday-first 7-column calendar grid for a given year and 1-based month (1..12).
+ * Uses local calendar dates exclusively to stay 100% consistent with `toLocalDateKey`.
+ */
+export function buildMonthCalendarGrid(
+  year: number,
+  month1Based: number
+): CalendarDayCell[] {
+  const firstDay = new Date(year, month1Based - 1, 1, 12, 0, 0);
+  const daysInMonth = new Date(year, month1Based, 0, 12, 0, 0).getDate();
+  // Convert JS Sunday=0..Saturday=6 into Monday=0..Sunday=6
+  const leadingBlanks = (firstDay.getDay() + 6) % 7;
+
+  const cells: CalendarDayCell[] = [];
+  for (let i = 0; i < leadingBlanks; i += 1) {
+    cells.push({ dateKey: null, day: null });
+  }
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dateKey = toLocalDateKey(new Date(year, month1Based - 1, day, 12, 0, 0));
+    cells.push({ dateKey, day });
+  }
+
+  const remainder = cells.length % 7;
+  if (remainder !== 0) {
+    for (let i = 0; i < 7 - remainder; i += 1) {
+      cells.push({ dateKey: null, day: null });
+    }
+  }
+
+  return cells;
+}
+
 /**
  * Normalizes text for case-insensitive and Vietnamese diacritic-insensitive matching:
  * - Unicode NFD decomposition + stripping combining diacritical marks

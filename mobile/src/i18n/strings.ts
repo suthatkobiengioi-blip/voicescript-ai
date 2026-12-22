@@ -150,6 +150,19 @@ export const STRINGS = {
       filterStyleLabel: 'Phong cách viết',
       filterDateLabel: 'Ngày tháng',
       filterToday: 'Hôm nay',
+      pickDateBtn: 'Chọn ngày...',
+      datePickerTitle: 'Chọn ngày cụ thể',
+      dateInputLabel: 'Nhập tay ngày (dd/MM/yyyy)',
+      dateInputPlaceholder: 'VD: 21/12/2026',
+      dateInputApply: 'Áp dụng',
+      dateInputInvalid:
+        'Ngày không hợp lệ. Vui lòng nhập đúng định dạng dd/MM/yyyy.',
+      dateLegendHasData: 'Ngày có bản ghi',
+      allDatesBtn: 'Tất cả ngày',
+      monthYearLabel: (month1Based: number, year: number) =>
+        `Tháng ${month1Based} / ${year}`,
+      noResultsOnDateTitle: (formattedDate: string) =>
+        `Không có nội dung nào trong ngày ${formattedDate}`,
       resultsCount: (count: number) => `${count} kết quả`,
       noResultsTitle: 'Không tìm thấy nội dung phù hợp',
       noResultsSubtitle:
@@ -388,6 +401,33 @@ export const STRINGS = {
       filterStyleLabel: 'Writing Style',
       filterDateLabel: 'Date',
       filterToday: 'Today',
+      pickDateBtn: 'Pick date...',
+      datePickerTitle: 'Pick a Specific Date',
+      dateInputLabel: 'Enter date (dd/MM/yyyy)',
+      dateInputPlaceholder: 'e.g. 21/12/2026',
+      dateInputApply: 'Apply',
+      dateInputInvalid: 'Invalid date. Please use dd/MM/yyyy format.',
+      dateLegendHasData: 'Has records',
+      allDatesBtn: 'All dates',
+      monthYearLabel: (month1Based: number, year: number) => {
+        const months = [
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec'
+        ];
+        return `${months[month1Based - 1] ?? String(month1Based)} ${year}`;
+      },
+      noResultsOnDateTitle: (formattedDate: string) =>
+        `No content found on ${formattedDate}`,
       resultsCount: (count: number) =>
         count === 1 ? '1 result' : `${count} results`,
       noResultsTitle: 'No matching records found',

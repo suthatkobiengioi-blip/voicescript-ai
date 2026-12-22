@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { formatDateKeyDdMmYyyy } from '../services/historyGrouping';
 import {
+  buildMonthCalendarGrid,
   countActiveHistoryFilters,
   DEFAULT_HISTORY_FILTERS,
   extractAvailableHistoryDates,
@@ -7,6 +9,7 @@ import {
   getTodayLocalDateKey,
   hasActiveHistoryQueryOrFilters,
   normalizeSearchText,
+  parseDateInputToLocalKey,
   parseSearchQuery
 } from '../services/historySearch';
 import { GeneratedScriptItem } from '../types/models';
@@ -267,5 +270,55 @@ describe('historySearch — diacritic-insensitive, exact phrase, dateKey, and mu
         query: '"Sydney Opera House"'
       })
     ).toEqual([]);
+  });
+
+  it('parses dd/MM/yyyy inputs strictly into local YYYY-MM-DD keys and rejects invalid calendar dates', () => {
+    // Valid padded & unpadded dates
+    expect(parseDateInputToLocalKey('21/12/2026')).toBe('2026-12-21');
+    expect(parseDateInputToLocalKey('5/1/2026')).toBe('2026-01-05');
+    expect(parseDateInputToLocalKey('  09-04-2026  ')).toBe('2026-04-09');
+    expect(parseDateInputToLocalKey('29/02/2024')).toBe('2024-02-29'); // leap year
+
+    // Bidirectional round-trip with dd/MM/yyyy formatter
+    const parsedKey = parseDateInputToLocalKey('5/1/2026');
+    expect(parsedKey).toBe('2026-01-05');
+    expect(formatDateKeyDdMmYyyy(parsedKey ?? '')).toBe('05/01/2026');
+
+    // Invalid calendar dates strictly rejected
+    expect(parseDateInputToLocalKey('32/12/2026')).toBeNull();
+    expect(parseDateInputToLocalKey('30/02/2026')).toBeNull();
+    expect(parseDateInputToLocalKey('29/02/2025')).toBeNull(); // non-leap year
+    expect(parseDateInputToLocalKey('31/04/2026')).toBeNull();
+    expect(parseDateInputToLocalKey('00/12/2026')).toBeNull();
+    expect(parseDateInputToLocalKey('15/13/2026')).toBeNull();
+
+    // Empty and malformed strings rejected
+    expect(parseDateInputToLocalKey('')).toBeNull();
+    expect(parseDateInputToLocalKey('   ')).toBeNull();
+    expect(parseDateInputToLocalKey('2026-12-21')).toBeNull();
+    expect(parseDateInputToLocalKey('21/12/26')).toBeNull();
+    expect(parseDateInputToLocalKey('abc/def/2026')).toBeNull();
+
+    // Parsed dd/MM/yyyy integrates seamlessly with combined filterHistoryItems
+    const parsedDec22 = parseDateInputToLocalKey('22/12/2026');
+    const matched = filterHistoryItems(SAMPLE_ITEMS, {
+      query: 'melbourne',
+      inputType: 'audio',
+      outputLanguage: 'vi',
+      writingStyle: 'inspiring',
+      dateKey: parsedDec22
+    });
+    expect(matched.map((x) => x.id)).toEqual(['rec-melbourne']);
+  });
+
+  it('builds a clean Monday-first 7-column local calendar grid for any month', () => {
+    // December 2026 has 31 days; Dec 1, 2026 is Tuesday -> 1 leading blank (Monday)
+    const cells = buildMonthCalendarGrid(2026, 12);
+    expect(cells.length % 7).toBe(0);
+    expect(cells[0]).toEqual({ dateKey: null, day: null });
+    expect(cells[1]).toEqual({ dateKey: '2026-12-01', day: 1 });
+    const nonNullDays = cells.filter((c) => c.day !== null);
+    expect(nonNullDays).toHaveLength(31);
+    expect(nonNullDays[30]).toEqual({ dateKey: '2026-12-31', day: 31 });
   });
 });
