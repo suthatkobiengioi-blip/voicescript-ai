@@ -141,7 +141,19 @@ export const STRINGS = {
       deleteConfirmTitle: 'Xóa bản ghi này?',
       deleteConfirmBody: 'Bản ghi sẽ bị xóa khỏi lịch sử của bạn.',
       cancel: 'Hủy',
-      delete: 'Xóa'
+      delete: 'Xóa',
+      searchPlaceholder: 'Tìm kịch bản, bài đăng, ngày...',
+      filterBtn: 'Lọc',
+      filterAll: 'Tất cả',
+      filterTypeLabel: 'Loại đầu vào',
+      filterLangLabel: 'Ngôn ngữ',
+      filterStyleLabel: 'Phong cách viết',
+      resultsCount: (count: number) => `${count} kết quả`,
+      noResultsTitle: 'Không tìm thấy nội dung phù hợp',
+      noResultsSubtitle:
+        'Thử đổi từ khóa (hoặc dùng dấu ngoặc kép "..." để tìm cụm từ chính xác) hay xóa bộ lọc.',
+      clearFiltersBtn: 'Xóa bộ lọc',
+      clearSearchLabel: 'Xóa tìm kiếm'
     },
     settings: {
       title: 'Cài đặt & Gói cước',
@@ -365,7 +377,20 @@ export const STRINGS = {
       deleteConfirmTitle: 'Delete this item?',
       deleteConfirmBody: 'This script will be permanently removed from your history.',
       cancel: 'Cancel',
-      delete: 'Delete'
+      delete: 'Delete',
+      searchPlaceholder: 'Search scripts, posts, date...',
+      filterBtn: 'Filter',
+      filterAll: 'All',
+      filterTypeLabel: 'Input Type',
+      filterLangLabel: 'Language',
+      filterStyleLabel: 'Writing Style',
+      resultsCount: (count: number) =>
+        count === 1 ? '1 result' : `${count} results`,
+      noResultsTitle: 'No matching records found',
+      noResultsSubtitle:
+        'Try another keyword (or use quotes "..." for an exact phrase) or clear filters.',
+      clearFiltersBtn: 'Clear filters',
+      clearSearchLabel: 'Clear search'
     },
     settings: {
       title: 'Settings & Subscription',

@@ -5,6 +5,7 @@ import {
   SectionList,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View
 } from 'react-native';
@@ -21,12 +22,25 @@ import {
   groupHistoryByLocalDate,
   HistoryDateSection
 } from '../services/historyGrouping';
-import { getWritingStyleLabel } from '../services/writingStyleHelpers';
 import {
+  countActiveHistoryFilters,
+  DEFAULT_HISTORY_FILTERS,
+  filterHistoryItems,
+  hasActiveHistoryQueryOrFilters,
+  HistoryFilterCriteria
+} from '../services/historySearch';
+import {
+  getWritingStyleLabel,
+  WRITING_STYLE_OPTIONS
+} from '../services/writingStyleHelpers';
+import {
+  ContentInputType,
   GeneratedScriptItem,
+  OutputLanguage,
   QuotaSnapshot,
   UiLanguage,
-  VoicePreference
+  VoicePreference,
+  WritingStyle
 } from '../types/models';
 
 interface HistoryScreenProps {
@@ -45,16 +59,14 @@ interface HistoryScreenProps {
 }
 
 /**
- * Master–Detail History Screen:
- * - Opens directly into the date-grouped SectionList (`dd/MM/yyyy` sticky headers)
- *   right below AppTopBar without a voice-selector accordion taking up list space
- *   (voice selection remains available inside HistoryDetailModal)
- * - Each compact row displays 2 clean lines (meta with non-truncating style pill +
- *   1-line HOOK + confirmed delete)
- * - Tapping any row opens HistoryDetailModal with full HOOK/Body/Closing, Social Post,
- *   Copy, Nghe Audio, Lưu Ảnh (MP4), MP3, and Delete actions
+ * Master–Detail History Screen with instant Vietnamese-diacritic-insensitive search,
+ * quoted exact-phrase search ("..."), and collapsible Type / Language / Writing Style filters:
+ * - Compact search bar + Filter toggle directly below AppTopBar
+ * - Filtered records flow into `groupHistoryByLocalDate` (`dd/MM/yyyy` sticky headers)
+ * - Tapping any compact 2-line row opens HistoryDetailModal (with full content, voice selector,
+ *   Copy, Nghe Audio, Lưu Ảnh MP4, MP3, and Delete)
  * - Preserves AdMob policy: hidden for PRO/UNLIMITED/ADMIN, inline card after 1st item
- *   for FREE accounts with >= 2 records
+ *   for FREE accounts with >= 2 visible records
  */
 export function HistoryScreen({
   api,
@@ -71,19 +83,42 @@ export function HistoryScreen({
 }: HistoryScreenProps) {
   const t = getStrings(uiLang);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<HistoryFilterCriteria>(
+    DEFAULT_HISTORY_FILTERS
+  );
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+
+  const activeFilterCount = useMemo(
+    () => countActiveHistoryFilters(filters),
+    [filters]
+  );
+  const isSearchingOrFiltering = useMemo(
+    () => hasActiveHistoryQueryOrFilters(filters),
+    [filters]
+  );
+
+  const filteredItems = useMemo(
+    () => filterHistoryItems(items, filters),
+    [items, filters]
+  );
 
   const sections = useMemo<HistoryDateSection<GeneratedScriptItem>[]>(
-    () => groupHistoryByLocalDate(items),
-    [items]
+    () => groupHistoryByLocalDate(filteredItems),
+    [filteredItems]
   );
 
   const firstItemId = sections[0]?.data[0]?.id ?? null;
-  const showInlineAd = shouldShowInlineHistoryAd(quota, items.length);
+  const showInlineAd = shouldShowInlineHistoryAd(quota, filteredItems.length);
 
   const selectedDetailItem = useMemo(
     () => items.find((entry) => entry.id === selectedItemId) ?? null,
     [items, selectedItemId]
   );
+
+  const handleResetFilters = () => {
+    setFilters(DEFAULT_HISTORY_FILTERS);
+    setFilterPanelOpen(false);
+  };
 
   const confirmDelete = (id: string) => {
     Alert.alert(t.history.deleteConfirmTitle, t.history.deleteConfirmBody, [
@@ -120,15 +155,266 @@ export function HistoryScreen({
     };
   };
 
+  const inputTypeOptions: ReadonlyArray<{
+    key: 'all' | ContentInputType;
+    label: string;
+  }> = [
+    { key: 'all', label: t.history.filterAll },
+    { key: 'audio', label: t.history.typeAudio },
+    { key: 'text', label: t.history.typeText },
+    { key: 'image', label: t.history.typeImage }
+  ];
+
+  const langOptions: ReadonlyArray<{
+    key: 'all' | OutputLanguage;
+    label: string;
+  }> = [
+    { key: 'all', label: t.history.filterAll },
+    { key: 'vi', label: '🇻🇳 VI' },
+    { key: 'en', label: '🇦🇺 EN' }
+  ];
+
   return (
     <View style={styles.container}>
+      {items.length > 0 ? (
+        <View style={styles.searchSection}>
+          {/* Compact 1-row Search Bar + Filter Toggle */}
+          <View style={styles.searchRow}>
+            <View style={styles.searchInputWrap}>
+              <Ionicons
+                name="search-outline"
+                size={16}
+                color={THEME.textMuted}
+              />
+              <TextInput
+                style={styles.searchInput}
+                value={filters.query}
+                onChangeText={(text) =>
+                  setFilters((prev) => ({ ...prev, query: text }))
+                }
+                placeholder={t.history.searchPlaceholder}
+                placeholderTextColor={THEME.textMuted}
+                returnKeyType="search"
+                autoCorrect={false}
+                autoCapitalize="none"
+                accessibilityLabel={t.history.searchPlaceholder}
+              />
+              {filters.query.length > 0 ? (
+                <TouchableOpacity
+                  onPress={() =>
+                    setFilters((prev) => ({ ...prev, query: '' }))
+                  }
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.history.clearSearchLabel}
+                >
+                  <Ionicons
+                    name="close-circle"
+                    size={17}
+                    color={THEME.textSecondary}
+                  />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.filterToggleBtn,
+                (filterPanelOpen || activeFilterCount > 0) &&
+                  styles.filterToggleBtnActive
+              ]}
+              onPress={() => setFilterPanelOpen((prev) => !prev)}
+              activeOpacity={0.78}
+              accessibilityRole="button"
+              accessibilityLabel={t.history.filterBtn}
+            >
+              <Ionicons
+                name="options-outline"
+                size={15}
+                color={
+                  filterPanelOpen || activeFilterCount > 0
+                    ? THEME.white
+                    : THEME.accent
+                }
+              />
+              <Text
+                style={[
+                  styles.filterToggleText,
+                  (filterPanelOpen || activeFilterCount > 0) &&
+                    styles.filterToggleTextActive
+                ]}
+                numberOfLines={1}
+              >
+                {activeFilterCount > 0
+                  ? `${t.history.filterBtn} (${activeFilterCount})`
+                  : t.history.filterBtn}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Collapsible Filter Panel (takes 0px when collapsed) */}
+          {filterPanelOpen ? (
+            <View style={styles.filterPanel}>
+              {/* Input Type filter */}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterGroupLabel}>
+                  {t.history.filterTypeLabel}
+                </Text>
+                <View style={styles.filterChipWrap}>
+                  {inputTypeOptions.map((opt) => {
+                    const active = filters.inputType === opt.key;
+                    return (
+                      <TouchableOpacity
+                        key={opt.key}
+                        style={[
+                          styles.filterChip,
+                          active && styles.filterChipActive
+                        ]}
+                        onPress={() =>
+                          setFilters((prev) => ({
+                            ...prev,
+                            inputType: opt.key
+                          }))
+                        }
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            active && styles.filterChipTextActive
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Language filter */}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterGroupLabel}>
+                  {t.history.filterLangLabel}
+                </Text>
+                <View style={styles.filterChipWrap}>
+                  {langOptions.map((opt) => {
+                    const active = filters.outputLanguage === opt.key;
+                    return (
+                      <TouchableOpacity
+                        key={opt.key}
+                        style={[
+                          styles.filterChip,
+                          active && styles.filterChipActive
+                        ]}
+                        onPress={() =>
+                          setFilters((prev) => ({
+                            ...prev,
+                            outputLanguage: opt.key
+                          }))
+                        }
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            active && styles.filterChipTextActive
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Writing Style filter */}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterGroupLabel}>
+                  {t.history.filterStyleLabel}
+                </Text>
+                <View style={styles.filterChipWrap}>
+                  {(
+                    [
+                      { key: 'all' as const, label: t.history.filterAll },
+                      ...WRITING_STYLE_OPTIONS.map((opt) => ({
+                        key: opt.key as WritingStyle,
+                        label: getWritingStyleLabel(opt.key, uiLang)
+                      }))
+                    ] as ReadonlyArray<{
+                      key: 'all' | WritingStyle;
+                      label: string;
+                    }>
+                  ).map((opt) => {
+                    const active = filters.writingStyle === opt.key;
+                    return (
+                      <TouchableOpacity
+                        key={opt.key}
+                        style={[
+                          styles.filterChip,
+                          active && styles.filterChipActive
+                        ]}
+                        onPress={() =>
+                          setFilters((prev) => ({
+                            ...prev,
+                            writingStyle: opt.key
+                          }))
+                        }
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            active && styles.filterChipTextActive
+                          ]}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          {/* Result count + quick Clear Filters link while searching/filtering */}
+          {isSearchingOrFiltering ? (
+            <View style={styles.resultMetaRow}>
+              <Text style={styles.resultCountText}>
+                {t.history.resultsCount(filteredItems.length)}
+              </Text>
+              <TouchableOpacity
+                onPress={handleResetFilters}
+                hitSlop={6}
+                accessibilityRole="button"
+              >
+                <Text style={styles.clearInlineLink}>
+                  {t.history.clearFiltersBtn}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
       <SectionList
         sections={sections}
         keyExtractor={(item) => item.id}
         stickySectionHeadersEnabled
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={
-          items.length === 0 ? styles.emptyList : styles.listContent
+          sections.length === 0 ? styles.emptyList : styles.listContent
         }
         refreshControl={
           <RefreshControl
@@ -138,15 +424,39 @@ export function HistoryScreen({
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Ionicons
-              name="document-text-outline"
-              size={44}
-              color={THEME.textMuted}
-            />
-            <Text style={styles.emptyTitle}>{t.history.emptyTitle}</Text>
-            <Text style={styles.emptySubtitle}>{t.history.emptySubtitle}</Text>
-          </View>
+          items.length > 0 && isSearchingOrFiltering ? (
+            <View style={styles.emptyBox}>
+              <Ionicons
+                name="search-outline"
+                size={40}
+                color={THEME.textMuted}
+              />
+              <Text style={styles.emptyTitle}>{t.history.noResultsTitle}</Text>
+              <Text style={styles.emptySubtitle}>
+                {t.history.noResultsSubtitle}
+              </Text>
+              <TouchableOpacity
+                style={styles.clearFiltersBtn}
+                onPress={handleResetFilters}
+                accessibilityRole="button"
+              >
+                <Ionicons name="refresh" size={15} color={THEME.white} />
+                <Text style={styles.clearFiltersBtnText}>
+                  {t.history.clearFiltersBtn}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <Ionicons
+                name="document-text-outline"
+                size={44}
+                color={THEME.textMuted}
+              />
+              <Text style={styles.emptyTitle}>{t.history.emptyTitle}</Text>
+              <Text style={styles.emptySubtitle}>{t.history.emptySubtitle}</Text>
+            </View>
+          )
         }
         renderSectionHeader={({ section }) => (
           <View style={styles.sectionHeader}>
@@ -288,6 +598,117 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 2
   },
+  searchSection: {
+    gap: 8,
+    marginBottom: 4
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  searchInputWrap: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 6
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    color: THEME.textPrimary,
+    fontSize: 13,
+    paddingVertical: 0
+  },
+  filterToggleBtn: {
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 6
+  },
+  filterToggleBtnActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary
+  },
+  filterToggleText: {
+    color: THEME.accent,
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  filterToggleTextActive: {
+    color: THEME.white
+  },
+  filterPanel: {
+    backgroundColor: THEME.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    padding: 11,
+    gap: 9
+  },
+  filterGroup: {
+    gap: 5
+  },
+  filterGroupLabel: {
+    color: THEME.textMuted,
+    fontSize: 11,
+    fontWeight: '700'
+  },
+  filterChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6
+  },
+  filterChip: {
+    backgroundColor: THEME.surfaceElevated,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5
+  },
+  filterChipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary
+  },
+  filterChipText: {
+    color: THEME.textSecondary,
+    fontSize: 11,
+    fontWeight: '700'
+  },
+  filterChipTextActive: {
+    color: THEME.white
+  },
+  resultMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2
+  },
+  resultCountText: {
+    color: THEME.textSecondary,
+    fontSize: 12,
+    fontWeight: '600'
+  },
+  clearInlineLink: {
+    color: THEME.accent,
+    fontSize: 12,
+    fontWeight: '700'
+  },
   listContent: {
     paddingBottom: 40
   },
@@ -304,13 +725,29 @@ const styles = StyleSheet.create({
   emptyTitle: {
     color: THEME.textPrimary,
     fontSize: 17,
-    fontWeight: '700'
+    fontWeight: '700',
+    textAlign: 'center'
   },
   emptySubtitle: {
     color: THEME.textSecondary,
-    fontSize: 14,
+    fontSize: 13,
     textAlign: 'center',
-    lineHeight: 20
+    lineHeight: 19
+  },
+  clearFiltersBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: THEME.primary,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    marginTop: 4
+  },
+  clearFiltersBtnText: {
+    color: THEME.white,
+    fontSize: 13,
+    fontWeight: '700'
   },
   sectionHeader: {
     flexDirection: 'row',
