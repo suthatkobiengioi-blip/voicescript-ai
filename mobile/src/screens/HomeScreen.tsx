@@ -690,7 +690,7 @@ export function HomeScreen({
                 >
                   <Ionicons
                     name={opt.icon}
-                    size={13}
+                    size={12}
                     color={active ? THEME.white : THEME.accent}
                   />
                   <Text
@@ -699,6 +699,8 @@ export function HomeScreen({
                       active && styles.styleChipTextActive
                     ]}
                     numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
                     ellipsizeMode="tail"
                   >
                     {label}
@@ -1045,7 +1047,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
     paddingVertical: 8,
-    paddingHorizontal: 11,
+    paddingHorizontal: 9,
     gap: 6
   },
   styleChipsGrid: {
@@ -1055,12 +1057,12 @@ const styles = StyleSheet.create({
     rowGap: 6
   },
   styleChip: {
-    width: '48.8%',
+    width: '49%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
+    gap: 4,
+    paddingHorizontal: 7,
     paddingVertical: 6,
     borderRadius: 10,
     backgroundColor: THEME.surfaceElevated,
@@ -1073,7 +1075,7 @@ const styles = StyleSheet.create({
   },
   styleChipText: {
     color: THEME.textSecondary,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     flexShrink: 1
   },
