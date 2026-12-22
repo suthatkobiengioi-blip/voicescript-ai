@@ -5,7 +5,9 @@ import {
   filterHistoryItems,
   hasActiveHistoryQueryOrFilters,
   normalizeSearchText,
-  parseSearchQuery
+  parseSearchQuery,
+  shouldCaptureFilterSwipeUp,
+  shouldDismissFilterSwipeUp
 } from '../services/historySearch';
 import { GeneratedScriptItem } from '../types/models';
 
@@ -288,5 +290,23 @@ describe('historySearch — diacritic-insensitive, exact phrase, and multi-facet
         query: '30/02/2026'
       })
     ).toEqual([]);
+  });
+
+  it('captures only vertical upward drags on the filter panel and dismisses past swipe thresholds', () => {
+    // Taps, tiny jitter, horizontal swipes, and downward drags must NOT hijack chip taps
+    expect(shouldCaptureFilterSwipeUp(0, 0)).toBe(false);
+    expect(shouldCaptureFilterSwipeUp(2, -8)).toBe(false);
+    expect(shouldCaptureFilterSwipeUp(25, -15)).toBe(false);
+    expect(shouldCaptureFilterSwipeUp(0, 20)).toBe(false);
+
+    // Genuine upward vertical swipe captures
+    expect(shouldCaptureFilterSwipeUp(4, -14)).toBe(true);
+    expect(shouldCaptureFilterSwipeUp(-6, -24)).toBe(true);
+
+    // Dismiss triggers on dy < -30 or upward velocity vy < -0.35
+    expect(shouldDismissFilterSwipeUp(-18, -0.1)).toBe(false);
+    expect(shouldDismissFilterSwipeUp(-30, -0.35)).toBe(false);
+    expect(shouldDismissFilterSwipeUp(-31, 0)).toBe(true);
+    expect(shouldDismissFilterSwipeUp(-15, -0.45)).toBe(true);
   });
 });

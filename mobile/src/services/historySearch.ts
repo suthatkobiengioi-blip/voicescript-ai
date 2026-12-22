@@ -226,3 +226,20 @@ export function filterHistoryItems(
     return true;
   });
 }
+
+/**
+ * Returns true only when the user genuinely drags vertically upward (> 10px
+ * and strictly more vertical than horizontal), guaranteeing taps on filter
+ * chips inside the panel are never intercepted.
+ */
+export function shouldCaptureFilterSwipeUp(dx: number, dy: number): boolean {
+  return dy < -10 && Math.abs(dy) > Math.abs(dx);
+}
+
+/**
+ * Returns true when an upward swipe crosses the distance (dy < -30) or
+ * upward velocity (vy < -0.35) threshold to dismiss the collapsible filter panel.
+ */
+export function shouldDismissFilterSwipeUp(dy: number, vy: number): boolean {
+  return dy < -30 || vy < -0.35;
+}

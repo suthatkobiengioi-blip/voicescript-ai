@@ -1,6 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
+  LayoutAnimation,
+  PanResponder,
   RefreshControl,
   SectionList,
   StyleSheet,
@@ -27,7 +30,9 @@ import {
   DEFAULT_HISTORY_FILTERS,
   filterHistoryItems,
   hasActiveHistoryQueryOrFilters,
-  HistoryFilterCriteria
+  HistoryFilterCriteria,
+  shouldCaptureFilterSwipeUp,
+  shouldDismissFilterSwipeUp
 } from '../services/historySearch';
 import {
   getWritingStyleLabel,
@@ -62,6 +67,7 @@ interface HistoryScreenProps {
  * Master–Detail History Screen with instant Vietnamese-diacritic-insensitive search,
  * quoted exact-phrase search ("..."), and collapsible Type / Language / Writing Style filters:
  * - Compact search bar + Filter toggle directly below AppTopBar
+ * - Filter panel supports both tapping the Filter button and swiping up smoothly (PanResponder)
  * - Filtered records flow into `groupHistoryByLocalDate` (`dd/MM/yyyy` sticky headers)
  * - Tapping any compact 2-line row opens HistoryDetailModal (with full content, voice selector,
  *   Copy, Nghe Audio, Lưu Ảnh MP4, MP3, and Delete)
@@ -87,6 +93,60 @@ export function HistoryScreen({
     DEFAULT_HISTORY_FILTERS
   );
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const filterDragY = useRef(new Animated.Value(0)).current;
+
+  const closeFilterPanel = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    filterDragY.setValue(0);
+    setFilterPanelOpen(false);
+  }, [filterDragY]);
+
+  const toggleFilterPanel = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    filterDragY.setValue(0);
+    setFilterPanelOpen((prev) => !prev);
+  }, [filterDragY]);
+
+  const filterPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        // Never intercept initial taps so filter chips receive onPress cleanly
+        onStartShouldSetPanResponder: () => false,
+        onStartShouldSetPanResponderCapture: () => false,
+        onMoveShouldSetPanResponder: (_evt, gesture) =>
+          shouldCaptureFilterSwipeUp(gesture.dx, gesture.dy),
+        onPanResponderMove: (_evt, gesture) => {
+          filterDragY.setValue(Math.min(0, gesture.dy));
+        },
+        onPanResponderRelease: (_evt, gesture) => {
+          if (shouldDismissFilterSwipeUp(gesture.dy, gesture.vy)) {
+            closeFilterPanel();
+          } else {
+            Animated.spring(filterDragY, {
+              toValue: 0,
+              useNativeDriver: true,
+              speed: 24,
+              bounciness: 6
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(filterDragY, {
+            toValue: 0,
+            useNativeDriver: true,
+            speed: 24,
+            bounciness: 6
+          }).start();
+        }
+      }),
+    [closeFilterPanel, filterDragY]
+  );
+
+  const filterPanelOpacity = filterDragY.interpolate({
+    inputRange: [-80, 0],
+    outputRange: [0.45, 1],
+    extrapolate: 'clamp'
+  });
 
   const activeFilterCount = useMemo(
     () => countActiveHistoryFilters(filters),
@@ -117,7 +177,7 @@ export function HistoryScreen({
 
   const handleResetFilters = () => {
     setFilters(DEFAULT_HISTORY_FILTERS);
-    setFilterPanelOpen(false);
+    closeFilterPanel();
   };
 
   const confirmDelete = (id: string) => {
@@ -223,9 +283,10 @@ export function HistoryScreen({
                 (filterPanelOpen || activeFilterCount > 0) &&
                   styles.filterToggleBtnActive
               ]}
-              onPress={() => setFilterPanelOpen((prev) => !prev)}
+              onPress={toggleFilterPanel}
               activeOpacity={0.78}
               accessibilityRole="button"
+              accessibilityState={{ expanded: filterPanelOpen }}
               accessibilityLabel={t.history.filterBtn}
             >
               <Ionicons
@@ -252,9 +313,18 @@ export function HistoryScreen({
             </TouchableOpacity>
           </View>
 
-          {/* Collapsible Filter Panel (takes 0px when collapsed) */}
+          {/* Collapsible Filter Panel — toggle via button OR swipe up smoothly */}
           {filterPanelOpen ? (
-            <View style={styles.filterPanel}>
+            <Animated.View
+              {...filterPanResponder.panHandlers}
+              style={[
+                styles.filterPanel,
+                {
+                  transform: [{ translateY: filterDragY }],
+                  opacity: filterPanelOpacity
+                }
+              ]}
+            >
               {/* Input Type filter */}
               <View style={styles.filterGroup}>
                 <Text style={styles.filterGroupLabel}>
@@ -384,7 +454,19 @@ export function HistoryScreen({
                   })}
                 </View>
               </View>
-            </View>
+
+              {/* Subtle bottom drag handle pill (swipe up or tap to collapse) */}
+              <TouchableOpacity
+                style={styles.dragHandleArea}
+                onPress={closeFilterPanel}
+                activeOpacity={0.7}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={t.history.closeDetail}
+              >
+                <View style={styles.dragHandlePill} />
+              </TouchableOpacity>
+            </Animated.View>
           ) : null}
 
           {/* Result count + quick Clear Filters link while searching/filtering */}
@@ -413,6 +495,11 @@ export function HistoryScreen({
         stickySectionHeadersEnabled
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={() => {
+          if (filterPanelOpen) {
+            closeFilterPanel();
+          }
+        }}
         contentContainerStyle={
           sections.length === 0 ? styles.emptyList : styles.listContent
         }
@@ -668,8 +755,22 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: THEME.border,
-    padding: 11,
+    paddingHorizontal: 11,
+    paddingTop: 11,
+    paddingBottom: 6,
     gap: 9
+  },
+  dragHandleArea: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 4,
+    paddingBottom: 4
+  },
+  dragHandlePill: {
+    width: 38,
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(148, 163, 184, 0.45)'
   },
   filterGroup: {
     gap: 5
