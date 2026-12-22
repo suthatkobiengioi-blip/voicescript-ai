@@ -11,7 +11,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { AdSlotInlineCard } from '../components/AdSlotInlineCard';
 import { HistoryDetailModal } from '../components/HistoryDetailModal';
-import { ProVoiceSelector } from '../components/ProVoiceSelector';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { shouldShowInlineHistoryAd } from '../services/adService';
@@ -47,11 +46,13 @@ interface HistoryScreenProps {
 
 /**
  * Master–Detail History Screen:
- * - Groups records by local calendar date (`dd/MM/yyyy`) using sticky SectionList headers
- * - Keeps the AI Voice Selector compact/collapsible so the date-grouped list stays prominent
- * - Each compact row displays 1–2 concise lines (meta + 1-line HOOK + confirmed delete)
- * - Tapping a record opens HistoryDetailModal with full HOOK/Body/Closing, Social Post,
- *   and non-truncating Copy / Nghe Audio / Lưu Ảnh (MP4) / MP3 / Xóa actions
+ * - Opens directly into the date-grouped SectionList (`dd/MM/yyyy` sticky headers)
+ *   right below AppTopBar without a voice-selector accordion taking up list space
+ *   (voice selection remains available inside HistoryDetailModal)
+ * - Each compact row displays 2 clean lines (meta with non-truncating style pill +
+ *   1-line HOOK + confirmed delete)
+ * - Tapping any row opens HistoryDetailModal with full HOOK/Body/Closing, Social Post,
+ *   Copy, Nghe Audio, Lưu Ảnh (MP4), MP3, and Delete actions
  * - Preserves AdMob policy: hidden for PRO/UNLIMITED/ADMIN, inline card after 1st item
  *   for FREE accounts with >= 2 records
  */
@@ -69,7 +70,6 @@ export function HistoryScreen({
   onDeleteItem
 }: HistoryScreenProps) {
   const t = getStrings(uiLang);
-  const [voiceExpanded, setVoiceExpanded] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
 
   const sections = useMemo<HistoryDateSection<GeneratedScriptItem>[]>(
@@ -84,18 +84,6 @@ export function HistoryScreen({
     () => items.find((entry) => entry.id === selectedItemId) ?? null,
     [items, selectedItemId]
   );
-
-  const activeGenderLabel =
-    voicePreference.gender === 'male'
-      ? t.voiceSelector.male
-      : t.voiceSelector.female;
-  const activeRegionLabel =
-    voicePreference.region === 'south'
-      ? t.voiceSelector.south
-      : t.voiceSelector.north;
-  const activeVoiceSummary = isPro
-    ? `${activeGenderLabel} • ${activeRegionLabel}`
-    : t.voiceSelector.standardBadge;
 
   const confirmDelete = (id: string) => {
     Alert.alert(t.history.deleteConfirmTitle, t.history.deleteConfirmBody, [
@@ -139,55 +127,6 @@ export function HistoryScreen({
         keyExtractor={(item) => item.id}
         stickySectionHeadersEnabled
         showsVerticalScrollIndicator={false}
-        ListHeaderComponent={
-          items.length > 0 ? (
-            <View style={styles.voiceAccordionWrap}>
-              <TouchableOpacity
-                style={styles.voiceBar}
-                onPress={() => setVoiceExpanded((prev) => !prev)}
-                activeOpacity={0.75}
-                accessibilityRole="button"
-                accessibilityLabel={`${t.history.voiceToggleLabel}: ${activeVoiceSummary}`}
-              >
-                <View style={styles.voiceBarLeft}>
-                  <Ionicons
-                    name={isPro ? 'sparkles' : 'volume-medium-outline'}
-                    size={15}
-                    color={isPro ? '#FBBF24' : THEME.accent}
-                  />
-                  <Text
-                    style={styles.voiceBarLabel}
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
-                  >
-                    {t.history.voiceToggleLabel}:{' '}
-                    <Text style={styles.voiceBarValue}>
-                      {activeVoiceSummary}
-                    </Text>
-                  </Text>
-                </View>
-                <Ionicons
-                  name={voiceExpanded ? 'chevron-up' : 'chevron-down'}
-                  size={16}
-                  color={THEME.textSecondary}
-                />
-              </TouchableOpacity>
-
-              {voiceExpanded ? (
-                <View style={styles.voicePanelWrap}>
-                  <ProVoiceSelector
-                    uiLang={uiLang}
-                    isPro={isPro}
-                    voicePreference={voicePreference}
-                    onChangeVoicePreference={onChangeVoicePreference}
-                    onOpenUpgrade={onOpenUpgrade}
-                    compact
-                  />
-                </View>
-              ) : null}
-            </View>
-          ) : undefined
-        }
         contentContainerStyle={
           items.length === 0 ? styles.emptyList : styles.listContent
         }
@@ -245,7 +184,7 @@ export function HistoryScreen({
                 accessibilityRole="button"
                 accessibilityLabel={hookPreview}
               >
-                {/* Line 1: Language + Style + Type + Local Time + Confirmed Delete */}
+                {/* Line 1: Language + Style (full label) + Type + Local Time + Confirmed Delete */}
                 <View style={styles.itemTopLine}>
                   <View style={styles.itemMetaLeft}>
                     <Text style={styles.langFlag}>
@@ -257,6 +196,8 @@ export function HistoryScreen({
                         <Text
                           style={styles.styleTagText}
                           numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
                           ellipsizeMode="tail"
                         >
                           {getWritingStyleLabel(item.writingStyle, uiLang)}
@@ -345,7 +286,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.bg,
     paddingHorizontal: 16,
-    paddingTop: 4
+    paddingTop: 2
   },
   listContent: {
     paddingBottom: 40
@@ -371,47 +312,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20
   },
-  voiceAccordionWrap: {
-    marginBottom: 8
-  },
-  voiceBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: THEME.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    paddingHorizontal: 12,
-    paddingVertical: 9
-  },
-  voiceBarLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    flex: 1,
-    minWidth: 0
-  },
-  voiceBarLabel: {
-    color: THEME.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-    flexShrink: 1
-  },
-  voiceBarValue: {
-    color: THEME.textPrimary,
-    fontWeight: '700'
-  },
-  voicePanelWrap: {
-    marginTop: 8
-  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: THEME.bg,
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 7,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: 'rgba(148, 163, 184, 0.2)',
@@ -457,12 +363,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8
+    gap: 6
   },
   itemMetaLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     flex: 1,
     minWidth: 0
   },
@@ -474,9 +380,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(129, 140, 248, 0.4)',
     borderRadius: 999,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    maxWidth: 118
+    flexShrink: 1
   },
   styleTagText: {
     color: '#C7D2FE',
@@ -489,8 +395,9 @@ const styles = StyleSheet.create({
     gap: 3,
     backgroundColor: THEME.surfaceElevated,
     borderRadius: 999,
-    paddingHorizontal: 7,
-    paddingVertical: 2
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    flexShrink: 0
   },
   typeTagText: {
     color: THEME.textSecondary,
@@ -501,7 +408,8 @@ const styles = StyleSheet.create({
     color: THEME.textMuted,
     fontSize: 11,
     fontWeight: '600',
-    fontVariant: ['tabular-nums']
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0
   },
   deleteIconBtn: {
     padding: 3
