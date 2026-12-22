@@ -3,7 +3,8 @@ import {
   GeneratedScriptItem,
   MonthlyQuotaRecord,
   PlanTier,
-  UserAccount
+  UserAccount,
+  UserTwoFactorRecord
 } from '../types/domain';
 import {
   QuotaReservationResult,
@@ -31,6 +32,10 @@ export class FirestoreStorageRepository implements StorageRepository {
 
   private scriptsCol(uid: string) {
     return this.userDoc(uid).collection('scripts');
+  }
+
+  private twoFactorDoc(uid: string) {
+    return this.userDoc(uid).collection('security').doc('two_factor');
   }
 
   async getUser(uid: string): Promise<UserAccount | null> {
@@ -194,13 +199,36 @@ export class FirestoreStorageRepository implements StorageRepository {
     return true;
   }
 
+  async getTwoFactorRecord(uid: string): Promise<UserTwoFactorRecord | null> {
+    const snap = await this.twoFactorDoc(uid).get();
+    if (!snap.exists) return null;
+    return snap.data() as UserTwoFactorRecord;
+  }
+
+  async saveTwoFactorRecord(
+    record: UserTwoFactorRecord
+  ): Promise<UserTwoFactorRecord> {
+    const normalized: UserTwoFactorRecord = {
+      ...record,
+      email: record.email.trim().toLowerCase()
+    };
+    await this.twoFactorDoc(record.uid).set(normalized);
+    return normalized;
+  }
+
+  async deleteTwoFactorRecord(uid: string): Promise<void> {
+    await this.twoFactorDoc(uid).delete();
+  }
+
   async deleteAllUserData(uid: string): Promise<void> {
     const scriptsSnap = await this.scriptsCol(uid).get();
     const quotasSnap = await this.userDoc(uid).collection('quotas').get();
+    const securitySnap = await this.userDoc(uid).collection('security').get();
 
     const batch = this.db.batch();
     scriptsSnap.docs.forEach((doc) => batch.delete(doc.ref));
     quotasSnap.docs.forEach((doc) => batch.delete(doc.ref));
+    securitySnap.docs.forEach((doc) => batch.delete(doc.ref));
     batch.delete(this.userDoc(uid));
     batch.set(this.db.collection('deleted_users').doc(uid), {
       deletedAt: new Date().toISOString()

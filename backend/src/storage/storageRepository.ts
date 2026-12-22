@@ -2,7 +2,8 @@ import {
   GeneratedScriptItem,
   MonthlyQuotaRecord,
   PlanTier,
-  UserAccount
+  UserAccount,
+  UserTwoFactorRecord
 } from '../types/domain';
 
 export interface QuotaReservationResult {
@@ -38,6 +39,12 @@ export interface StorageRepository {
   listScripts(uid: string, limit?: number): Promise<GeneratedScriptItem[]>;
   getScript(uid: string, scriptId: string): Promise<GeneratedScriptItem | null>;
   deleteScript(uid: string, scriptId: string): Promise<boolean>;
+
+  getTwoFactorRecord(uid: string): Promise<UserTwoFactorRecord | null>;
+  saveTwoFactorRecord(
+    record: UserTwoFactorRecord
+  ): Promise<UserTwoFactorRecord>;
+  deleteTwoFactorRecord(uid: string): Promise<void>;
 
   deleteAllUserData(uid: string): Promise<void>;
 }

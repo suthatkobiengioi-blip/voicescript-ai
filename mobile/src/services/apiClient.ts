@@ -7,6 +7,11 @@ import {
   PlanTier,
   QuotaSnapshot,
   SessionResponse,
+  TotpSetupResponse,
+  TotpVerifyEnrollResponse,
+  TwoFactorAccountStatus,
+  TwoFactorChallengeResponse,
+  TwoFactorDisableResponse,
   UserAccount,
   VoiceGender,
   VoiceRegion,
@@ -86,10 +91,67 @@ export class VoiceScriptApiClient {
   async getMe(): Promise<{
     user: UserAccount;
     quota: QuotaSnapshot;
+    twoFactor?: TwoFactorAccountStatus;
     legal: LegalLinks;
   }> {
     const res = await fetch(`${this.baseUrl}/api/me`, {
       headers: this.authHeaders()
+    });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async getTwoFactorStatus(): Promise<{ twoFactor: TwoFactorAccountStatus }> {
+    const res = await fetch(`${this.baseUrl}/api/auth/2fa/status`, {
+      headers: this.authHeaders()
+    });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async setupTotp2FA(): Promise<TotpSetupResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/2fa/totp/setup`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...this.authHeaders()
+      }
+    });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async verifyEnrollTotp2FA(code: string): Promise<TotpVerifyEnrollResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/2fa/totp/verify-enroll`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...this.authHeaders()
+      },
+      body: JSON.stringify({ code })
+    });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async verifyTwoFactorChallenge(
+    code: string
+  ): Promise<TwoFactorChallengeResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/2fa/challenge`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...this.authHeaders()
+      },
+      body: JSON.stringify({ code })
+    });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async disableTwoFactor(code: string): Promise<TwoFactorDisableResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/2fa/disable`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...this.authHeaders()
+      },
+      body: JSON.stringify({ code })
     });
     return this.parseJsonOrThrow(res);
   }

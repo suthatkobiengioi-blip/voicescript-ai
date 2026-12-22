@@ -17,24 +17,26 @@ import { getStrings } from '../i18n/strings';
 import { formatQuotaStatusLabel } from '../services/quotaHelpers';
 import { matchesSettingsSearch } from '../services/settingsHelpers';
 import { openSystemLanguageSettings } from '../services/systemLanguageService';
+import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   LanguagePreferenceMode,
   LegalLinks,
   QuotaSnapshot,
-  TwoFactorSettings,
+  TwoFactorAccountStatus,
   UiLanguage,
   UserAccount
 } from '../types/models';
 
 interface SettingsScreenProps {
+  api: VoiceScriptApiClient;
   user: UserAccount;
   quota: QuotaSnapshot;
   legal: LegalLinks;
   uiLang: UiLanguage;
   languageMode: LanguagePreferenceMode;
-  twoFactorSettings: TwoFactorSettings;
+  twoFactorStatus: TwoFactorAccountStatus;
   onChangeLanguageMode: (mode: LanguagePreferenceMode) => void;
-  onChangeTwoFactorSettings: (next: TwoFactorSettings) => void;
+  onChangeTwoFactorStatus: (next: TwoFactorAccountStatus) => void;
   onOpenUpgrade: () => void;
   onRestorePurchases: () => void;
   onSignOut: () => void;
@@ -42,14 +44,15 @@ interface SettingsScreenProps {
 }
 
 export function SettingsScreen({
+  api,
   user,
   quota,
   legal,
   uiLang,
   languageMode,
-  twoFactorSettings,
+  twoFactorStatus,
   onChangeLanguageMode,
-  onChangeTwoFactorSettings,
+  onChangeTwoFactorStatus,
   onOpenUpgrade,
   onRestorePurchases,
   onSignOut,
@@ -83,8 +86,8 @@ export function SettingsScreen({
 
   const currentLanguageLabel = uiLang === 'vi' ? 'Tiếng Việt' : 'English';
 
-  const securityStatusLabel = twoFactorSettings.enabled
-    ? `${t.settings.securityStatusEnabled} (${twoFactorSettings.method.toUpperCase()})`
+  const securityStatusLabel = twoFactorStatus.enabled
+    ? `${t.settings.securityStatusEnabled} (TOTP)`
     : t.settings.securityStatusDisabled;
 
   const visibility = useMemo(() => {
@@ -437,7 +440,7 @@ export function SettingsScreen({
                 <View
                   style={[
                     styles.statusBadge,
-                    twoFactorSettings.enabled
+                    twoFactorStatus.enabled
                       ? styles.statusBadgeOn
                       : styles.statusBadgeOff
                   ]}
@@ -445,13 +448,13 @@ export function SettingsScreen({
                   <Text
                     style={[
                       styles.statusBadgeText,
-                      twoFactorSettings.enabled
+                      twoFactorStatus.enabled
                         ? styles.statusBadgeTextOn
                         : styles.statusBadgeTextOff
                     ]}
                     numberOfLines={1}
                   >
-                    {twoFactorSettings.enabled
+                    {twoFactorStatus.enabled
                       ? t.settings.securityStatusEnabled
                       : t.settings.securityStatusDisabled}
                   </Text>
@@ -685,10 +688,12 @@ export function SettingsScreen({
 
       <TwoFactorModal
         visible={twoFactorModalOpen}
+        mode="manage"
+        api={api}
         uiLang={uiLang}
         userEmail={user.email}
-        settings={twoFactorSettings}
-        onSave={onChangeTwoFactorSettings}
+        status={twoFactorStatus}
+        onStatusUpdated={onChangeTwoFactorStatus}
         onClose={() => setTwoFactorModalOpen(false)}
       />
 

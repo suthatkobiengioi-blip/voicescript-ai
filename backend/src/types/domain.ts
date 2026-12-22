@@ -85,6 +85,39 @@ export interface AiGenerationResult {
   modelUsed: string;
 }
 
+export type TwoFactorStatus = 'disabled' | 'pending' | 'enabled';
+
+export interface RecoveryCodeRecord {
+  id: string;
+  salt: string;
+  hash: string;
+  usedAt: string | null;
+}
+
+export interface UserTwoFactorRecord {
+  uid: string;
+  email: string;
+  status: TwoFactorStatus;
+  method: 'totp';
+  encryptedSecret: string | null;
+  pendingEncryptedSecret?: string | null;
+  recoveryCodes: RecoveryCodeRecord[];
+  lastUsedTotpStep?: number | null;
+  enrolledAt?: string | null;
+  updatedAt: string;
+}
+
+export interface TwoFactorPublicStatus {
+  enabled: boolean;
+  status: TwoFactorStatus;
+  method: 'totp';
+  recoveryCodesRemaining: number;
+  enrolledAt: string | null;
+  updatedAt: string | null;
+  authMode: 'local' | 'firebase';
+  appleSignInReady: boolean;
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'ACCOUNT_DELETED'
@@ -94,5 +127,12 @@ export type ApiErrorCode =
   | 'QUOTA_EXCEEDED'
   | 'RATE_LIMITED'
   | 'AI_PROCESSING_FAILED'
+  | 'TWO_FACTOR_REQUIRED'
+  | 'TWO_FACTOR_INVALID_CODE'
+  | 'TWO_FACTOR_NOT_ENABLED'
+  | 'TWO_FACTOR_ALREADY_ENABLED'
+  | 'TWO_FACTOR_SETUP_REQUIRED'
+  | 'TWO_FACTOR_RATE_LIMITED'
+  | 'APPLE_SIGN_IN_NOT_CONFIGURED'
   | 'NOT_FOUND'
   | 'INTERNAL_ERROR';

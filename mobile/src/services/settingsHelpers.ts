@@ -1,5 +1,6 @@
 import {
   LanguagePreferenceMode,
+  TwoFactorAccountStatus,
   TwoFactorMethod,
   TwoFactorSettings,
   UiLanguage
@@ -11,6 +12,17 @@ export const DEFAULT_LANGUAGE_MODE: LanguagePreferenceMode = 'vi';
 export const DEFAULT_TWO_FACTOR_SETTINGS: TwoFactorSettings = {
   enabled: false,
   method: 'totp'
+};
+
+export const DEFAULT_TWO_FACTOR_ACCOUNT_STATUS: TwoFactorAccountStatus = {
+  enabled: false,
+  status: 'disabled',
+  method: 'totp',
+  recoveryCodesRemaining: 0,
+  enrolledAt: null,
+  updatedAt: null,
+  authMode: 'local',
+  appleSignInReady: false
 };
 
 const VALID_TWO_FACTOR_METHODS: readonly TwoFactorMethod[] = [
@@ -60,6 +72,55 @@ export function resolveEffectiveUiLanguage(
     return mode;
   }
   return systemLang;
+}
+
+/**
+ * Builds an isolated, SecureStore-safe key per account (uid + normalized email)
+ * so cached 2FA status metadata is strictly isolated across accounts on the same device.
+ */
+export function buildAccountTwoFactorStorageKey(account: {
+  uid?: string | null;
+  email?: string | null;
+}): string {
+  const uidPart = (account.uid ?? '').trim();
+  const emailPart = (account.email ?? '').trim().toLowerCase();
+  const rawIdentity = uidPart || emailPart || 'anonymous';
+  const sanitized = rawIdentity
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .slice(0, 64);
+  return `toorex_2fa_status_${sanitized}`;
+}
+
+/**
+ * Safely normalizes server-backed TwoFactorAccountStatus metadata.
+ */
+export function normalizeTwoFactorAccountStatus(
+  raw?: Partial<TwoFactorAccountStatus> | null
+): TwoFactorAccountStatus {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_TWO_FACTOR_ACCOUNT_STATUS };
+  }
+  const status =
+    raw.status === 'enabled' || raw.status === 'pending'
+      ? raw.status
+      : raw.enabled
+        ? 'enabled'
+        : 'disabled';
+  return {
+    enabled: status === 'enabled',
+    status,
+    method: 'totp',
+    recoveryCodesRemaining:
+      typeof raw.recoveryCodesRemaining === 'number' &&
+      raw.recoveryCodesRemaining >= 0
+        ? Math.floor(raw.recoveryCodesRemaining)
+        : 0,
+    enrolledAt: typeof raw.enrolledAt === 'string' ? raw.enrolledAt : null,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
+    authMode: raw.authMode === 'firebase' ? 'firebase' : 'local',
+    appleSignInReady: Boolean(raw.appleSignInReady)
+  };
 }
 
 /**

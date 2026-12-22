@@ -199,23 +199,55 @@ export const STRINGS = {
       freeAdsNotice: 'Gói Miễn phí hiển thị quảng cáo nhẹ. Nâng cấp Pro để trải nghiệm 100% không quảng cáo.',
       twoFactorModal: {
         title: 'Xác thực hai yếu tố (2FA)',
+        challengeGateTitle: 'Xác minh đăng nhập 2FA',
+        challengeGateSubtitle:
+          'Tài khoản này đã bật 2FA. Nhập mã TOTP 6 số từ ứng dụng xác thực hoặc một Mã khôi phục (Recovery Code) để tiếp tục.',
         subtitle:
-          'Tăng cường lớp bảo vệ tài khoản và đồng bộ tùy chọn bảo mật cùng phương thức đăng nhập hiện tại của bạn.',
+          'Bảo vệ từng tài khoản riêng biệt bằng mã TOTP 6 số (Authenticator) và 8 Mã khôi phục dùng 1 lần được mã hóa trên máy chủ.',
+        envBadgeLocal:
+          'Expo Go • AUTH_MODE=local • Sign in with Apple (Mốc 2 chưa bật production)',
+        envBadgeFirebase: 'Firebase Auth • 2FA theo tài khoản đang hoạt động',
         accountLabel: 'Tài khoản áp dụng',
         statusLabel: 'Trạng thái 2FA',
-        enableToggleLabel: 'Bật xác thực hai yếu tố (2FA)',
-        enableToggleHint:
-          'Lưu tùy chọn bảo vệ 2FA trên thiết bị này mà không làm gián đoạn phiên đăng nhập hiện tại.',
-        methodSectionLabel: 'Phương thức ưu tiên',
-        methodTotpTitle: 'Ứng dụng xác thực (TOTP)',
-        methodTotpDesc: 'Google Authenticator, Apple Passwords, 1Password hoặc Authy.',
-        methodPasskeyTitle: 'Passkey / Face ID',
-        methodPasskeyDesc: 'Đồng bộ khóa bảo mật qua iCloud Keychain hoặc thiết bị tin cậy.',
-        methodSmsTitle: 'Mã xác minh SMS',
-        methodSmsDesc: 'Nhận mã 6 chữ số dự phòng qua số điện thoại liên kết tài khoản.',
-        compatibilityNote:
-          'Lưu ý tương thích: Tài khoản đăng nhập hiện tại vẫn hoạt động bình thường. Nếu bạn dùng Gmail/Apple ID, hãy đồng thời bật 2-Step Verification trong cài đặt tài khoản gốc để bảo vệ toàn diện.',
-        saveBtn: 'Lưu cấu hình bảo mật',
+        recoveryRemainingLabel: 'Mã khôi phục còn lại',
+        startSetupBtn: 'Thiết lập TOTP (Bật 2FA)',
+        regenerateSetupBtn: 'Tạo lại khóa bí mật mới',
+        setupStepTitle: 'Bước 1: Thêm khóa vào ứng dụng Authenticator',
+        setupStepHint:
+          'Mở Google Authenticator, Apple Passwords, 1Password hoặc Authy → Thêm tài khoản → Nhập khóa thiết lập thủ công bên dưới:',
+        manualKeyLabel: 'Khóa bí mật (Manual Key)',
+        copyKeyBtn: 'Sao chép khóa',
+        copiedKeyBtn: 'Đã chép khóa!',
+        copyUriBtn: 'Sao chép otpauth://',
+        copiedUriBtn: 'Đã chép URI!',
+        verifyStepTitle: 'Bước 2: Nhập mã 6 số để xác nhận bật 2FA',
+        totpCodePlaceholder: 'Nhập mã 6 số (VD: 123456)',
+        verifyEnableBtn: 'Xác nhận & Bật 2FA',
+        recoveryTitle: 'Lưu 8 Mã khôi phục dùng 1 lần',
+        recoveryWarning:
+          '8 mã này chỉ hiển thị DUY NHẤT 1 LẦN ngay lúc bật 2FA. Mỗi mã chỉ dùng được 1 lần nếu bạn mất ứng dụng Authenticator.',
+        copyAllCodesBtn: 'Sao chép cả 8 mã khôi phục',
+        copiedAllCodesBtn: 'Đã chép cả 8 mã!',
+        savedCodesDoneBtn: 'Tôi đã lưu an toàn — Hoàn tất',
+        testSectionTitle: 'Kiểm thử 2FA trực tiếp (Expo Go)',
+        testSectionHint:
+          'Nhập mã TOTP 6 số hiện tại hoặc 1 Mã khôi phục (XXXX-XXXX) để kiểm chứng xác thực thật với máy chủ.',
+        challengePlaceholder: 'Mã TOTP 6 số hoặc Recovery Code (XXXX-XXXX)',
+        verifyChallengeBtn: 'Kiểm tra mã 2FA',
+        unlockAccountBtn: 'Xác minh & Tiếp tục',
+        switchAccountBtn: 'Đăng xuất / Đổi tài khoản',
+        testSuccessTotp: 'Xác minh TOTP thành công!',
+        testSuccessRecovery:
+          'Xác minh bằng Mã khôi phục thành công (đã đánh dấu dùng 1 lần).',
+        disableSectionTitle: 'Tắt xác thực hai yếu tố (2FA)',
+        disableHint:
+          'Để đảm bảo an toàn, cần nhập mã TOTP 6 số hoặc 1 Mã khôi phục hợp lệ trước khi tắt 2FA.',
+        disableOpenBtn: 'Tắt 2FA cho tài khoản này',
+        disableConfirmBtn: 'Xác nhận tắt 2FA',
+        cancelDisableBtn: 'Hủy',
+        milestone2Note:
+          'Lộ trình Mốc 2: Sign in with Apple / Firebase Auth production được tách riêng và không ảnh hưởng tới luồng đăng nhập hiện tại.',
+        genericError: 'Không thể xử lý yêu cầu 2FA lúc này. Vui lòng thử lại.',
         closeBtn: 'Đóng'
       }
     },
@@ -480,23 +512,55 @@ export const STRINGS = {
       freeAdsNotice: 'Free plan displays light ads. Upgrade to Pro for a 100% ad-free experience.',
       twoFactorModal: {
         title: 'Two-Factor Authentication (2FA)',
+        challengeGateTitle: 'Verify 2FA Sign-In',
+        challengeGateSubtitle:
+          'This account has 2FA enabled. Enter your 6-digit authenticator TOTP code or a one-time Recovery Code to continue.',
         subtitle:
-          'Add an extra security layer and keep your 2FA preferences aligned with your current account sign-in.',
+          'Protect each account independently with a 6-digit TOTP authenticator and 8 single-use Recovery Codes encrypted on the server.',
+        envBadgeLocal:
+          'Expo Go • AUTH_MODE=local • Sign in with Apple (Milestone 2 pending production)',
+        envBadgeFirebase: 'Firebase Auth • Per-account 2FA active',
         accountLabel: 'Account',
         statusLabel: '2FA Status',
-        enableToggleLabel: 'Enable Two-Factor Authentication',
-        enableToggleHint:
-          'Saves your 2FA security preference on this device without interrupting your current sign-in session.',
-        methodSectionLabel: 'Preferred Method',
-        methodTotpTitle: 'Authenticator App (TOTP)',
-        methodTotpDesc: 'Google Authenticator, Apple Passwords, 1Password, or Authy.',
-        methodPasskeyTitle: 'Passkey / Face ID',
-        methodPasskeyDesc: 'Sync hardware-backed passkeys via iCloud Keychain or trusted devices.',
-        methodSmsTitle: 'SMS Verification Code',
-        methodSmsDesc: 'Receive a 6-digit fallback code via your account phone number.',
-        compatibilityNote:
-          'Compatibility note: Your current sign-in continues working seamlessly. For Gmail or Apple ID accounts, we also recommend enabling 2-Step Verification in your primary account settings.',
-        saveBtn: 'Save Security Settings',
+        recoveryRemainingLabel: 'Recovery codes remaining',
+        startSetupBtn: 'Set Up TOTP (Enable 2FA)',
+        regenerateSetupBtn: 'Generate New Secret Key',
+        setupStepTitle: 'Step 1: Add key to your Authenticator app',
+        setupStepHint:
+          'Open Google Authenticator, Apple Passwords, 1Password, or Authy → Add account → Enter this manual setup key:',
+        manualKeyLabel: 'Manual Secret Key',
+        copyKeyBtn: 'Copy Key',
+        copiedKeyBtn: 'Key Copied!',
+        copyUriBtn: 'Copy otpauth://',
+        copiedUriBtn: 'URI Copied!',
+        verifyStepTitle: 'Step 2: Enter 6-digit code to enable 2FA',
+        totpCodePlaceholder: 'Enter 6-digit code (e.g. 123456)',
+        verifyEnableBtn: 'Verify & Enable 2FA',
+        recoveryTitle: 'Save Your 8 One-Time Recovery Codes',
+        recoveryWarning:
+          'These 8 codes are shown ONLY ONCE right now. Each code works once if you ever lose access to your Authenticator app.',
+        copyAllCodesBtn: 'Copy All 8 Recovery Codes',
+        copiedAllCodesBtn: 'All 8 Codes Copied!',
+        savedCodesDoneBtn: 'I Saved Them Safely — Done',
+        testSectionTitle: 'Live 2FA Verification Test (Expo Go)',
+        testSectionHint:
+          'Enter your current 6-digit TOTP code or a Recovery Code (XXXX-XXXX) to test real server verification.',
+        challengePlaceholder: '6-digit TOTP or Recovery Code (XXXX-XXXX)',
+        verifyChallengeBtn: 'Verify 2FA Code',
+        unlockAccountBtn: 'Verify & Continue',
+        switchAccountBtn: 'Sign Out / Switch Account',
+        testSuccessTotp: 'TOTP verification succeeded!',
+        testSuccessRecovery:
+          'Recovery Code verified (marked as used once).',
+        disableSectionTitle: 'Disable Two-Factor Authentication',
+        disableHint:
+          'For account safety, enter a valid 6-digit TOTP code or unused Recovery Code before disabling 2FA.',
+        disableOpenBtn: 'Disable 2FA for this account',
+        disableConfirmBtn: 'Confirm Disable 2FA',
+        cancelDisableBtn: 'Cancel',
+        milestone2Note:
+          'Milestone 2 roadmap: Production Sign in with Apple / Firebase Auth is kept separate so your current sign-in flow stays intact.',
+        genericError: 'Could not complete 2FA request right now. Please try again.',
         closeBtn: 'Close'
       }
     },

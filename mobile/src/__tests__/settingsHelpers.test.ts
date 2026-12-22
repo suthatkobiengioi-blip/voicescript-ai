@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildAccountTwoFactorStorageKey,
+  DEFAULT_TWO_FACTOR_ACCOUNT_STATUS,
   DEFAULT_TWO_FACTOR_SETTINGS,
   isValidLanguageMode,
   matchesSettingsSearch,
+  normalizeTwoFactorAccountStatus,
   normalizeTwoFactorSettings,
   resolveEffectiveUiLanguage,
   resolveUiLanguageFromLocaleTag
@@ -49,7 +52,7 @@ describe('settingsHelpers', () => {
     });
   });
 
-  describe('normalizeTwoFactorSettings', () => {
+  describe('normalizeTwoFactorSettings & per-account 2FA isolation', () => {
     it('returns disabled TOTP default for empty or malformed inputs', () => {
       expect(normalizeTwoFactorSettings(null)).toEqual(
         DEFAULT_TWO_FACTOR_SETTINGS
@@ -73,6 +76,48 @@ describe('settingsHelpers', () => {
         enabled: true,
         method: 'passkey',
         updatedAt: '2026-12-22T07:00:00.000Z'
+      });
+    });
+
+    it('builds isolated SecureStore-safe keys for distinct user accounts', () => {
+      const keyA = buildAccountTwoFactorStorageKey({
+        uid: 'usr_alice_123',
+        email: 'Alice@Toorex.app'
+      });
+      const keyB = buildAccountTwoFactorStorageKey({
+        uid: 'usr_bob_456',
+        email: 'bob@toorex.app'
+      });
+      const emailOnly = buildAccountTwoFactorStorageKey({
+        email: 'User+Test@Gmail.com'
+      });
+
+      expect(keyA).not.toBe(keyB);
+      expect(keyA).toMatch(/^[A-Za-z0-9._-]+$/);
+      expect(emailOnly).toBe('toorex_2fa_status_user_test_gmail.com');
+    });
+
+    it('normalizes server TwoFactorAccountStatus safely', () => {
+      expect(normalizeTwoFactorAccountStatus(null)).toEqual(
+        DEFAULT_TWO_FACTOR_ACCOUNT_STATUS
+      );
+      expect(
+        normalizeTwoFactorAccountStatus({
+          enabled: true,
+          status: 'enabled',
+          recoveryCodesRemaining: 7,
+          authMode: 'local',
+          appleSignInReady: false
+        })
+      ).toEqual({
+        enabled: true,
+        status: 'enabled',
+        method: 'totp',
+        recoveryCodesRemaining: 7,
+        enrolledAt: null,
+        updatedAt: null,
+        authMode: 'local',
+        appleSignInReady: false
       });
     });
   });

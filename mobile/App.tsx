@@ -14,6 +14,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AdSlotBanner } from './src/components/AdSlotBanner';
 import { AppTopBar } from './src/components/AppTopBar';
 import { InterstitialPreviewModal } from './src/components/InterstitialPreviewModal';
+import { TwoFactorModal } from './src/components/TwoFactorModal';
 import { UpgradeModal } from './src/components/UpgradeModal';
 import { APP_CONFIG } from './src/config/appConfig';
 import { THEME } from './src/config/theme';
@@ -32,23 +33,25 @@ import { ApiClientError, VoiceScriptApiClient } from './src/services/apiClient';
 import { purchaseProMonthly, restorePurchases } from './src/services/iapService';
 import {
   DEFAULT_LANGUAGE_MODE,
-  DEFAULT_TWO_FACTOR_SETTINGS,
+  DEFAULT_TWO_FACTOR_ACCOUNT_STATUS,
+  normalizeTwoFactorAccountStatus,
   resolveEffectiveUiLanguage
 } from './src/services/settingsHelpers';
 import { resolveEffectiveVoicePreference } from './src/services/speechHelpers';
 import { detectSystemUiLanguage } from './src/services/systemLanguageService';
 import {
+  clearAccountTwoFactorStatus,
   clearAuthToken,
+  loadAccountTwoFactorStatus,
   loadApiBaseUrl,
   loadAuthToken,
   loadLanguageMode,
-  loadTwoFactorSettings,
   loadVoicePreference,
   loadWritingStyle,
+  saveAccountTwoFactorStatus,
   saveApiBaseUrl,
   saveAuthToken,
   saveLanguageMode,
-  saveTwoFactorSettings,
   saveVoicePreference,
   saveWritingStyle
 } from './src/services/tokenStore';
@@ -58,7 +61,7 @@ import {
   LanguagePreferenceMode,
   LegalLinks,
   QuotaSnapshot,
-  TwoFactorSettings,
+  TwoFactorAccountStatus,
   UiLanguage,
   UserAccount,
   VoicePreference,
@@ -81,9 +84,10 @@ export default function App() {
     () => resolveEffectiveUiLanguage(languageMode, systemUiLang),
     [languageMode, systemUiLang]
   );
-  const [twoFactorSettings, setTwoFactorSettings] = useState<TwoFactorSettings>(
-    DEFAULT_TWO_FACTOR_SETTINGS
-  );
+  const [twoFactorStatus, setTwoFactorStatus] =
+    useState<TwoFactorAccountStatus>(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
+  const [twoFactorChallengePending, setTwoFactorChallengePending] =
+    useState(false);
   const [apiUrl, setApiUrl] = useState<string>(APP_CONFIG.defaultApiBaseUrl);
 
   const [user, setUser] = useState<UserAccount | null>(null);
@@ -148,12 +152,17 @@ export default function App() {
     []
   );
 
-  const handleChangeTwoFactorSettings = useCallback(
-    (next: TwoFactorSettings) => {
-      setTwoFactorSettings(next);
-      void saveTwoFactorSettings(next).catch(() => undefined);
+  const handleChangeTwoFactorStatus = useCallback(
+    (next: TwoFactorAccountStatus) => {
+      const normalized = normalizeTwoFactorAccountStatus(next);
+      setTwoFactorStatus(normalized);
+      if (user) {
+        void saveAccountTwoFactorStatus(user, normalized).catch(
+          () => undefined
+        );
+      }
     },
-    []
+    [user]
   );
 
   // Auto-sync app UI language when returning from iPhone / Android System Settings
@@ -193,19 +202,13 @@ export default function App() {
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const [
-          savedUrl,
-          loadedVoicePref,
-          loadedWritingStyle,
-          loadedLangMode,
-          loadedTwoFactor
-        ] = await Promise.all([
-          loadApiBaseUrl(),
-          loadVoicePreference(),
-          loadWritingStyle(),
-          loadLanguageMode(),
-          loadTwoFactorSettings()
-        ]);
+        const [savedUrl, loadedVoicePref, loadedWritingStyle, loadedLangMode] =
+          await Promise.all([
+            loadApiBaseUrl(),
+            loadVoicePreference(),
+            loadWritingStyle(),
+            loadLanguageMode()
+          ]);
         if (savedUrl) {
           setApiUrl(savedUrl);
           api.setBaseUrl(savedUrl);
@@ -219,9 +222,6 @@ export default function App() {
         if (loadedLangMode) {
           setLanguageMode(loadedLangMode);
         }
-        if (loadedTwoFactor) {
-          setTwoFactorSettings(loadedTwoFactor);
-        }
 
         const savedToken = await loadAuthToken();
         if (savedToken) {
@@ -230,12 +230,25 @@ export default function App() {
           setUser(me.user);
           setQuota(me.quota);
           setLegal(me.legal);
+
+          const resolved2fa = me.twoFactor
+            ? normalizeTwoFactorAccountStatus(me.twoFactor)
+            : ((await loadAccountTwoFactorStatus(me.user)) ??
+              DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
+          setTwoFactorStatus(resolved2fa);
+          void saveAccountTwoFactorStatus(me.user, resolved2fa).catch(
+            () => undefined
+          );
+
           const items = await api.listHistory();
           setHistoryItems(items);
         }
       } catch {
         await clearAuthToken();
+        await clearAccountTwoFactorStatus();
         api.setToken(null);
+        setTwoFactorStatus(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
+        setTwoFactorChallengePending(false);
       } finally {
         setBootstrapping(false);
       }
@@ -251,6 +264,9 @@ export default function App() {
   }) => {
     setAuthLoading(true);
     setAuthError(null);
+    // Reset any prior account's 2FA state immediately before switching accounts
+    setTwoFactorStatus(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
+    setTwoFactorChallengePending(false);
     try {
       api.setBaseUrl(params.apiUrl);
       setApiUrl(params.apiUrl);
@@ -261,6 +277,15 @@ export default function App() {
       setUser(session.user);
       setQuota(session.quota);
       setLegal(session.legal);
+
+      const resolved2fa = session.twoFactor
+        ? normalizeTwoFactorAccountStatus(session.twoFactor)
+        : DEFAULT_TWO_FACTOR_ACCOUNT_STATUS;
+      setTwoFactorStatus(resolved2fa);
+      await saveAccountTwoFactorStatus(session.user, resolved2fa);
+      setTwoFactorChallengePending(
+        Boolean(session.requiresTwoFactor || resolved2fa.enabled)
+      );
 
       const items = await api.listHistory();
       setHistoryItems(items);
@@ -376,10 +401,14 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    const prevUser = user;
     await clearAuthToken();
+    await clearAccountTwoFactorStatus(prevUser ?? undefined);
     api.setToken(null);
     setUser(null);
     setQuota(null);
+    setTwoFactorStatus(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
+    setTwoFactorChallengePending(false);
     setHistoryItems([]);
     setSelectedScript(null);
     setActiveTab('home');
@@ -475,14 +504,15 @@ export default function App() {
 
               {activeTab === 'settings' && (
                 <SettingsScreen
+                  api={api}
                   user={user}
                   quota={quota}
                   legal={legal}
                   uiLang={uiLang}
                   languageMode={languageMode}
-                  twoFactorSettings={twoFactorSettings}
+                  twoFactorStatus={twoFactorStatus}
                   onChangeLanguageMode={handleChangeLanguageMode}
-                  onChangeTwoFactorSettings={handleChangeTwoFactorSettings}
+                  onChangeTwoFactorStatus={handleChangeTwoFactorStatus}
                   onOpenUpgrade={() => setUpgradeModalVisible(true)}
                   onRestorePurchases={handleRestorePurchases}
                   onSignOut={handleSignOut}
@@ -532,6 +562,13 @@ export default function App() {
                       setActiveTab(tab.key);
                       if (tab.key === 'history') {
                         void refreshHistory();
+                      } else if (tab.key === 'settings') {
+                        void api
+                          .getTwoFactorStatus()
+                          .then((res) =>
+                            handleChangeTwoFactorStatus(res.twoFactor)
+                          )
+                          .catch(() => undefined);
                       }
                     }}
                   >
@@ -551,6 +588,21 @@ export default function App() {
             </View>
           </View>
         )}
+
+        {user ? (
+          <TwoFactorModal
+            visible={twoFactorChallengePending}
+            mode="challenge_gate"
+            api={api}
+            uiLang={uiLang}
+            userEmail={user.email}
+            status={twoFactorStatus}
+            onStatusUpdated={handleChangeTwoFactorStatus}
+            onChallengePassed={() => setTwoFactorChallengePending(false)}
+            onSwitchAccount={() => void handleSignOut()}
+            onClose={() => undefined}
+          />
+        ) : null}
 
         <InterstitialPreviewModal
           visible={pendingResultScript !== null}

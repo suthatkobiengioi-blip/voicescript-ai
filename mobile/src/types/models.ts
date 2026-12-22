@@ -23,10 +23,51 @@ export type LanguagePreferenceMode = 'system' | UiLanguage;
 
 export type TwoFactorMethod = 'totp' | 'passkey' | 'sms';
 
+export type TwoFactorStatusState = 'disabled' | 'pending' | 'enabled';
+
 export interface TwoFactorSettings {
   enabled: boolean;
   method: TwoFactorMethod;
   updatedAt?: string;
+}
+
+export interface TwoFactorAccountStatus {
+  enabled: boolean;
+  status: TwoFactorStatusState;
+  method: 'totp';
+  recoveryCodesRemaining: number;
+  enrolledAt: string | null;
+  updatedAt: string | null;
+  authMode: 'local' | 'firebase';
+  appleSignInReady: boolean;
+}
+
+export interface TotpSetupResponse {
+  otpauthUri: string;
+  manualKey: string;
+  formattedManualKey: string;
+  issuer: string;
+  accountName: string;
+  status: TwoFactorAccountStatus;
+}
+
+export interface TotpVerifyEnrollResponse {
+  enabled: boolean;
+  recoveryCodes: string[];
+  status: TwoFactorAccountStatus;
+}
+
+export interface TwoFactorChallengeResponse {
+  verified: boolean;
+  methodUsed: 'totp' | 'recovery_code';
+  recoveryCodesRemaining: number;
+  verifiedAt: string;
+  status: TwoFactorAccountStatus;
+}
+
+export interface TwoFactorDisableResponse {
+  disabled: boolean;
+  status: TwoFactorAccountStatus;
 }
 
 export interface UserAccount {
@@ -79,6 +120,8 @@ export interface SessionResponse {
   token: string;
   user: UserAccount;
   quota: QuotaSnapshot;
+  twoFactor?: TwoFactorAccountStatus;
+  requiresTwoFactor?: boolean;
   legal: LegalLinks;
 }
 

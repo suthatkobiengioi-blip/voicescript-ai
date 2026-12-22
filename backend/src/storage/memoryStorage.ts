@@ -2,7 +2,8 @@ import {
   GeneratedScriptItem,
   MonthlyQuotaRecord,
   PlanTier,
-  UserAccount
+  UserAccount,
+  UserTwoFactorRecord
 } from '../types/domain';
 import {
   QuotaReservationResult,
@@ -18,6 +19,7 @@ export class MemoryStorageRepository implements StorageRepository {
   private readonly deletedUsers = new Set<string>();
   private readonly quotas = new Map<string, MonthlyQuotaRecord>();
   private readonly scripts = new Map<string, GeneratedScriptItem[]>();
+  private readonly twoFactorRecords = new Map<string, UserTwoFactorRecord>();
 
   private quotaKey(uid: string, monthKey: string): string {
     return `${uid}::${monthKey}`;
@@ -159,9 +161,38 @@ export class MemoryStorageRepository implements StorageRepository {
     return true;
   }
 
+  async getTwoFactorRecord(uid: string): Promise<UserTwoFactorRecord | null> {
+    const existing = this.twoFactorRecords.get(uid);
+    if (!existing) return null;
+    return {
+      ...existing,
+      recoveryCodes: existing.recoveryCodes.map((code) => ({ ...code }))
+    };
+  }
+
+  async saveTwoFactorRecord(
+    record: UserTwoFactorRecord
+  ): Promise<UserTwoFactorRecord> {
+    const copy: UserTwoFactorRecord = {
+      ...record,
+      email: record.email.trim().toLowerCase(),
+      recoveryCodes: record.recoveryCodes.map((code) => ({ ...code }))
+    };
+    this.twoFactorRecords.set(record.uid, copy);
+    return {
+      ...copy,
+      recoveryCodes: copy.recoveryCodes.map((code) => ({ ...code }))
+    };
+  }
+
+  async deleteTwoFactorRecord(uid: string): Promise<void> {
+    this.twoFactorRecords.delete(uid);
+  }
+
   async deleteAllUserData(uid: string): Promise<void> {
     this.users.delete(uid);
     this.scripts.delete(uid);
+    this.twoFactorRecords.delete(uid);
     for (const key of Array.from(this.quotas.keys())) {
       if (key.startsWith(`${uid}::`)) {
         this.quotas.delete(key);

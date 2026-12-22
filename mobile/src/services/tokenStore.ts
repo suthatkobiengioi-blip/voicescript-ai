@@ -2,13 +2,14 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import {
   LanguagePreferenceMode,
-  TwoFactorSettings,
+  TwoFactorAccountStatus,
   VoicePreference,
   WritingStyle
 } from '../types/models';
 import {
+  buildAccountTwoFactorStorageKey,
   isValidLanguageMode,
-  normalizeTwoFactorSettings
+  normalizeTwoFactorAccountStatus
 } from './settingsHelpers';
 import { isValidWritingStyle } from './writingStyleHelpers';
 
@@ -17,7 +18,7 @@ const API_URL_KEY = 'voicescript_api_base_url';
 const VOICE_PREF_KEY = 'voicescript_voice_preference';
 const WRITING_STYLE_KEY = 'voicescript_writing_style';
 const LANGUAGE_MODE_KEY = 'toorex_language_mode';
-const TWO_FACTOR_KEY = 'toorex_two_factor_settings';
+const LEGACY_TWO_FACTOR_KEY = 'toorex_two_factor_settings';
 
 export async function saveAuthToken(token: string): Promise<void> {
   if (Platform.OS === 'web') {
@@ -160,34 +161,61 @@ export async function loadLanguageMode(): Promise<LanguagePreferenceMode | null>
   }
 }
 
-export async function saveTwoFactorSettings(
-  settings: TwoFactorSettings
+export async function saveAccountTwoFactorStatus(
+  account: { uid?: string | null; email?: string | null },
+  status: TwoFactorAccountStatus
 ): Promise<void> {
-  const serialized = JSON.stringify(settings);
+  const key = buildAccountTwoFactorStorageKey(account);
+  const serialized = JSON.stringify(normalizeTwoFactorAccountStatus(status));
   if (Platform.OS === 'web') {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(TWO_FACTOR_KEY, serialized);
+      localStorage.setItem(key, serialized);
     }
     return;
   }
-  await SecureStore.setItemAsync(TWO_FACTOR_KEY, serialized);
+  await SecureStore.setItemAsync(key, serialized);
 }
 
-export async function loadTwoFactorSettings(): Promise<TwoFactorSettings | null> {
+export async function loadAccountTwoFactorStatus(account: {
+  uid?: string | null;
+  email?: string | null;
+}): Promise<TwoFactorAccountStatus | null> {
   try {
+    const key = buildAccountTwoFactorStorageKey(account);
     let raw: string | null = null;
     if (Platform.OS === 'web') {
       raw =
-        typeof localStorage !== 'undefined'
-          ? localStorage.getItem(TWO_FACTOR_KEY)
-          : null;
+        typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
     } else {
-      raw = await SecureStore.getItemAsync(TWO_FACTOR_KEY);
+      raw = await SecureStore.getItemAsync(key);
     }
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<TwoFactorSettings>;
-    return normalizeTwoFactorSettings(parsed);
+    const parsed = JSON.parse(raw) as Partial<TwoFactorAccountStatus>;
+    return normalizeTwoFactorAccountStatus(parsed);
   } catch {
     return null;
+  }
+}
+
+export async function clearAccountTwoFactorStatus(account?: {
+  uid?: string | null;
+  email?: string | null;
+}): Promise<void> {
+  const keysToClear = [LEGACY_TWO_FACTOR_KEY];
+  if (account?.uid || account?.email) {
+    keysToClear.push(buildAccountTwoFactorStorageKey(account));
+  }
+  for (const key of keysToClear) {
+    try {
+      if (Platform.OS === 'web') {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(key);
+        }
+      } else {
+        await SecureStore.deleteItemAsync(key);
+      }
+    } catch {
+      // Ignore cleanup errors for absent keys
+    }
   }
 }

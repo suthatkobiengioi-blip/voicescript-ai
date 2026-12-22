@@ -14,6 +14,7 @@ import {
   TtsRateLimiter
 } from './middleware/rateLimitMiddleware';
 import { createApiRouter } from './routes/apiRoutes';
+import { createTwoFactorRouter } from './routes/twoFactorRoutes';
 import { AccountService } from './services/accountService';
 import { GeminiFlashService, GeminiGenerator } from './services/geminiService';
 import { QuotaService } from './services/quotaService';
@@ -22,6 +23,7 @@ import {
   FfmpegTtsVideoService,
   TtsVideoGenerator
 } from './services/ttsVideoService';
+import { TwoFactorService } from './services/twoFactorService';
 import { FirestoreStorageRepository } from './storage/firestoreStorage';
 import { MemoryStorageRepository } from './storage/memoryStorage';
 import { StorageRepository } from './storage/storageRepository';
@@ -48,6 +50,7 @@ export interface VoiceScriptAppBundle {
   ttsRateLimiter: TtsRateLimiter;
   ttsService: TtsGenerator;
   ttsVideoService: TtsVideoGenerator;
+  twoFactorService: TwoFactorService;
 }
 
 export function createVoiceScriptApp(
@@ -84,7 +87,17 @@ export function createVoiceScriptApp(
   const ttsVideoService =
     options.ttsVideoService ??
     new FfmpegTtsVideoService(config, options.nowMsFn);
-  const accountService = new AccountService(storage, authService, rateLimiter);
+  const twoFactorService = new TwoFactorService(
+    config,
+    storage,
+    options.nowMsFn
+  );
+  const accountService = new AccountService(
+    storage,
+    authService,
+    rateLimiter,
+    twoFactorService
+  );
 
   const app = express();
   app.use(helmet());
@@ -113,9 +126,13 @@ export function createVoiceScriptApp(
       geminiTtsModel: config.geminiTtsModel,
       aiMode: config.aiMode,
       storageMode: config.storageMode,
-      authMode: config.authMode
+      authMode: config.authMode,
+      appleSignInReady: config.appleSignInEnabled
     });
   });
+
+  // Direct `/auth/2fa/*` mount (mirrors `/api/auth/2fa/*`)
+  app.use('/auth/2fa', createTwoFactorRouter(authService, twoFactorService));
 
   app.use(
     '/api',
@@ -129,7 +146,8 @@ export function createVoiceScriptApp(
       geminiService,
       ttsService,
       ttsVideoService,
-      accountService
+      accountService,
+      twoFactorService
     })
   );
 
@@ -164,6 +182,7 @@ export function createVoiceScriptApp(
     rateLimiter,
     ttsRateLimiter,
     ttsService,
-    ttsVideoService
+    ttsVideoService,
+    twoFactorService
   };
 }

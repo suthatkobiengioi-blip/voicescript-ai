@@ -21,6 +21,7 @@ import { GeminiGenerator } from '../services/geminiService';
 import { QuotaError, QuotaService } from '../services/quotaService';
 import { normalizeTtsText, TtsGenerator } from '../services/ttsService';
 import { TtsVideoGenerator } from '../services/ttsVideoService';
+import { TwoFactorService } from '../services/twoFactorService';
 import { StorageRepository } from '../storage/storageRepository';
 import {
   ContentInputType,
@@ -30,6 +31,7 @@ import {
   WRITING_STYLES,
   WritingStyle
 } from '../types/domain';
+import { createTwoFactorRouter } from './twoFactorRoutes';
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>
@@ -99,6 +101,7 @@ export interface ApiRouterDeps {
   ttsService: TtsGenerator;
   ttsVideoService: TtsVideoGenerator;
   accountService: AccountService;
+  twoFactorService: TwoFactorService;
 }
 
 export function createApiRouter(deps: ApiRouterDeps): Router {
@@ -113,8 +116,55 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     geminiService,
     ttsService,
     ttsVideoService,
-    accountService
+    accountService,
+    twoFactorService
   } = deps;
+
+  /**
+   * Public auth capabilities endpoint preparing Sign in with Apple (Milestone 2)
+   * without altering the active AUTH_MODE=local flow.
+   */
+  router.get('/auth/providers', (_req: Request, res: Response) => {
+    res.status(200).json({
+      authMode: config.authMode,
+      localSignInEnabled: config.authMode === 'local',
+      appleSignIn: {
+        enabled: config.appleSignInEnabled,
+        milestone: 2,
+        status: config.appleSignInEnabled ? 'active' : 'planned'
+      },
+      twoFactorMethods: ['totp', 'recovery_codes']
+    });
+  });
+
+  /**
+   * Milestone 2 placeholder for Sign in with Apple token exchange.
+   * Keeps AUTH_MODE=local untouched until Firebase Auth / Apple Sign-In is enabled.
+   */
+  router.post('/auth/apple', (_req: Request, res: Response) => {
+    if (!config.appleSignInEnabled) {
+      res.status(501).json({
+        error: {
+          code: 'APPLE_SIGN_IN_NOT_CONFIGURED',
+          message:
+            'Sign in with Apple thuộc Mốc 2 và chưa được bật ở môi trường hiện tại.',
+          messageEn:
+            'Sign in with Apple is scheduled for Milestone 2 and is not enabled in this environment yet.'
+        }
+      });
+      return;
+    }
+
+    res.status(501).json({
+      error: {
+        code: 'APPLE_SIGN_IN_NOT_CONFIGURED',
+        message:
+          'Vui lòng hoàn tất cấu hình Firebase Auth / Apple Service ID trước khi sử dụng.',
+        messageEn:
+          'Complete Firebase Auth / Apple Service ID setup before exchanging Apple identity tokens.'
+      }
+    });
+  });
 
   /**
    * Local/sandbox authentication endpoint for Expo Go & automated QA tests.
@@ -152,13 +202,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         parsed.data.email,
         parsed.data.displayName
       );
-      const quota = await quotaService.getQuotaSnapshot(user);
+      const [quota, twoFactor] = await Promise.all([
+        quotaService.getQuotaSnapshot(user),
+        twoFactorService.getPublicStatus(user.uid)
+      ]);
       const effectiveUser = { ...user, plan: quota.plan };
 
       res.status(200).json({
         token,
         user: effectiveUser,
         quota,
+        twoFactor,
+        requiresTwoFactor: twoFactor.enabled,
         policies: PLAN_POLICIES,
         legal: {
           privacyPolicyUrl: config.privacyPolicyUrl,
@@ -167,6 +222,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       });
     })
   );
+
+  // Per-account 2FA endpoints (/api/auth/2fa/*)
+  router.use('/auth/2fa', createTwoFactorRouter(authService, twoFactorService));
 
   /**
    * Public RevenueCat server-to-server webhook for Apple App Store & Google Play
@@ -241,12 +299,16 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     '/me',
     asyncHandler(async (req: Request, res: Response) => {
       const user = req.authUser!;
-      const quota = await quotaService.getQuotaSnapshot(user);
+      const [quota, twoFactor] = await Promise.all([
+        quotaService.getQuotaSnapshot(user),
+        twoFactorService.getPublicStatus(user.uid)
+      ]);
       const effectiveUser = { ...user, plan: quota.plan };
 
       res.status(200).json({
         user: effectiveUser,
         quota,
+        twoFactor,
         policies: PLAN_POLICIES,
         legal: {
           privacyPolicyUrl: config.privacyPolicyUrl,

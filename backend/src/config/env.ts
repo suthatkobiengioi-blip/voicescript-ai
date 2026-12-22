@@ -100,6 +100,9 @@ export interface AppConfig {
   aiMode: 'live' | 'mock';
   storageMode: 'firestore' | 'memory';
   authMode: 'firebase' | 'local';
+  twoFactorEncryptionKey: string;
+  appleSignInEnabled: boolean;
+  appleServiceId: string;
   privacyPolicyUrl: string;
   termsOfUseUrl: string;
   revenueCatWebhookSecret: string;
@@ -127,6 +130,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const authMode: 'firebase' | 'local' =
     env.AUTH_MODE === 'firebase' ? 'firebase' : 'local';
 
+  const twoFactorEncryptionKey =
+    env.TWO_FACTOR_ENCRYPTION_KEY ||
+    env.LOCAL_AUTH_SECRET ||
+    `toorex-2fa-dev-${gcpProjectId}`;
+
   return {
     port: Number(env.PORT || 8080),
     nodeEnv,
@@ -139,6 +147,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     aiMode,
     storageMode,
     authMode,
+    twoFactorEncryptionKey,
+    appleSignInEnabled: env.APPLE_SIGN_IN_ENABLED === 'true',
+    appleServiceId: env.APPLE_SERVICE_ID || '',
     privacyPolicyUrl:
       env.PRIVACY_POLICY_URL || 'https://voicescript-ai.example.com/privacy',
     termsOfUseUrl:
