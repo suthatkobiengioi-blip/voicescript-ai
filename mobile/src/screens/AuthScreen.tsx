@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -17,7 +18,7 @@ import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import {
   AuthFormMode,
-  isGoogleOAuthConfigured,
+  isValidEmailAddress,
   normalizeSixDigitOtpInput,
   validateEmailPasswordForm
 } from '../services/authFlowHelpers';
@@ -59,29 +60,47 @@ export function AuthScreen({
   onChangeEmail
 }: AuthScreenProps) {
   const t = getStrings(uiLang);
-  const [mode, setMode] = useState<AuthFormMode>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [displayName, setDisplayName] = useState('');
+
+  // Main minimalist Sign In state
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [loginLocalError, setLoginLocalError] = useState<string | null>(null);
+
+  // Hidden-by-default Sign Up modal state
+  const [signUpModalOpen, setSignUpModalOpen] = useState(false);
+  const [signUpName, setSignUpName] = useState('');
+  const [signUpEmail, setSignUpEmail] = useState('');
+  const [signUpPassword, setSignUpPassword] = useState('');
+  const [signUpConfirmPassword, setSignUpConfirmPassword] = useState('');
+  const [showSignUpPassword, setShowSignUpPassword] = useState(false);
+  const [signUpLocalError, setSignUpLocalError] = useState<string | null>(null);
+
+  // Hidden-by-default "Trouble to sign in" modal state
+  const [troubleModalOpen, setTroubleModalOpen] = useState(false);
+  const [troubleEmail, setTroubleEmail] = useState('');
+  const [troubleLocalError, setTroubleLocalError] = useState<string | null>(
+    null
+  );
   const [apiUrl, setApiUrl] = useState(initialApiUrl);
   const [showServerConfig, setShowServerConfig] = useState(false);
-  const [googleNoticeVisible, setGoogleNoticeVisible] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
 
-  // Verify Email OTP state
+  // Mandatory 6-digit Email Verification state
   const [otpCode, setOtpCode] = useState('');
+  const [otpLocalError, setOtpLocalError] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   useEffect(() => {
     setApiUrl(initialApiUrl);
   }, [initialApiUrl]);
 
+  // Whenever backend asks for mandatory Email Verification, close auxiliary modals cleanly
   useEffect(() => {
     if (pendingVerification) {
+      setSignUpModalOpen(false);
+      setTroubleModalOpen(false);
       setOtpCode('');
-      setLocalError(null);
+      setOtpLocalError(null);
       setResendCooldown(
         Math.max(0, Math.round(pendingVerification.resendAfterSeconds || 60))
       );
@@ -99,50 +118,82 @@ export function AuthScreen({
   }, [pendingVerification, resendCooldown]);
 
   const resolvedApiUrl = apiUrl.trim() || APP_CONFIG.defaultApiBaseUrl;
-  const activeError = localError || errorMessage;
 
-  const handleSwitchMode = (nextMode: AuthFormMode) => {
-    setMode(nextMode);
-    setLocalError(null);
-    setGoogleNoticeVisible(false);
-  };
-
-  const handlePressGoogle = () => {
-    if (!isGoogleOAuthConfigured()) {
-      setGoogleNoticeVisible(true);
-      return;
-    }
-    setGoogleNoticeVisible(true);
-  };
-
-  const handleSubmitForm = () => {
-    setLocalError(null);
+  const handleSubmitLogin = () => {
+    setLoginLocalError(null);
     const validation = validateEmailPasswordForm({
-      mode,
-      email,
-      password,
-      confirmPassword: mode === 'register' ? confirmPassword : undefined
+      mode: 'login',
+      email: loginEmail,
+      password: loginPassword
     });
-
     if (validation === 'invalid_email') {
-      setLocalError(t.auth.emailPlaceholder);
+      setLoginLocalError(t.auth.emailPlaceholder);
       return;
     }
     if (validation === 'password_too_short') {
-      setLocalError(t.auth.passwordTooShort);
+      setLoginLocalError(t.auth.passwordTooShort);
+      return;
+    }
+    onSubmitEmailAuth({
+      mode: 'login',
+      email: loginEmail.trim(),
+      password: loginPassword,
+      apiUrl: resolvedApiUrl
+    });
+  };
+
+  const handleOpenSignUpModal = () => {
+    setSignUpLocalError(null);
+    if (!signUpEmail && loginEmail.trim()) {
+      setSignUpEmail(loginEmail.trim());
+    }
+    setSignUpModalOpen(true);
+  };
+
+  const handleSubmitSignUp = () => {
+    setSignUpLocalError(null);
+    const validation = validateEmailPasswordForm({
+      mode: 'register',
+      email: signUpEmail,
+      password: signUpPassword,
+      confirmPassword: signUpConfirmPassword
+    });
+    if (validation === 'invalid_email') {
+      setSignUpLocalError(t.auth.emailPlaceholder);
+      return;
+    }
+    if (validation === 'password_too_short') {
+      setSignUpLocalError(t.auth.passwordTooShort);
       return;
     }
     if (validation === 'password_mismatch') {
-      setLocalError(t.auth.passwordMismatch);
+      setSignUpLocalError(t.auth.passwordMismatch);
       return;
     }
-
     onSubmitEmailAuth({
-      mode,
-      email: email.trim(),
-      password,
-      displayName:
-        mode === 'register' ? displayName.trim() || undefined : undefined,
+      mode: 'register',
+      email: signUpEmail.trim(),
+      password: signUpPassword,
+      displayName: signUpName.trim() || undefined,
+      apiUrl: resolvedApiUrl
+    });
+  };
+
+  const handleOpenTroubleModal = () => {
+    setTroubleLocalError(null);
+    setShowServerConfig(false);
+    setTroubleEmail(loginEmail.trim() || signUpEmail.trim());
+    setTroubleModalOpen(true);
+  };
+
+  const handleTroubleResendOtp = () => {
+    setTroubleLocalError(null);
+    if (!isValidEmailAddress(troubleEmail)) {
+      setTroubleLocalError(t.auth.emailPlaceholder);
+      return;
+    }
+    onResendEmailOtp({
+      email: troubleEmail.trim(),
       apiUrl: resolvedApiUrl
     });
   };
@@ -151,10 +202,10 @@ export function AuthScreen({
     if (!pendingVerification) return;
     const normalized = normalizeSixDigitOtpInput(otpCode);
     if (normalized.length !== 6) {
-      setLocalError(t.auth.verifyCodePlaceholder);
+      setOtpLocalError(t.auth.verifyCodePlaceholder);
       return;
     }
-    setLocalError(null);
+    setOtpLocalError(null);
     onVerifyEmailOtp({
       email: pendingVerification.email,
       code: normalized,
@@ -162,10 +213,20 @@ export function AuthScreen({
     });
   };
 
-  const canSubmitForm =
-    email.trim().includes('@') && password.length > 0 && !loading;
+  const canSubmitLogin =
+    loginEmail.trim().includes('@') && loginPassword.length > 0 && !loading;
+  const canSubmitSignUp =
+    signUpEmail.trim().includes('@') &&
+    signUpPassword.length >= 8 &&
+    signUpConfirmPassword.length >= 8 &&
+    !loading;
   const canSubmitOtp =
     normalizeSixDigitOtpInput(otpCode).length === 6 && !loading;
+
+  const mainError =
+    !signUpModalOpen && !troubleModalOpen
+      ? loginLocalError || errorMessage
+      : null;
 
   return (
     <KeyboardAvoidingView
@@ -176,6 +237,7 @@ export function AuthScreen({
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Compact Language Switcher (top-right, clear of Expo Go controls) */}
         <View style={styles.langSwitchRow}>
           <TouchableOpacity
             style={[styles.langBtn, uiLang === 'vi' && styles.langBtnActive]}
@@ -191,18 +253,18 @@ export function AuthScreen({
           </TouchableOpacity>
         </View>
 
-        <View style={styles.brandBlock}>
-          <View style={styles.logoCircle}>
-            <Ionicons name="mic" size={36} color={THEME.white} />
+        <View style={styles.centerStage}>
+          {/* Minimalist Brand Header */}
+          <View style={styles.brandBlock}>
+            <View style={styles.logoCircle}>
+              <Ionicons name="mic" size={34} color={THEME.white} />
+            </View>
+            <Text style={styles.brandName}>{t.appTitle}</Text>
           </View>
-          <Text style={styles.brandName}>{t.appTitle}</Text>
-          <Text style={styles.tagline}>{t.tagline}</Text>
-        </View>
 
-        <View style={styles.card}>
           {pendingVerification ? (
-            /* MANDATORY EMAIL VERIFICATION STEP */
-            <>
+            /* MANDATORY 6-DIGIT EMAIL VERIFICATION STEP */
+            <View style={styles.verifyCard}>
               <View style={styles.verifyHeaderRow}>
                 <View style={styles.verifyIconBox}>
                   <Ionicons
@@ -212,26 +274,24 @@ export function AuthScreen({
                   />
                 </View>
                 <View style={styles.verifyHeaderText}>
-                  <Text style={styles.cardTitle}>{t.auth.verifyTitle}</Text>
+                  <Text style={styles.verifyTitle}>{t.auth.verifyTitle}</Text>
                   <Text style={styles.verifyEmailPill} numberOfLines={1}>
                     {pendingVerification.email}
                   </Text>
                 </View>
               </View>
 
-              <Text style={styles.cardSubtitle}>{t.auth.verifySubtitle}</Text>
+              <Text style={styles.verifySubtitle}>{t.auth.verifySubtitle}</Text>
 
               {pendingVerification.deliveryMode === 'sandbox' &&
               pendingVerification.sandboxOtpCode ? (
                 <View style={styles.sandboxBanner}>
-                  <View style={styles.sandboxTextWrap}>
-                    <Text style={styles.sandboxNotice}>
-                      {t.auth.sandboxCodeNotice}:{' '}
-                      <Text style={styles.sandboxCodeHighlight}>
-                        {pendingVerification.sandboxOtpCode}
-                      </Text>
+                  <Text style={styles.sandboxNotice}>
+                    {t.auth.sandboxCodeNotice}:{' '}
+                    <Text style={styles.sandboxCodeHighlight}>
+                      {pendingVerification.sandboxOtpCode}
                     </Text>
-                  </View>
+                  </Text>
                   <TouchableOpacity
                     style={styles.sandboxFillBtn}
                     onPress={() =>
@@ -260,21 +320,23 @@ export function AuthScreen({
 
               <Text style={styles.ttlHint}>{t.auth.verifyTtlHint}</Text>
 
-              {activeError ? (
+              {otpLocalError || errorMessage ? (
                 <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{activeError}</Text>
+                  <Text style={styles.errorText}>
+                    {otpLocalError || errorMessage}
+                  </Text>
                 </View>
               ) : null}
 
               <TouchableOpacity
-                style={[styles.submitBtn, !canSubmitOtp && styles.disabledBtn]}
+                style={[styles.primaryBtn, !canSubmitOtp && styles.disabledBtn]}
                 disabled={!canSubmitOtp}
                 onPress={handleSubmitOtp}
               >
                 {loading ? (
                   <ActivityIndicator color={THEME.white} />
                 ) : (
-                  <Text style={styles.submitBtnText}>
+                  <Text style={styles.primaryBtnText}>
                     {t.auth.verifySubmitBtn}
                   </Text>
                 )}
@@ -316,7 +378,7 @@ export function AuthScreen({
                   disabled={loading}
                   onPress={() => {
                     setOtpCode('');
-                    setLocalError(null);
+                    setOtpLocalError(null);
                     onChangeEmail();
                   }}
                 >
@@ -335,94 +397,18 @@ export function AuthScreen({
                   </Text>
                 </TouchableOpacity>
               </View>
-            </>
+            </View>
           ) : (
-            /* LOGIN / SIGN UP FORM */
-            <>
-              <Text style={styles.cardTitle}>{t.auth.welcome}</Text>
-              <Text style={styles.cardSubtitle}>{t.auth.subtitle}</Text>
-
-              {/* Segmented Login / Sign Up Switcher */}
-              <View style={styles.modeSwitchTrack}>
-                <TouchableOpacity
-                  style={[
-                    styles.modeSwitchBtn,
-                    mode === 'login' && styles.modeSwitchBtnActive
-                  ]}
-                  onPress={() => handleSwitchMode('login')}
-                >
-                  <Text
-                    style={[
-                      styles.modeSwitchText,
-                      mode === 'login' && styles.modeSwitchTextActive
-                    ]}
-                  >
-                    {t.auth.signInTab}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.modeSwitchBtn,
-                    mode === 'register' && styles.modeSwitchBtnActive
-                  ]}
-                  onPress={() => handleSwitchMode('register')}
-                >
-                  <Text
-                    style={[
-                      styles.modeSwitchText,
-                      mode === 'register' && styles.modeSwitchTextActive
-                    ]}
-                  >
-                    {t.auth.signUpTab}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Quick Google Sign-In (Milestone 2 OAuth / Expo Go safe fallback) */}
-              <TouchableOpacity
-                style={styles.googleBtn}
-                onPress={handlePressGoogle}
-                activeOpacity={0.75}
-              >
-                <Ionicons name="logo-google" size={18} color={THEME.white} />
-                <Text style={styles.googleBtnText}>{t.auth.googleBtn}</Text>
-              </TouchableOpacity>
-
-              {googleNoticeVisible ? (
-                <View style={styles.infoBox}>
-                  <Ionicons
-                    name="information-circle-outline"
-                    size={16}
-                    color={THEME.accent}
-                  />
-                  <Text style={styles.infoText}>
-                    {t.auth.googleFallbackNotice}
-                  </Text>
-                </View>
-              ) : null}
-
-              <View style={styles.dividerRow}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>{t.auth.orEmailDivider}</Text>
-                <View style={styles.dividerLine} />
-              </View>
-
-              {mode === 'register' ? (
-                <TextInput
-                  style={styles.input}
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  placeholder={t.auth.namePlaceholder}
-                  placeholderTextColor={THEME.textMuted}
-                />
-              ) : null}
-
+            /* MINIMALIST FACEBOOK-STYLE LOGIN FORM (DEFAULT VIEW) */
+            <View style={styles.loginFormBlock}>
               <TextInput
                 style={styles.input}
-                value={email}
-                onChangeText={setEmail}
-                placeholder={t.auth.emailPlaceholder}
+                value={loginEmail}
+                onChangeText={(val) => {
+                  setLoginEmail(val);
+                  if (loginLocalError) setLoginLocalError(null);
+                }}
+                placeholder={t.auth.loginEmailPlaceholder}
                 placeholderTextColor={THEME.textMuted}
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -433,92 +419,87 @@ export function AuthScreen({
               <View style={styles.passwordWrap}>
                 <TextInput
                   style={styles.passwordInput}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder={t.auth.passwordPlaceholder}
+                  value={loginPassword}
+                  onChangeText={(val) => {
+                    setLoginPassword(val);
+                    if (loginLocalError) setLoginLocalError(null);
+                  }}
+                  placeholder={t.auth.loginPasswordPlaceholder}
                   placeholderTextColor={THEME.textMuted}
-                  secureTextEntry={!showPassword}
+                  secureTextEntry={!showLoginPassword}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  textContentType={
-                    mode === 'register' ? 'newPassword' : 'password'
-                  }
+                  textContentType="password"
                 />
                 <TouchableOpacity
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() => setShowLoginPassword((prev) => !prev)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
                   <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    name={showLoginPassword ? 'eye-off-outline' : 'eye-outline'}
                     size={20}
                     color={THEME.textSecondary}
                   />
                 </TouchableOpacity>
               </View>
 
-              {mode === 'register' ? (
-                <TextInput
-                  style={styles.input}
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  placeholder={t.auth.confirmPasswordPlaceholder}
-                  placeholderTextColor={THEME.textMuted}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="newPassword"
-                />
-              ) : null}
-
-              <TouchableOpacity
-                onPress={() => setShowServerConfig((prev) => !prev)}
-                style={styles.advancedToggle}
-              >
-                <Ionicons
-                  name={showServerConfig ? 'chevron-up' : 'chevron-down'}
-                  size={16}
-                  color={THEME.textSecondary}
-                />
-                <Text style={styles.advancedToggleText}>
-                  {t.auth.serverLabel}
-                </Text>
-              </TouchableOpacity>
-
-              {showServerConfig ? (
-                <TextInput
-                  style={styles.input}
-                  value={apiUrl}
-                  onChangeText={setApiUrl}
-                  placeholder="https://voicescript-ai.cloud.run"
-                  placeholderTextColor={THEME.textMuted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-              ) : null}
-
-              {activeError ? (
+              {mainError ? (
                 <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{activeError}</Text>
+                  <Text style={styles.errorText}>{mainError}</Text>
                 </View>
               ) : null}
 
               <TouchableOpacity
-                style={[styles.submitBtn, !canSubmitForm && styles.disabledBtn]}
-                disabled={!canSubmitForm}
-                onPress={handleSubmitForm}
+                style={[
+                  styles.primaryBtn,
+                  !canSubmitLogin && styles.disabledBtn
+                ]}
+                disabled={!canSubmitLogin}
+                onPress={handleSubmitLogin}
               >
                 {loading ? (
                   <ActivityIndicator color={THEME.white} />
                 ) : (
-                  <Text style={styles.submitBtnText}>
-                    {mode === 'register' ? t.auth.signUpBtn : t.auth.signInBtn}
-                  </Text>
+                  <Text style={styles.primaryBtnText}>{t.auth.signInBtn}</Text>
                 )}
               </TouchableOpacity>
-            </>
-          )}
 
-          <Text style={styles.legalNote}>{t.auth.legalNote}</Text>
+              {/* Single Clean Action Row: Trouble to sign in • Sign up */}
+              <View style={styles.authLinksRow}>
+                <TouchableOpacity
+                  onPress={handleOpenTroubleModal}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={styles.troubleLinkText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                  >
+                    {t.auth.troubleLink}
+                  </Text>
+                </TouchableOpacity>
+                <Text style={styles.authLinksDot}>•</Text>
+                <TouchableOpacity
+                  onPress={handleOpenSignUpModal}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={styles.signUpLinkText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                  >
+                    {t.auth.signUpLink}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Subtle Legal Footer */}
+        <View style={styles.footerBlock}>
           <View style={styles.legalLinks}>
             <TouchableOpacity
               onPress={() => Linking.openURL(APP_CONFIG.privacyPolicyUrl)}
@@ -534,6 +515,276 @@ export function AuthScreen({
           </View>
         </View>
       </ScrollView>
+
+      {/* SIGN UP MODAL (Only shown when user taps "Sign up") */}
+      <Modal
+        visible={signUpModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSignUpModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle} numberOfLines={1}>
+                {t.auth.signUpModalTitle}
+              </Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setSignUpModalOpen(false)}
+                accessibilityLabel={t.auth.closeBtn}
+              >
+                <Ionicons name="close" size={20} color={THEME.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.modalSubtitle}>
+                {t.auth.signUpModalSubtitle}
+              </Text>
+
+              <TextInput
+                style={styles.input}
+                value={signUpName}
+                onChangeText={setSignUpName}
+                placeholder={t.auth.namePlaceholder}
+                placeholderTextColor={THEME.textMuted}
+              />
+
+              <TextInput
+                style={styles.input}
+                value={signUpEmail}
+                onChangeText={(val) => {
+                  setSignUpEmail(val);
+                  if (signUpLocalError) setSignUpLocalError(null);
+                }}
+                placeholder={t.auth.emailPlaceholder}
+                placeholderTextColor={THEME.textMuted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="emailAddress"
+              />
+
+              <View style={styles.passwordWrap}>
+                <TextInput
+                  style={styles.passwordInput}
+                  value={signUpPassword}
+                  onChangeText={(val) => {
+                    setSignUpPassword(val);
+                    if (signUpLocalError) setSignUpLocalError(null);
+                  }}
+                  placeholder={t.auth.passwordPlaceholder}
+                  placeholderTextColor={THEME.textMuted}
+                  secureTextEntry={!showSignUpPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  textContentType="newPassword"
+                />
+                <TouchableOpacity
+                  onPress={() => setShowSignUpPassword((prev) => !prev)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons
+                    name={
+                      showSignUpPassword ? 'eye-off-outline' : 'eye-outline'
+                    }
+                    size={20}
+                    color={THEME.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              <TextInput
+                style={styles.input}
+                value={signUpConfirmPassword}
+                onChangeText={(val) => {
+                  setSignUpConfirmPassword(val);
+                  if (signUpLocalError) setSignUpLocalError(null);
+                }}
+                placeholder={t.auth.confirmPasswordPlaceholder}
+                placeholderTextColor={THEME.textMuted}
+                secureTextEntry={!showSignUpPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="newPassword"
+              />
+
+              {signUpLocalError || errorMessage ? (
+                <View style={styles.errorBox}>
+                  <Text style={styles.errorText}>
+                    {signUpLocalError || errorMessage}
+                  </Text>
+                </View>
+              ) : null}
+
+              <TouchableOpacity
+                style={[
+                  styles.primaryBtn,
+                  !canSubmitSignUp && styles.disabledBtn
+                ]}
+                disabled={!canSubmitSignUp}
+                onPress={handleSubmitSignUp}
+              >
+                {loading ? (
+                  <ActivityIndicator color={THEME.white} />
+                ) : (
+                  <Text style={styles.primaryBtnText}>{t.auth.signUpBtn}</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* TROUBLE TO SIGN IN MODAL (Only shown when user taps "Trouble to sign in") */}
+      <Modal
+        visible={troubleModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTroubleModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle} numberOfLines={1}>
+                {t.auth.troubleModalTitle}
+              </Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setTroubleModalOpen(false)}
+                accessibilityLabel={t.auth.closeBtn}
+              >
+                <Ionicons name="close" size={20} color={THEME.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {/* 1. Resend 6-digit Email Verification OTP */}
+              <View style={styles.troubleSection}>
+                <View style={styles.troubleSectionHeader}>
+                  <Ionicons
+                    name="mail-outline"
+                    size={17}
+                    color={THEME.accent}
+                  />
+                  <Text style={styles.troubleSectionTitle}>
+                    {t.auth.troubleResendTitle}
+                  </Text>
+                </View>
+                <Text style={styles.troubleSectionDesc}>
+                  {t.auth.troubleResendDesc}
+                </Text>
+
+                <TextInput
+                  style={styles.input}
+                  value={troubleEmail}
+                  onChangeText={(val) => {
+                    setTroubleEmail(val);
+                    if (troubleLocalError) setTroubleLocalError(null);
+                  }}
+                  placeholder={t.auth.emailPlaceholder}
+                  placeholderTextColor={THEME.textMuted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+
+                {troubleLocalError || errorMessage ? (
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>
+                      {troubleLocalError || errorMessage}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <TouchableOpacity
+                  style={[
+                    styles.primaryBtn,
+                    (!troubleEmail.trim().includes('@') || loading) &&
+                      styles.disabledBtn
+                  ]}
+                  disabled={!troubleEmail.trim().includes('@') || loading}
+                  onPress={handleTroubleResendOtp}
+                >
+                  {loading ? (
+                    <ActivityIndicator color={THEME.white} />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>
+                      {t.auth.troubleResendBtn}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              {/* 2. 2FA & Recovery Code Guidance */}
+              <View style={styles.troubleSection}>
+                <View style={styles.troubleSectionHeader}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={17}
+                    color={THEME.success}
+                  />
+                  <Text style={styles.troubleSectionTitle}>
+                    {t.auth.trouble2faTitle}
+                  </Text>
+                </View>
+                <Text style={styles.troubleSectionDesc}>
+                  {t.auth.trouble2faDesc}
+                </Text>
+              </View>
+
+              {/* 3. Collapsible Backend API URL (for Expo Go LAN testing) */}
+              <View style={styles.troubleSection}>
+                <TouchableOpacity
+                  style={styles.advancedToggle}
+                  onPress={() => setShowServerConfig((prev) => !prev)}
+                >
+                  <Ionicons
+                    name="server-outline"
+                    size={16}
+                    color={THEME.textSecondary}
+                  />
+                  <Text style={styles.advancedToggleText}>
+                    {t.auth.troubleServerTitle}
+                  </Text>
+                  <Ionicons
+                    name={showServerConfig ? 'chevron-up' : 'chevron-down'}
+                    size={16}
+                    color={THEME.textMuted}
+                  />
+                </TouchableOpacity>
+
+                {showServerConfig ? (
+                  <TextInput
+                    style={styles.input}
+                    value={apiUrl}
+                    onChangeText={setApiUrl}
+                    placeholder="https://voicescript-ai.cloud.run"
+                    placeholderTextColor={THEME.textMuted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                ) : null}
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -545,23 +796,21 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 52,
-    paddingBottom: 28,
-    gap: 18
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingTop: 48,
+    paddingBottom: 24
   },
   langSwitchRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    flexWrap: 'wrap',
     paddingRight: 52,
-    gap: 8
+    gap: 6
   },
   langBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: THEME.border,
@@ -569,164 +818,110 @@ const styles = StyleSheet.create({
   },
   langBtnActive: {
     borderColor: THEME.primary,
-    backgroundColor: 'rgba(99, 102, 241, 0.25)'
+    backgroundColor: 'rgba(99, 102, 241, 0.28)'
   },
   langBtnText: {
     color: THEME.textPrimary,
-    fontSize: 12,
-    fontWeight: '600'
+    fontSize: 11,
+    fontWeight: '700'
+  },
+  centerStage: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingVertical: 24,
+    gap: 28
   },
   brandBlock: {
     alignItems: 'center',
-    gap: 8
+    gap: 10
   },
   logoCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     backgroundColor: THEME.primary,
     alignItems: 'center',
     justifyContent: 'center'
   },
   brandName: {
     color: THEME.textPrimary,
-    fontSize: 26,
-    fontWeight: '800'
+    fontSize: 30,
+    fontWeight: '800',
+    letterSpacing: -0.4
   },
-  tagline: {
-    color: THEME.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 19
-  },
-  card: {
-    backgroundColor: THEME.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    padding: 18,
-    gap: 11
-  },
-  cardTitle: {
-    color: THEME.textPrimary,
-    fontSize: 19,
-    fontWeight: '700'
-  },
-  cardSubtitle: {
-    color: THEME.textSecondary,
-    fontSize: 13,
-    lineHeight: 18
-  },
-  modeSwitchTrack: {
-    flexDirection: 'row',
-    backgroundColor: THEME.surfaceElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    padding: 3,
-    gap: 4
-  },
-  modeSwitchBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 9,
-    alignItems: 'center'
-  },
-  modeSwitchBtnActive: {
-    backgroundColor: THEME.primary
-  },
-  modeSwitchText: {
-    color: THEME.textSecondary,
-    fontSize: 14,
-    fontWeight: '600'
-  },
-  modeSwitchTextActive: {
-    color: THEME.white,
-    fontWeight: '700'
-  },
-  googleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    backgroundColor: THEME.surfaceElevated,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14
-  },
-  googleBtnText: {
-    color: THEME.textPrimary,
-    fontSize: 14,
-    fontWeight: '700'
-  },
-  infoBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: 'rgba(34, 211, 238, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(34, 211, 238, 0.3)',
-    borderRadius: 10,
-    padding: 10
-  },
-  infoText: {
-    color: THEME.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-    flex: 1
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginVertical: 2
-  },
-  dividerLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: THEME.border
-  },
-  dividerText: {
-    color: THEME.textMuted,
-    fontSize: 11,
-    fontWeight: '600'
+  loginFormBlock: {
+    gap: 12
   },
   input: {
-    backgroundColor: THEME.surfaceElevated,
+    backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     color: THEME.textPrimary,
     fontSize: 15
   },
   passwordWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME.surfaceElevated,
+    backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
-    borderRadius: 12,
-    paddingHorizontal: 14
+    borderRadius: 14,
+    paddingHorizontal: 16
   },
   passwordInput: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 14,
     color: THEME.textPrimary,
     fontSize: 15
   },
-  advancedToggle: {
+  primaryBtn: {
+    backgroundColor: THEME.primary,
+    borderRadius: 14,
+    paddingVertical: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4
+  },
+  disabledBtn: {
+    opacity: 0.5
+  },
+  primaryBtnText: {
+    color: THEME.white,
+    fontSize: 16,
+    fontWeight: '700'
+  },
+  authLinksRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 2
+    justifyContent: 'center',
+    gap: 12,
+    marginTop: 8,
+    paddingHorizontal: 4
   },
-  advancedToggleText: {
+  troubleLinkText: {
     color: THEME.textSecondary,
-    fontSize: 12
+    fontSize: 14,
+    fontWeight: '600'
+  },
+  authLinksDot: {
+    color: THEME.textMuted,
+    fontSize: 14
+  },
+  signUpLinkText: {
+    color: THEME.accent,
+    fontSize: 14,
+    fontWeight: '700'
+  },
+  verifyCard: {
+    backgroundColor: THEME.surface,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    padding: 18,
+    gap: 12
   },
   verifyHeaderRow: {
     flexDirection: 'row',
@@ -747,10 +942,20 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2
   },
+  verifyTitle: {
+    color: THEME.textPrimary,
+    fontSize: 18,
+    fontWeight: '700'
+  },
   verifyEmailPill: {
     color: THEME.accent,
     fontSize: 13,
     fontWeight: '600'
+  },
+  verifySubtitle: {
+    color: THEME.textSecondary,
+    fontSize: 13,
+    lineHeight: 18
   },
   sandboxBanner: {
     backgroundColor: 'rgba(99, 102, 241, 0.14)',
@@ -759,9 +964,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 10,
     gap: 8
-  },
-  sandboxTextWrap: {
-    gap: 4
   },
   sandboxNotice: {
     color: THEME.textSecondary,
@@ -833,36 +1035,19 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   errorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
     borderColor: THEME.danger,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 10
+    borderRadius: 12,
+    padding: 11
   },
   errorText: {
     color: '#FCA5A5',
-    fontSize: 13
+    fontSize: 13,
+    lineHeight: 18
   },
-  submitBtn: {
-    backgroundColor: THEME.primary,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 2
-  },
-  disabledBtn: {
-    opacity: 0.5
-  },
-  submitBtnText: {
-    color: THEME.white,
-    fontSize: 15,
-    fontWeight: '700'
-  },
-  legalNote: {
-    color: THEME.textMuted,
-    fontSize: 11,
-    textAlign: 'center',
-    marginTop: 4
+  footerBlock: {
+    paddingTop: 12
   },
   legalLinks: {
     flexDirection: 'row',
@@ -870,18 +1055,102 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     columnGap: 8,
-    rowGap: 6,
-    paddingHorizontal: 4
+    rowGap: 6
   },
   linkText: {
-    color: THEME.accent,
+    color: THEME.textMuted,
     fontSize: 11,
     textDecorationLine: 'underline',
-    textAlign: 'center',
-    flexShrink: 1
+    textAlign: 'center'
   },
   sep: {
     color: THEME.textMuted,
     fontSize: 11
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 23, 0.84)',
+    justifyContent: 'flex-end'
+  },
+  modalSheet: {
+    backgroundColor: THEME.bg,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: THEME.border,
+    maxHeight: '88%',
+    paddingTop: 16,
+    paddingBottom: 24
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: THEME.border
+  },
+  modalTitle: {
+    color: THEME.textPrimary,
+    fontSize: 18,
+    fontWeight: '700',
+    flex: 1,
+    paddingRight: 8
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  modalScrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 16,
+    gap: 12
+  },
+  modalSubtitle: {
+    color: THEME.textSecondary,
+    fontSize: 13,
+    lineHeight: 19
+  },
+  troubleSection: {
+    backgroundColor: THEME.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    padding: 14,
+    gap: 10
+  },
+  troubleSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  troubleSectionTitle: {
+    color: THEME.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+    flex: 1
+  },
+  troubleSectionDesc: {
+    color: THEME.textSecondary,
+    fontSize: 12,
+    lineHeight: 18
+  },
+  advancedToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2
+  },
+  advancedToggleText: {
+    color: THEME.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1
   }
 });

@@ -18,6 +18,8 @@ export const STRINGS = {
       googleFallbackNotice:
         'Đăng nhập nhanh Google (OAuth / Firebase Auth) thuộc Mốc 2 và chưa cấu hình Client ID trên Expo Go. Hãy dùng Email & Mật khẩu bên dưới (hỗ trợ mọi Gmail hoặc email bất kỳ).',
       orEmailDivider: 'Hoặc dùng Email',
+      loginEmailPlaceholder: 'Email',
+      loginPasswordPlaceholder: 'Mật khẩu',
       emailPlaceholder: 'Nhập email của bạn (VD: ban@gmail.com)',
       passwordPlaceholder: 'Mật khẩu (tối thiểu 8 ký tự)',
       confirmPasswordPlaceholder: 'Nhập lại mật khẩu',
@@ -28,6 +30,22 @@ export const STRINGS = {
       continueBtn: 'Tiếp tục',
       signInBtn: 'Đăng nhập',
       signUpBtn: 'Đăng ký & Xác minh email',
+      troubleLink: 'Gặp sự cố đăng nhập?',
+      signUpLink: 'Đăng ký',
+      signUpModalTitle: 'Tạo tài khoản Toorex',
+      signUpModalSubtitle:
+        'Đăng ký bằng email bất kỳ (kể cả Gmail) và xác minh mã OTP 6 số bắt buộc.',
+      troubleModalTitle: 'Hỗ trợ đăng nhập',
+      troubleResendTitle: 'Chưa nhận được mã xác minh email?',
+      troubleResendDesc:
+        'Nhập email đã đăng ký để gửi lại mã OTP 6 số và mở ngay bước Xác minh email.',
+      troubleResendBtn: 'Gửi lại mã OTP 6 số',
+      trouble2faTitle: 'Xác thực 2FA & Mã khôi phục (Recovery Code)',
+      trouble2faDesc:
+        'Nếu tài khoản đã bật TOTP 2FA, sau khi nhập Email và Mật khẩu bạn có thể dùng mã 6 số từ Authenticator hoặc 1 trong 8 Mã khôi phục (XXXX-XXXX) ở màn xác minh 2FA.',
+      troubleServerTitle: 'Địa chỉ Backend API (Expo Go LAN)',
+      troubleServerSaved: 'Đã cập nhật địa chỉ máy chủ.',
+      closeBtn: 'Đóng',
       verifyTitle: 'Xác minh email của bạn',
       verifySubtitle:
         'Chúng tôi đã gửi mã OTP gồm 6 chữ số tới địa chỉ email bên dưới. Nhập mã để kích hoạt tài khoản.',
@@ -354,6 +372,8 @@ export const STRINGS = {
       googleFallbackNotice:
         'Quick Google Sign-In (OAuth / Firebase Auth) is scheduled for Milestone 2 and has no Client ID configured on Expo Go yet. Use Email & Password below (supports Gmail or any email).',
       orEmailDivider: 'Or continue with Email',
+      loginEmailPlaceholder: 'Email',
+      loginPasswordPlaceholder: 'Password',
       emailPlaceholder: 'Enter your email (e.g. you@gmail.com)',
       passwordPlaceholder: 'Password (at least 8 characters)',
       confirmPasswordPlaceholder: 'Confirm password',
@@ -364,6 +384,22 @@ export const STRINGS = {
       continueBtn: 'Continue',
       signInBtn: 'Sign In',
       signUpBtn: 'Sign Up & Verify Email',
+      troubleLink: 'Trouble to sign in',
+      signUpLink: 'Sign up',
+      signUpModalTitle: 'Create Toorex Account',
+      signUpModalSubtitle:
+        'Sign up with any email (including Gmail) and complete mandatory 6-digit OTP verification.',
+      troubleModalTitle: 'Trouble to sign in',
+      troubleResendTitle: 'Did not receive your verification email?',
+      troubleResendDesc:
+        'Enter your registered email to resend a fresh 6-digit OTP and open the verification screen.',
+      troubleResendBtn: 'Resend 6-digit OTP',
+      trouble2faTitle: '2FA & Recovery Code Support',
+      trouble2faDesc:
+        'If TOTP 2FA is enabled on your account, after signing in with Email and Password you can unlock using either a 6-digit Authenticator code or one of your 8 single-use Recovery Codes (XXXX-XXXX).',
+      troubleServerTitle: 'Backend API URL (Expo Go LAN)',
+      troubleServerSaved: 'Server URL updated.',
+      closeBtn: 'Close',
       verifyTitle: 'Verify Your Email',
       verifySubtitle:
         'We sent a 6-digit verification code to the email below. Enter the code to activate your account.',
