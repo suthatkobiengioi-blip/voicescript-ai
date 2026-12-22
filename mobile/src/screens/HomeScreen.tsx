@@ -671,14 +671,10 @@ export function HomeScreen({
           </View>
         </View>
 
-        {/* Horizontal scrollable Writing Style chip selector */}
+        {/* Balanced 2x3 flexWrap grid showing all 6 Writing Styles at a glance */}
         <View style={styles.styleCard}>
           <Text style={styles.langLabel}>{t.writingStyles.label}</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.styleChipsRow}
-          >
+          <View style={styles.styleChipsGrid}>
             {WRITING_STYLE_OPTIONS.map((opt) => {
               const active = writingStyle === opt.key;
               const label = t.writingStyles.options[opt.key];
@@ -694,7 +690,7 @@ export function HomeScreen({
                 >
                   <Ionicons
                     name={opt.icon}
-                    size={14}
+                    size={13}
                     color={active ? THEME.white : THEME.accent}
                   />
                   <Text
@@ -703,13 +699,14 @@ export function HomeScreen({
                       active && styles.styleChipTextActive
                     ]}
                     numberOfLines={1}
+                    ellipsizeMode="tail"
                   >
                     {label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </View>
         </View>
 
         {inputMode === 'audio' ? (
@@ -757,7 +754,7 @@ export function HomeScreen({
                 ) : (
                   <Ionicons
                     name={isRecording ? 'stop' : 'mic'}
-                    size={58}
+                    size={50}
                     color={THEME.white}
                   />
                 )}
@@ -968,9 +965,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 18,
-    paddingTop: 8,
-    paddingBottom: 20,
-    gap: 11
+    paddingTop: 6,
+    paddingBottom: 16,
+    gap: 9
   },
   modeBar: {
     flexDirection: 'row',
@@ -987,7 +984,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingVertical: 9,
+    paddingVertical: 8,
     paddingHorizontal: 6,
     borderRadius: 10
   },
@@ -1005,25 +1002,26 @@ const styles = StyleSheet.create({
   },
   langCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: THEME.border,
-    padding: 11,
-    gap: 7
+    paddingVertical: 8,
+    paddingHorizontal: 11,
+    gap: 6
   },
   langLabel: {
     color: THEME.textSecondary,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600'
   },
   langPills: {
     flexDirection: 'row',
-    gap: 10
+    gap: 8
   },
   langPill: {
     flex: 1,
-    paddingVertical: 9,
-    borderRadius: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
     backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border,
@@ -1035,7 +1033,7 @@ const styles = StyleSheet.create({
   },
   langPillText: {
     color: THEME.textSecondary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600'
   },
   langPillTextActive: {
@@ -1043,26 +1041,28 @@ const styles = StyleSheet.create({
   },
   styleCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: THEME.border,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    gap: 7
+    paddingVertical: 8,
+    paddingHorizontal: 11,
+    gap: 6
   },
-  styleChipsRow: {
+  styleChipsGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingRight: 6
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 6
   },
   styleChip: {
+    width: '48.8%',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
     backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border
@@ -1074,7 +1074,8 @@ const styles = StyleSheet.create({
   styleChipText: {
     color: THEME.textSecondary,
     fontSize: 12,
-    fontWeight: '700'
+    fontWeight: '700',
+    flexShrink: 1
   },
   styleChipTextActive: {
     color: THEME.white
@@ -1083,34 +1084,34 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    paddingVertical: 4
+    gap: 7,
+    paddingVertical: 2
   },
   timerText: {
     color: THEME.textPrimary,
-    fontSize: 36,
+    fontSize: 32,
     fontWeight: '800',
     fontVariant: ['tabular-nums']
   },
   timerMax: {
     color: THEME.textMuted,
-    fontSize: 19,
+    fontSize: 17,
     fontWeight: '600'
   },
   durationHint: {
     color: THEME.textSecondary,
-    fontSize: 13
+    fontSize: 12
   },
   outerRing: {
-    width: 164,
-    height: 164,
-    borderRadius: 82,
+    width: 148,
+    height: 148,
+    borderRadius: 74,
     backgroundColor: 'rgba(239, 68, 68, 0.14)',
     borderWidth: 2,
     borderColor: 'rgba(239, 68, 68, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 4
+    marginVertical: 2
   },
   outerRingActive: {
     backgroundColor: 'rgba(220, 38, 38, 0.28)',
@@ -1125,9 +1126,9 @@ const styles = StyleSheet.create({
     borderColor: THEME.border
   },
   recordButton: {
-    width: 132,
-    height: 132,
-    borderRadius: 66,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
     backgroundColor: THEME.recordIdle,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1135,14 +1136,14 @@ const styles = StyleSheet.create({
   },
   recordButtonActive: {
     backgroundColor: THEME.recordActive,
-    borderRadius: 34
+    borderRadius: 30
   },
   recordButtonMuted: {
     backgroundColor: THEME.primary
   },
   circleProgressText: {
     color: THEME.white,
-    fontSize: 34,
+    fontSize: 30,
     fontWeight: '800',
     fontVariant: ['tabular-nums']
   },
