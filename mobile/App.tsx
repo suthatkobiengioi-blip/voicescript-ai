@@ -11,6 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AdSlotBanner } from './src/components/AdSlotBanner';
+import { AppTopBar } from './src/components/AppTopBar';
 import { InterstitialPreviewModal } from './src/components/InterstitialPreviewModal';
 import { UpgradeModal } from './src/components/UpgradeModal';
 import { APP_CONFIG } from './src/config/appConfig';
@@ -363,32 +364,25 @@ export default function App() {
           />
         ) : (
           <View style={styles.mainWrapper}>
-            {/* Keep Home & History headers minimalist (WhatsApp/Viber style); QuotaBanner already shows the plan badge on Home */}
-            {activeTab === 'settings' ? (
-              <View style={styles.topHeader}>
-                <Text style={styles.headerTitle}>{t.appTitle}</Text>
-                <Text style={styles.headerBadge}>
-                  {quota.plan === 'unlimited' || quota.isUnlimited
-                    ? 'UNLIMITED'
-                    : quota.plan === 'pro'
-                      ? 'PRO'
-                      : 'FREE'}
-                </Text>
-              </View>
-            ) : null}
+            <AppTopBar
+              activeTab={activeTab}
+              user={user}
+              quota={quota}
+              uiLang={uiLang}
+              onPressUpgrade={() => setUpgradeModalVisible(true)}
+              onPressAvatar={() => setActiveTab('settings')}
+            />
 
             <View style={styles.screenArea}>
               {activeTab === 'home' && (
                 <HomeScreen
                   api={api}
-                  user={user}
                   quota={quota}
                   uiLang={uiLang}
                   writingStyle={writingStyle}
                   onChangeWritingStyle={handleChangeWritingStyle}
                   onResultReady={handleResultReady}
                   onOpenUpgrade={() => setUpgradeModalVisible(true)}
-                  onOpenSettings={() => setActiveTab('settings')}
                 />
               )}
 
@@ -506,29 +500,6 @@ const styles = StyleSheet.create({
   },
   mainWrapper: {
     flex: 1
-  },
-  topHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.border
-  },
-  headerTitle: {
-    color: THEME.textPrimary,
-    fontSize: 19,
-    fontWeight: '800'
-  },
-  headerBadge: {
-    color: THEME.accent,
-    backgroundColor: THEME.surfaceElevated,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: '800'
   },
   screenArea: {
     flex: 1

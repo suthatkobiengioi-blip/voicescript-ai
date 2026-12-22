@@ -68,8 +68,6 @@ export function SettingsScreen({
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>{t.settings.title}</Text>
-
       {/* Account info */}
       <View style={styles.card}>
         <Text style={styles.sectionLabel}>{t.settings.accountSection}</Text>
@@ -222,6 +220,8 @@ export function SettingsScreen({
         </TouchableOpacity>
       </View>
 
+      <Text style={styles.brandFooter}>{t.appTitle} • v1.0.0</Text>
+
       <DeleteAccountModal
         visible={deleteModalOpen}
         uiLang={uiLang}
@@ -239,14 +239,17 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bg
   },
   content: {
-    padding: 18,
+    paddingHorizontal: 18,
+    paddingTop: 10,
     gap: 14,
     paddingBottom: 36
   },
-  title: {
-    color: THEME.textPrimary,
-    fontSize: 22,
-    fontWeight: '800'
+  brandFooter: {
+    color: THEME.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 4
   },
   card: {
     backgroundColor: THEME.surface,

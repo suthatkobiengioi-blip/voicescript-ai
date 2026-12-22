@@ -34,9 +34,6 @@ import {
 } from '../services/progressHelpers';
 import {
   formatSeconds,
-  getAccountAvatarInitial,
-  getAccountHeaderLabel,
-  getPlanBadgeLabel,
   shouldAutoStopRecording,
   shouldShowHomeQuotaBanner
 } from '../services/quotaHelpers';
@@ -47,7 +44,6 @@ import {
   OutputLanguage,
   QuotaSnapshot,
   UiLanguage,
-  UserAccount,
   WritingStyle
 } from '../types/models';
 
@@ -65,26 +61,22 @@ interface SelectedImageAsset {
 
 interface HomeScreenProps {
   api: VoiceScriptApiClient;
-  user: UserAccount;
   quota: QuotaSnapshot;
   uiLang: UiLanguage;
   writingStyle: WritingStyle;
   onChangeWritingStyle: (style: WritingStyle) => void;
   onResultReady: (script: GeneratedScriptItem, updatedQuota: QuotaSnapshot) => void;
   onOpenUpgrade: () => void;
-  onOpenSettings: () => void;
 }
 
 export function HomeScreen({
   api,
-  user,
   quota,
   uiLang,
   writingStyle,
   onChangeWritingStyle,
   onResultReady,
-  onOpenUpgrade,
-  onOpenSettings
+  onOpenUpgrade
 }: HomeScreenProps) {
   const t = getStrings(uiLang);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -547,9 +539,6 @@ export function HomeScreen({
         : t.home.processingSubtitle;
 
   const isFreeExhausted = quota.isExhausted && quota.plan === 'free';
-  const avatarInitial = getAccountAvatarInitial(user);
-  const accountLabel = getAccountHeaderLabel(user);
-  const planBadge = getPlanBadgeLabel(quota);
 
   const renderInlineProgressCard = () => (
     <View style={styles.inlineProgressBox}>
@@ -584,63 +573,6 @@ export function HomeScreen({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Compact 1-line Account Header (~40px) */}
-        <View style={styles.accountHeaderRow}>
-          <TouchableOpacity
-            style={styles.accountProfileBtn}
-            onPress={onOpenSettings}
-            activeOpacity={0.75}
-            disabled={isRecording || isProcessing}
-            accessibilityRole="button"
-            accessibilityLabel={`${accountLabel} — ${t.tabs.settings}`}
-          >
-            <View style={styles.accountAvatar}>
-              <Text style={styles.accountAvatarText}>{avatarInitial}</Text>
-            </View>
-            <Text
-              style={styles.accountLabel}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {accountLabel}
-            </Text>
-          </TouchableOpacity>
-
-          {planBadge === 'FREE' ? (
-            <TouchableOpacity
-              style={[styles.planBadgePill, styles.planBadgeFree]}
-              onPress={onOpenUpgrade}
-              activeOpacity={0.8}
-              hitSlop={6}
-              disabled={isRecording || isProcessing}
-              accessibilityRole="button"
-              accessibilityLabel={`${planBadge} — ${t.home.upgradeNow}`}
-            >
-              <Ionicons name="sparkles" size={11} color={THEME.accent} />
-              <Text style={styles.planBadgeFreeText}>{planBadge}</Text>
-            </TouchableOpacity>
-          ) : (
-            <View
-              style={[
-                styles.planBadgePill,
-                planBadge === 'UNLIMITED'
-                  ? styles.planBadgeUnlimited
-                  : styles.planBadgePro
-              ]}
-            >
-              <Text
-                style={
-                  planBadge === 'UNLIMITED'
-                    ? styles.planBadgeUnlimitedText
-                    : styles.planBadgeProText
-                }
-              >
-                {planBadge}
-              </Text>
-            </View>
-          )}
-        </View>
-
         {shouldShowHomeQuotaBanner(quota) ? (
           <QuotaBanner
             quota={quota}
@@ -1036,84 +968,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 18,
-    paddingTop: 12,
+    paddingTop: 8,
     paddingBottom: 20,
     gap: 11
-  },
-  accountHeaderRow: {
-    minHeight: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingVertical: 2
-  },
-  accountProfileBtn: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9
-  },
-  accountAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(99, 102, 241, 0.24)',
-    borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  accountAvatarText: {
-    color: '#E0E7FF',
-    fontSize: 13,
-    fontWeight: '800'
-  },
-  accountLabel: {
-    color: THEME.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-    flexShrink: 1
-  },
-  planBadgePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1
-  },
-  planBadgeFree: {
-    backgroundColor: 'rgba(99, 102, 241, 0.16)',
-    borderColor: 'rgba(129, 140, 248, 0.55)'
-  },
-  planBadgeFreeText: {
-    color: THEME.accent,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.4
-  },
-  planBadgePro: {
-    backgroundColor: THEME.primary,
-    borderColor: THEME.primary
-  },
-  planBadgeProText: {
-    color: THEME.white,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.4
-  },
-  planBadgeUnlimited: {
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
-    borderColor: 'rgba(16, 185, 129, 0.48)'
-  },
-  planBadgeUnlimitedText: {
-    color: '#6EE7B7',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.4
   },
   modeBar: {
     flexDirection: 'row',

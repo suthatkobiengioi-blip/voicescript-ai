@@ -200,8 +200,6 @@ export function HistoryScreen({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{t.history.title}</Text>
-
       {savedToastVisible ? (
         <View style={styles.savedBanner}>
           <Ionicons name="checkmark-circle" size={15} color={THEME.success} />
@@ -695,13 +693,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.bg,
     paddingHorizontal: 18,
-    paddingTop: 12
-  },
-  title: {
-    color: THEME.textPrimary,
-    fontSize: 22,
-    fontWeight: '800',
-    marginBottom: 12
+    paddingTop: 6
   },
   listContent: {
     gap: 12,

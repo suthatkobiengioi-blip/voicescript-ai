@@ -1,0 +1,184 @@
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { THEME } from '../config/theme';
+import { getStrings } from '../i18n/strings';
+import {
+  getAccountAvatarInitial,
+  getPlanBadgeLabel
+} from '../services/quotaHelpers';
+import { QuotaSnapshot, UiLanguage, UserAccount } from '../types/models';
+
+export type MainTabKey = 'home' | 'history' | 'settings';
+
+interface AppTopBarProps {
+  activeTab: MainTabKey;
+  user: UserAccount;
+  quota: QuotaSnapshot;
+  uiLang: UiLanguage;
+  onPressUpgrade: () => void;
+  onPressAvatar: () => void;
+}
+
+/**
+ * Unified compact 1-line top bar (~44px) synchronized across Home, History, and Settings:
+ * - Left: localized current screen title (Ghi âm / Record, Lịch sử / History, Cài đặt / Settings)
+ * - Right: compact plan pill (FREE / PRO / UNLIMITED) immediately to the left of the 32x32 account avatar
+ */
+export function AppTopBar({
+  activeTab,
+  user,
+  quota,
+  uiLang,
+  onPressUpgrade,
+  onPressAvatar
+}: AppTopBarProps) {
+  const t = getStrings(uiLang);
+  const title = t.tabs[activeTab];
+  const avatarInitial = getAccountAvatarInitial(user);
+  const planBadge = getPlanBadgeLabel(quota);
+  const isSettingsActive = activeTab === 'settings';
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
+        {title}
+      </Text>
+
+      <View style={styles.rightGroup}>
+        {planBadge === 'FREE' ? (
+          <TouchableOpacity
+            style={[styles.planBadgePill, styles.planBadgeFree]}
+            onPress={onPressUpgrade}
+            activeOpacity={0.8}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`${planBadge} — ${t.home.upgradeNow}`}
+          >
+            <Ionicons name="sparkles" size={11} color={THEME.accent} />
+            <Text style={styles.planBadgeFreeText}>{planBadge}</Text>
+          </TouchableOpacity>
+        ) : (
+          <View
+            style={[
+              styles.planBadgePill,
+              planBadge === 'UNLIMITED'
+                ? styles.planBadgeUnlimited
+                : styles.planBadgePro
+            ]}
+          >
+            <Text
+              style={
+                planBadge === 'UNLIMITED'
+                  ? styles.planBadgeUnlimitedText
+                  : styles.planBadgeProText
+              }
+            >
+              {planBadge}
+            </Text>
+          </View>
+        )}
+
+        <TouchableOpacity
+          style={[
+            styles.accountAvatar,
+            isSettingsActive && styles.accountAvatarActive
+          ]}
+          onPress={onPressAvatar}
+          activeOpacity={0.75}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={t.tabs.settings}
+        >
+          <Text style={styles.accountAvatarText}>{avatarInitial}</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 6,
+    gap: 12,
+    backgroundColor: THEME.bg
+  },
+  title: {
+    color: THEME.textPrimary,
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    flex: 1,
+    minWidth: 0
+  },
+  rightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0
+  },
+  planBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1
+  },
+  planBadgeFree: {
+    backgroundColor: 'rgba(99, 102, 241, 0.16)',
+    borderColor: 'rgba(129, 140, 248, 0.55)'
+  },
+  planBadgeFreeText: {
+    color: THEME.accent,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4
+  },
+  planBadgePro: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary
+  },
+  planBadgeProText: {
+    color: THEME.white,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4
+  },
+  planBadgeUnlimited: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderColor: 'rgba(16, 185, 129, 0.48)'
+  },
+  planBadgeUnlimitedText: {
+    color: '#6EE7B7',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4
+  },
+  accountAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(99, 102, 241, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(129, 140, 248, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  accountAvatarActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.accent
+  },
+  accountAvatarText: {
+    color: '#E0E7FF',
+    fontSize: 13,
+    fontWeight: '800'
+  }
+});
