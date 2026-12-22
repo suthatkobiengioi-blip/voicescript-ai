@@ -4,7 +4,11 @@ import {
   OutputLanguage,
   WritingStyle
 } from '../types/models';
-import { formatDateKeyDdMmYyyy, toLocalDateKey } from './historyGrouping';
+import {
+  formatDateKeyDdMmYyyy,
+  toLocalDateKey,
+  UNKNOWN_DATE_KEY
+} from './historyGrouping';
 import {
   getWritingStyleLabel,
   normalizeWritingStyle
@@ -15,18 +19,61 @@ export interface HistoryFilterCriteria {
   inputType: 'all' | ContentInputType;
   outputLanguage: 'all' | OutputLanguage;
   writingStyle: 'all' | WritingStyle;
+  /** Local `YYYY-MM-DD` key, or `null` for all dates. */
+  dateKey: string | null;
 }
 
 export const DEFAULT_HISTORY_FILTERS: HistoryFilterCriteria = {
   query: '',
   inputType: 'all',
   outputLanguage: 'all',
-  writingStyle: 'all'
+  writingStyle: 'all',
+  dateKey: null
 };
+
+export interface HistoryDateOption {
+  /** Local calendar key `YYYY-MM-DD`. */
+  dateKey: string;
+  /** Human-readable `dd/MM/yyyy` label. */
+  label: string;
+  /** Number of history items recorded on this local date. */
+  count: number;
+}
 
 export interface ParsedSearchQuery {
   phrases: string[];
   tokens: string[];
+}
+
+/**
+ * Returns today's local `YYYY-MM-DD` key using the device's local timezone.
+ */
+export function getTodayLocalDateKey(now: Date = new Date()): string {
+  return toLocalDateKey(now);
+}
+
+/**
+ * Extracts distinct local calendar dates present in history items,
+ * sorted descending (newest first), formatted as `dd/MM/yyyy` with item counts.
+ */
+export function extractAvailableHistoryDates(
+  items: readonly { createdAt: string }[]
+): HistoryDateOption[] {
+  const counts = new Map<string, number>();
+
+  for (const item of items) {
+    const key = toLocalDateKey(item.createdAt);
+    if (key === UNKNOWN_DATE_KEY) continue;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  return Array.from(counts.entries())
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([dateKey, count]) => ({
+      dateKey,
+      label: formatDateKeyDdMmYyyy(dateKey),
+      count
+    }));
 }
 
 /**
@@ -103,12 +150,14 @@ export function buildHistorySearchableText(item: GeneratedScriptItem): string {
 }
 
 /**
- * Counts active facet filters (Input Type, Language, Writing Style), excluding the search text.
+ * Counts active facet filters (Date, Input Type, Language, Writing Style),
+ * excluding the search text.
  */
 export function countActiveHistoryFilters(
   filters: HistoryFilterCriteria
 ): number {
   let count = 0;
+  if (filters.dateKey !== null) count += 1;
   if (filters.inputType !== 'all') count += 1;
   if (filters.outputLanguage !== 'all') count += 1;
   if (filters.writingStyle !== 'all') count += 1;
@@ -128,8 +177,8 @@ export function hasActiveHistoryQueryOrFilters(
 
 /**
  * Filters history items by search query (exact quoted phrases + keywords,
- * case- and Vietnamese-diacritic-insensitive) combined with Input Type,
- * Output Language, and Writing Style filters. Pure function (never mutates input).
+ * case- and Vietnamese-diacritic-insensitive) combined with local Date (`dateKey`),
+ * Input Type, Output Language, and Writing Style filters. Pure function (never mutates input).
  */
 export function filterHistoryItems(
   items: readonly GeneratedScriptItem[],
@@ -144,6 +193,13 @@ export function filterHistoryItems(
   }
 
   return items.filter((item) => {
+    if (
+      filters.dateKey !== null &&
+      toLocalDateKey(item.createdAt) !== filters.dateKey
+    ) {
+      return false;
+    }
+
     const resolvedType: ContentInputType = item.inputType ?? 'audio';
     if (filters.inputType !== 'all' && resolvedType !== filters.inputType) {
       return false;

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   RefreshControl,
+  ScrollView,
   SectionList,
   StyleSheet,
   Text,
@@ -25,7 +26,9 @@ import {
 import {
   countActiveHistoryFilters,
   DEFAULT_HISTORY_FILTERS,
+  extractAvailableHistoryDates,
   filterHistoryItems,
+  getTodayLocalDateKey,
   hasActiveHistoryQueryOrFilters,
   HistoryFilterCriteria
 } from '../services/historySearch';
@@ -101,6 +104,12 @@ export function HistoryScreen({
     () => filterHistoryItems(items, filters),
     [items, filters]
   );
+
+  const availableDates = useMemo(
+    () => extractAvailableHistoryDates(items),
+    [items]
+  );
+  const todayDateKey = getTodayLocalDateKey();
 
   const sections = useMemo<HistoryDateSection<GeneratedScriptItem>[]>(
     () => groupHistoryByLocalDate(filteredItems),
@@ -255,6 +264,103 @@ export function HistoryScreen({
           {/* Collapsible Filter Panel (takes 0px when collapsed) */}
           {filterPanelOpen ? (
             <View style={styles.filterPanel}>
+              {/* Specific Local Date filter (Tất cả / Hôm nay / dd/MM/yyyy) */}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterGroupLabel}>
+                  {t.history.filterDateLabel}
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.filterDateScrollRow}
+                >
+                  <TouchableOpacity
+                    style={[
+                      styles.filterChip,
+                      filters.dateKey === null && styles.filterChipActive
+                    ]}
+                    onPress={() =>
+                      setFilters((prev) => ({ ...prev, dateKey: null }))
+                    }
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: filters.dateKey === null }}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        filters.dateKey === null && styles.filterChipTextActive
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {t.history.filterAll}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.filterChip,
+                      filters.dateKey === todayDateKey &&
+                        styles.filterChipActive
+                    ]}
+                    onPress={() =>
+                      setFilters((prev) => ({
+                        ...prev,
+                        dateKey:
+                          prev.dateKey === todayDateKey ? null : todayDateKey
+                      }))
+                    }
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: filters.dateKey === todayDateKey
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        filters.dateKey === todayDateKey &&
+                          styles.filterChipTextActive
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {t.history.filterToday}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {availableDates.map((opt) => {
+                    const active = filters.dateKey === opt.dateKey;
+                    return (
+                      <TouchableOpacity
+                        key={opt.dateKey}
+                        style={[
+                          styles.filterChip,
+                          active && styles.filterChipActive
+                        ]}
+                        onPress={() =>
+                          setFilters((prev) => ({
+                            ...prev,
+                            dateKey:
+                              prev.dateKey === opt.dateKey ? null : opt.dateKey
+                          }))
+                        }
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            active && styles.filterChipTextActive
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {opt.label} ({opt.count})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
               {/* Input Type filter */}
               <View style={styles.filterGroup}>
                 <Text style={styles.filterGroupLabel}>
@@ -672,6 +778,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6
+  },
+  filterDateScrollRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingRight: 4
   },
   filterChip: {
     backgroundColor: THEME.surfaceElevated,

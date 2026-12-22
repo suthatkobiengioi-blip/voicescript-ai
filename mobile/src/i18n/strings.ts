@@ -148,6 +148,8 @@ export const STRINGS = {
       filterTypeLabel: 'Loại đầu vào',
       filterLangLabel: 'Ngôn ngữ',
       filterStyleLabel: 'Phong cách viết',
+      filterDateLabel: 'Ngày tháng',
+      filterToday: 'Hôm nay',
       resultsCount: (count: number) => `${count} kết quả`,
       noResultsTitle: 'Không tìm thấy nội dung phù hợp',
       noResultsSubtitle:
@@ -384,6 +386,8 @@ export const STRINGS = {
       filterTypeLabel: 'Input Type',
       filterLangLabel: 'Language',
       filterStyleLabel: 'Writing Style',
+      filterDateLabel: 'Date',
+      filterToday: 'Today',
       resultsCount: (count: number) =>
         count === 1 ? '1 result' : `${count} results`,
       noResultsTitle: 'No matching records found',

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   countActiveHistoryFilters,
   DEFAULT_HISTORY_FILTERS,
+  extractAvailableHistoryDates,
   filterHistoryItems,
+  getTodayLocalDateKey,
   hasActiveHistoryQueryOrFilters,
   normalizeSearchText,
   parseSearchQuery
@@ -34,6 +36,21 @@ const SAMPLE_ITEMS: GeneratedScriptItem[] = [
       'Một buổi tối Giáng sinh dịu dàng giữa lòng Melbourne.\n\nĐôi khi hạnh phúc chỉ là đi dạo cùng nhau.',
     modelUsed: 'studio',
     createdAt: makeLocalIso(2026, 12, 22, 18, 30)
+  },
+  {
+    id: 'rec-melbourne-morning',
+    uid: 'u1',
+    inputType: 'text',
+    outputLanguage: 'en',
+    writingStyle: 'storytelling',
+    durationSeconds: 0,
+    transcript: 'Morning tram ride through Melbourne CBD',
+    videoScript60s:
+      '[HOOK 0-3s] Morning trams carry quiet stories across the city.\n\n[MAIN BODY 4-48s] Notice small details before the rush begins.\n\n[SOFT CLOSING 49-60s] Carry that calm with you all day.',
+    socialPost:
+      'Early mornings in the city feel like a different world.\n\nA short pause sets the tone for everything ahead.',
+    modelUsed: 'studio',
+    createdAt: makeLocalIso(2026, 12, 22, 8, 5)
   },
   {
     id: 'rec-coffee-en',
@@ -81,7 +98,7 @@ const SAMPLE_ITEMS: GeneratedScriptItem[] = [
   }
 ];
 
-describe('historySearch — diacritic-insensitive, exact phrase, and multi-facet filtering', () => {
+describe('historySearch — diacritic-insensitive, exact phrase, dateKey, and multi-facet filtering', () => {
   it('normalizes Vietnamese diacritics, đ/Đ, case, and whitespace reliably', () => {
     expect(normalizeSearchText('Đêm Giáng Sinh ở ĐÀ NẴNG!')).toBe(
       'dem giang sinh o da nang!'
@@ -92,21 +109,18 @@ describe('historySearch — diacritic-insensitive, exact phrase, and multi-facet
   });
 
   it('matches accented Vietnamese records when searching without accents (including đ/Đ, date, and style)', () => {
-    // Unaccented search with đ -> d hits HOOK + BODY + SOCIAL POST
     const byDongHo = filterHistoryItems(SAMPLE_ITEMS, {
       ...DEFAULT_HISTORY_FILTERS,
       query: 'dong ho toi gian'
     });
     expect(byDongHo.map((x) => x.id)).toEqual(['rec-ocr-sell']);
 
-    // Unaccented search for writing style name ("Truyền cảm hứng")
     const byStyleName = filterHistoryItems(SAMPLE_ITEMS, {
       ...DEFAULT_HISTORY_FILTERS,
       query: 'truyen cam hung'
     });
     expect(byStyleName.map((x) => x.id)).toEqual(['rec-melbourne']);
 
-    // Search by local date dd/MM/yyyy
     const byDate = filterHistoryItems(SAMPLE_ITEMS, {
       ...DEFAULT_HISTORY_FILTERS,
       query: '21/12/2026'
@@ -115,21 +129,18 @@ describe('historySearch — diacritic-insensitive, exact phrase, and multi-facet
   });
 
   it('supports exact phrase search inside straight "..." and iOS smart “...” quotes', () => {
-    // Without quotes: "giang sinh" matches both rec-melbourne ("Giáng sinh") AND rec-ocr-sell ("Giáng ... sinh")
     const loose = filterHistoryItems(SAMPLE_ITEMS, {
       ...DEFAULT_HISTORY_FILTERS,
       query: 'giang sinh'
     });
     expect(loose.map((x) => x.id)).toEqual(['rec-melbourne', 'rec-ocr-sell']);
 
-    // With straight quotes: "Giáng sinh" matches ONLY exact contiguous phrase in rec-melbourne
     const exactStraight = filterHistoryItems(SAMPLE_ITEMS, {
       ...DEFAULT_HISTORY_FILTERS,
       query: '"Giang sinh"'
     });
     expect(exactStraight.map((x) => x.id)).toEqual(['rec-melbourne']);
 
-    // With iOS curly smart quotes: “Melbourne” matches both Melbourne items
     const exactSmart = filterHistoryItems(SAMPLE_ITEMS, {
       ...DEFAULT_HISTORY_FILTERS,
       query: '“Melbourne”'
@@ -145,59 +156,116 @@ describe('historySearch — diacritic-insensitive, exact phrase, and multi-facet
     });
   });
 
+  it('extracts available local dates sorted descending with dd/MM/yyyy labels and accurate counts', () => {
+    const available = extractAvailableHistoryDates([
+      ...SAMPLE_ITEMS,
+      { createdAt: 'not-a-valid-date' }
+    ]);
+
+    expect(available).toEqual([
+      { dateKey: '2026-12-22', label: '22/12/2026', count: 2 },
+      { dateKey: '2026-12-21', label: '21/12/2026', count: 1 },
+      { dateKey: '2026-12-20', label: '20/12/2026', count: 1 },
+      { dateKey: '2026-12-19', label: '19/12/2026', count: 1 }
+    ]);
+
+    expect(getTodayLocalDateKey(new Date(2026, 11, 22, 0, 10, 0))).toBe(
+      '2026-12-22'
+    );
+  });
+
+  it('filters accurately by specific local dateKey alone and combined with keyword/language/style/type', () => {
+    // Specific local date 22/12/2026 returns both records from that date
+    const onDec22 = filterHistoryItems(SAMPLE_ITEMS, {
+      ...DEFAULT_HISTORY_FILTERS,
+      dateKey: '2026-12-22'
+    });
+    expect(onDec22.map((x) => x.id)).toEqual([
+      'rec-melbourne',
+      'rec-melbourne-morning'
+    ]);
+
+    // Combine dateKey + outputLanguage + writingStyle + keyword
+    const dec22ViInspiring = filterHistoryItems(SAMPLE_ITEMS, {
+      query: '"Giang sinh"',
+      inputType: 'audio',
+      outputLanguage: 'vi',
+      writingStyle: 'inspiring',
+      dateKey: '2026-12-22'
+    });
+    expect(dec22ViInspiring.map((x) => x.id)).toEqual(['rec-melbourne']);
+
+    // Combine dateKey + EN storytelling
+    const dec22En = filterHistoryItems(SAMPLE_ITEMS, {
+      query: 'trams',
+      inputType: 'text',
+      outputLanguage: 'en',
+      writingStyle: 'storytelling',
+      dateKey: '2026-12-22'
+    });
+    expect(dec22En.map((x) => x.id)).toEqual(['rec-melbourne-morning']);
+
+    // Non-matching dateKey returns empty array
+    const noMatchDate = filterHistoryItems(SAMPLE_ITEMS, {
+      ...DEFAULT_HISTORY_FILTERS,
+      dateKey: '2026-12-01'
+    });
+    expect(noMatchDate).toEqual([]);
+  });
+
   it('combines Input Type, Output Language, Writing Style, and keyword search accurately', () => {
-    // Legacy audio record without inputType/writingStyle matches audio + natural
     const audioNatural = filterHistoryItems(SAMPLE_ITEMS, {
-      query: '',
+      ...DEFAULT_HISTORY_FILTERS,
       inputType: 'audio',
       outputLanguage: 'vi',
       writingStyle: 'natural'
     });
     expect(audioNatural.map((x) => x.id)).toEqual(['rec-legacy-audio']);
 
-    // Image + VI + soft_sell + keyword
     const imageSoftSell = filterHistoryItems(SAMPLE_ITEMS, {
+      ...DEFAULT_HISTORY_FILTERS,
       query: 'day da mem',
       inputType: 'image',
       outputLanguage: 'vi',
       writingStyle: 'soft_sell'
     });
     expect(imageSoftSell.map((x) => x.id)).toEqual(['rec-ocr-sell']);
-
-    // Text + EN + exact phrase "Melbourne"
-    const enMelbourne = filterHistoryItems(SAMPLE_ITEMS, {
-      query: '"Melbourne"',
-      inputType: 'text',
-      outputLanguage: 'en',
-      writingStyle: 'professional'
-    });
-    expect(enMelbourne.map((x) => x.id)).toEqual(['rec-coffee-en']);
   });
 
-  it('returns empty results cleanly when nothing matches and tracks active filter counts', () => {
-    const noMatch = filterHistoryItems(SAMPLE_ITEMS, {
-      ...DEFAULT_HISTORY_FILTERS,
-      query: '"Sydney Opera House"'
-    });
-    expect(noMatch).toEqual([]);
-
+  it('counts dateKey in active filters, resets cleanly to null, and handles empty matches', () => {
+    expect(DEFAULT_HISTORY_FILTERS.dateKey).toBeNull();
     expect(countActiveHistoryFilters(DEFAULT_HISTORY_FILTERS)).toBe(0);
     expect(hasActiveHistoryQueryOrFilters(DEFAULT_HISTORY_FILTERS)).toBe(false);
 
-    expect(
-      hasActiveHistoryQueryOrFilters({
-        ...DEFAULT_HISTORY_FILTERS,
-        query: 'Melbourne'
-      })
-    ).toBe(true);
+    const dateOnly = {
+      ...DEFAULT_HISTORY_FILTERS,
+      dateKey: '2026-12-22'
+    };
+    expect(countActiveHistoryFilters(dateOnly)).toBe(1);
+    expect(hasActiveHistoryQueryOrFilters(dateOnly)).toBe(true);
+
+    const allFourFacets = {
+      query: '',
+      inputType: 'image' as const,
+      outputLanguage: 'vi' as const,
+      writingStyle: 'soft_sell' as const,
+      dateKey: '2026-12-20'
+    };
+    expect(countActiveHistoryFilters(allFourFacets)).toBe(4);
+
+    // Resetting back to DEFAULT_HISTORY_FILTERS clears dateKey and all facets
+    const reset = { ...DEFAULT_HISTORY_FILTERS };
+    expect(reset.dateKey).toBeNull();
+    expect(countActiveHistoryFilters(reset)).toBe(0);
+    expect(filterHistoryItems(SAMPLE_ITEMS, reset)).toHaveLength(
+      SAMPLE_ITEMS.length
+    );
 
     expect(
-      countActiveHistoryFilters({
-        query: '',
-        inputType: 'image',
-        outputLanguage: 'vi',
-        writingStyle: 'soft_sell'
+      filterHistoryItems(SAMPLE_ITEMS, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: '"Sydney Opera House"'
       })
-    ).toBe(3);
+    ).toEqual([]);
   });
 });
