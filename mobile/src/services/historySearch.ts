@@ -30,20 +30,62 @@ export interface ParsedSearchQuery {
 }
 
 /**
+ * Normalizes valid calendar dates typed as `d/M/yyyy` (e.g. `5/1/2026`)
+ * into zero-padded `dd/MM/yyyy` (`05/01/2026`) while leaving invalid dates untouched.
+ */
+export function normalizeInlineDates(input: string): string {
+  return input.replace(
+    /(^|[^\d])(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/g,
+    (full, prefix: string, rawD: string, rawM: string, rawY: string) => {
+      const day = Number(rawD);
+      const month = Number(rawM);
+      const year = Number(rawY);
+
+      if (
+        year < 1900 ||
+        year > 2100 ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31
+      ) {
+        return full;
+      }
+
+      const candidate = new Date(year, month - 1, day, 12, 0, 0);
+      if (
+        candidate.getFullYear() !== year ||
+        candidate.getMonth() !== month - 1 ||
+        candidate.getDate() !== day
+      ) {
+        return full;
+      }
+
+      const dd = String(day).padStart(2, '0');
+      const mm = String(month).padStart(2, '0');
+      return `${prefix}${dd}/${mm}/${year}`;
+    }
+  );
+}
+
+/**
  * Normalizes text for case-insensitive and Vietnamese diacritic-insensitive matching:
  * - Unicode NFD decomposition + stripping combining diacritical marks
  * - Explicit đ/Đ -> d conversion
+ * - Normalizes `d/M/yyyy` dates to `dd/MM/yyyy`
  * - Lowercase + normalized single spaces
  */
 export function normalizeSearchText(input: string): string {
   if (!input) return '';
-  return input
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, 'd')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizeInlineDates(
+    input
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 /**

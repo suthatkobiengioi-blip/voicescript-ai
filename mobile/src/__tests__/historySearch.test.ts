@@ -200,4 +200,93 @@ describe('historySearch — diacritic-insensitive, exact phrase, and multi-facet
       })
     ).toBe(3);
   });
+
+  it('matches full dd/MM/yyyy, unpadded d/M/yyyy, and combined keyword + date queries accurately', () => {
+    const withJanDates: GeneratedScriptItem[] = [
+      ...SAMPLE_ITEMS,
+      {
+        id: 'rec-jan-05',
+        uid: 'u1',
+        inputType: 'audio',
+        outputLanguage: 'vi',
+        writingStyle: 'natural',
+        durationSeconds: 35,
+        transcript: 'Kế hoạch đọc sách đầu năm mới',
+        videoScript60s:
+          '[HOOK 0-3s] Khởi đầu năm mới bằng thói quen đọc sách 10 trang mỗi sáng.\n\n[NỘI DUNG CHÍNH 4-48s] Giữ thói quen nhỏ mỗi ngày.\n\n[KẾT MỞ 49-60s] Sự bền bỉ luôn tạo kết quả.',
+        socialPost:
+          'Mùng năm đầu năm bắt đầu nhẹ nhàng bằng vài trang sách hay.\n\nChậm mà chắc luôn đi xa hơn.',
+        modelUsed: 'studio',
+        createdAt: makeLocalIso(2026, 1, 5, 8, 15)
+      },
+      {
+        id: 'rec-jan-15',
+        uid: 'u1',
+        inputType: 'text',
+        outputLanguage: 'vi',
+        writingStyle: 'natural',
+        durationSeconds: 0,
+        transcript: 'Tổng kết giữa tháng một',
+        videoScript60s:
+          '[HOOK 0-3s] Đã nửa tháng trôi qua, bạn giữ được thói quen đọc sách chưa?\n\n[NỘI DUNG CHÍNH 4-48s] Nhìn lại tiến độ nhỏ mỗi tuần.\n\n[KẾT MỞ 49-60s] Điều chỉnh nhẹ nhàng để tiếp tục.',
+        socialPost:
+          'Giữa tháng một là lúc thích hợp để rà lại mục tiêu đọc sách.\n\nChỉ cần giữ nhịp đều mỗi ngày.',
+        modelUsed: 'studio',
+        createdAt: makeLocalIso(2026, 1, 15, 19, 0)
+      }
+    ];
+
+    // Full padded dd/MM/yyyy
+    expect(
+      filterHistoryItems(withJanDates, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: '05/01/2026'
+      }).map((x) => x.id)
+    ).toEqual(['rec-jan-05']);
+
+    // Unpadded d/M/yyyy normalizes to 05/01/2026 and does NOT falsely match 15/01/2026
+    expect(
+      filterHistoryItems(withJanDates, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: '5/1/2026'
+      }).map((x) => x.id)
+    ).toEqual(['rec-jan-05']);
+
+    // Unpadded date inside exact quotes
+    expect(
+      filterHistoryItems(withJanDates, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: '"5/1/2026"'
+      }).map((x) => x.id)
+    ).toEqual(['rec-jan-05']);
+
+    // Combined keyword + unpadded/padded date
+    expect(
+      filterHistoryItems(withJanDates, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: 'doc sach 5/1/2026'
+      }).map((x) => x.id)
+    ).toEqual(['rec-jan-05']);
+
+    expect(
+      filterHistoryItems(withJanDates, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: '"Giang sinh" 22/12/2026'
+      }).map((x) => x.id)
+    ).toEqual(['rec-melbourne']);
+
+    // Invalid calendar dates return no matches
+    expect(
+      filterHistoryItems(withJanDates, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: '32/12/2026'
+      })
+    ).toEqual([]);
+    expect(
+      filterHistoryItems(withJanDates, {
+        ...DEFAULT_HISTORY_FILTERS,
+        query: '30/02/2026'
+      })
+    ).toEqual([]);
+  });
 });
