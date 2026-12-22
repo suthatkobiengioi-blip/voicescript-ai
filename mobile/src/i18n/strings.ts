@@ -5,7 +5,7 @@ export const STRINGS = {
     appTitle: 'Toorex',
     tagline: 'Nói ra ý tưởng — Nhận ngay kịch bản 60s & bài đăng mạng xã hội',
     tabs: {
-      home: 'Ghi âm',
+      home: 'Trang chủ',
       history: 'Lịch sử',
       settings: 'Cài đặt'
     },
@@ -220,7 +220,7 @@ export const STRINGS = {
     appTitle: 'Toorex',
     tagline: 'Speak your idea — Get a 60s video script & social post instantly',
     tabs: {
-      home: 'Record',
+      home: 'Home',
       history: 'History',
       settings: 'Settings'
     },

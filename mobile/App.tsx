@@ -432,9 +432,24 @@ export default function App() {
             <View style={styles.tabBar}>
               {(
                 [
-                  { key: 'home', icon: 'mic', label: t.tabs.home },
-                  { key: 'history', icon: 'time', label: t.tabs.history },
-                  { key: 'settings', icon: 'settings', label: t.tabs.settings }
+                  {
+                    key: 'home',
+                    icon: 'home',
+                    inactiveIcon: 'home-outline',
+                    label: t.tabs.home
+                  },
+                  {
+                    key: 'history',
+                    icon: 'time',
+                    inactiveIcon: 'time-outline',
+                    label: t.tabs.history
+                  },
+                  {
+                    key: 'settings',
+                    icon: 'settings',
+                    inactiveIcon: 'settings-outline',
+                    label: t.tabs.settings
+                  }
                 ] as const
               ).map((tab) => {
                 const active = activeTab === tab.key;
@@ -450,7 +465,7 @@ export default function App() {
                     }}
                   >
                     <Ionicons
-                      name={tab.icon}
+                      name={active ? tab.icon : tab.inactiveIcon}
                       size={22}
                       color={active ? THEME.accent : THEME.textMuted}
                     />
