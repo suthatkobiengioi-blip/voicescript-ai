@@ -1,6 +1,10 @@
 import { APP_CONFIG } from '../config/appConfig';
 import {
   ApiErrorInfo,
+  EmailLoginResponse,
+  EmailRegisterResponse,
+  EmailResendOtpResponse,
+  EmailVerifyOtpResponse,
   GeneratedScriptItem,
   LegalLinks,
   OutputLanguage,
@@ -86,6 +90,70 @@ export class VoiceScriptApiClient {
     const session = await this.parseJsonOrThrow<SessionResponse>(res);
     this.token = session.token;
     return session;
+  }
+
+  async registerWithEmail(params: {
+    email: string;
+    password: string;
+    displayName?: string;
+  }): Promise<EmailRegisterResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: params.email,
+        password: params.password,
+        displayName: params.displayName
+      })
+    });
+    return this.parseJsonOrThrow<EmailRegisterResponse>(res);
+  }
+
+  async loginWithEmail(params: {
+    email: string;
+    password: string;
+  }): Promise<EmailLoginResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: params.email,
+        password: params.password
+      })
+    });
+    const result = await this.parseJsonOrThrow<EmailLoginResponse>(res);
+    if (!result.verificationRequired) {
+      this.token = result.token;
+    }
+    return result;
+  }
+
+  async sendEmailVerificationOtp(
+    email: string
+  ): Promise<EmailResendOtpResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/email/send-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    return this.parseJsonOrThrow<EmailResendOtpResponse>(res);
+  }
+
+  async verifyEmailOtp(params: {
+    email: string;
+    code: string;
+  }): Promise<EmailVerifyOtpResponse> {
+    const res = await fetch(`${this.baseUrl}/api/auth/email/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: params.email,
+        code: params.code
+      })
+    });
+    const result = await this.parseJsonOrThrow<EmailVerifyOtpResponse>(res);
+    this.token = result.token;
+    return result;
   }
 
   async getMe(): Promise<{

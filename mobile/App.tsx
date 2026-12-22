@@ -56,11 +56,14 @@ import {
   saveWritingStyle
 } from './src/services/tokenStore';
 import { DEFAULT_WRITING_STYLE } from './src/services/writingStyleHelpers';
+import { AuthFormMode } from './src/services/authFlowHelpers';
 import {
+  EmailVerificationChallenge,
   GeneratedScriptItem,
   LanguagePreferenceMode,
   LegalLinks,
   QuotaSnapshot,
+  SessionResponse,
   TwoFactorAccountStatus,
   UiLanguage,
   UserAccount,
@@ -88,6 +91,8 @@ export default function App() {
     useState<TwoFactorAccountStatus>(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
   const [twoFactorChallengePending, setTwoFactorChallengePending] =
     useState(false);
+  const [pendingEmailVerification, setPendingEmailVerification] =
+    useState<EmailVerificationChallenge | null>(null);
   const [apiUrl, setApiUrl] = useState<string>(APP_CONFIG.defaultApiBaseUrl);
 
   const [user, setUser] = useState<UserAccount | null>(null);
@@ -257,8 +262,41 @@ export default function App() {
     void bootstrap();
   }, [api]);
 
-  const handleSignIn = async (params: {
+  const formatAuthError = (err: unknown): string => {
+    if (err instanceof ApiClientError) {
+      return uiLang === 'en' && err.info.messageEn
+        ? err.info.messageEn
+        : err.info.message;
+    }
+    return uiLang === 'vi'
+      ? 'Không thể kết nối máy chủ Backend. Hãy kiểm tra địa chỉ API Backend.'
+      : 'Unable to reach backend server. Please verify the Backend API URL.';
+  };
+
+  const completeAuthenticatedSession = async (session: SessionResponse) => {
+    await saveAuthToken(session.token);
+    setPendingEmailVerification(null);
+    setUser(session.user);
+    setQuota(session.quota);
+    setLegal(session.legal);
+
+    const resolved2fa = session.twoFactor
+      ? normalizeTwoFactorAccountStatus(session.twoFactor)
+      : DEFAULT_TWO_FACTOR_ACCOUNT_STATUS;
+    setTwoFactorStatus(resolved2fa);
+    await saveAccountTwoFactorStatus(session.user, resolved2fa);
+    setTwoFactorChallengePending(
+      Boolean(session.requiresTwoFactor || resolved2fa.enabled)
+    );
+
+    const items = await api.listHistory();
+    setHistoryItems(items);
+  };
+
+  const handleSubmitEmailAuth = async (params: {
+    mode: AuthFormMode;
     email: string;
+    password: string;
     displayName?: string;
     apiUrl: string;
   }) => {
@@ -272,40 +310,97 @@ export default function App() {
       setApiUrl(params.apiUrl);
       await saveApiBaseUrl(params.apiUrl);
 
-      const session = await api.signInLocal(params.email, params.displayName);
-      await saveAuthToken(session.token);
-      setUser(session.user);
-      setQuota(session.quota);
-      setLegal(session.legal);
-
-      const resolved2fa = session.twoFactor
-        ? normalizeTwoFactorAccountStatus(session.twoFactor)
-        : DEFAULT_TWO_FACTOR_ACCOUNT_STATUS;
-      setTwoFactorStatus(resolved2fa);
-      await saveAccountTwoFactorStatus(session.user, resolved2fa);
-      setTwoFactorChallengePending(
-        Boolean(session.requiresTwoFactor || resolved2fa.enabled)
-      );
-
-      const items = await api.listHistory();
-      setHistoryItems(items);
-    } catch (err: unknown) {
-      if (err instanceof ApiClientError) {
-        setAuthError(
-          uiLang === 'en' && err.info.messageEn
-            ? err.info.messageEn
-            : err.info.message
-        );
-      } else {
-        setAuthError(
-          uiLang === 'vi'
-            ? 'Không thể kết nối máy chủ Backend. Hãy kiểm tra địa chỉ API Backend.'
-            : 'Unable to reach backend server. Please verify the Backend API URL.'
-        );
+      if (params.mode === 'register') {
+        const reg = await api.registerWithEmail({
+          email: params.email,
+          password: params.password,
+          displayName: params.displayName
+        });
+        setPendingEmailVerification({
+          email: reg.email,
+          maskedEmail: reg.maskedEmail,
+          resendAfterSeconds: reg.resendAfterSeconds,
+          ttlSeconds: reg.ttlSeconds,
+          deliveryMode: reg.deliveryMode,
+          sandboxOtpCode: reg.sandboxOtpCode
+        });
+        return;
       }
+
+      const login = await api.loginWithEmail({
+        email: params.email,
+        password: params.password
+      });
+      if (login.verificationRequired) {
+        setPendingEmailVerification({
+          email: login.email,
+          maskedEmail: login.maskedEmail,
+          resendAfterSeconds: login.resendAfterSeconds,
+          ttlSeconds: login.ttlSeconds,
+          deliveryMode: login.deliveryMode,
+          sandboxOtpCode: login.sandboxOtpCode
+        });
+        return;
+      }
+
+      await completeAuthenticatedSession(login);
+    } catch (err: unknown) {
+      setAuthError(formatAuthError(err));
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleVerifyEmailOtp = async (params: {
+    email: string;
+    code: string;
+    apiUrl: string;
+  }) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      api.setBaseUrl(params.apiUrl);
+      setApiUrl(params.apiUrl);
+      const verified = await api.verifyEmailOtp({
+        email: params.email,
+        code: params.code
+      });
+      await completeAuthenticatedSession(verified);
+    } catch (err: unknown) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendEmailOtp = async (params: {
+    email: string;
+    apiUrl: string;
+  }) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      api.setBaseUrl(params.apiUrl);
+      setApiUrl(params.apiUrl);
+      const resent = await api.sendEmailVerificationOtp(params.email);
+      setPendingEmailVerification({
+        email: resent.email,
+        maskedEmail: resent.maskedEmail,
+        resendAfterSeconds: resent.resendAfterSeconds,
+        ttlSeconds: resent.ttlSeconds,
+        deliveryMode: resent.deliveryMode,
+        sandboxOtpCode: resent.sandboxOtpCode
+      });
+    } catch (err: unknown) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleChangeAuthEmail = () => {
+    setPendingEmailVerification(null);
+    setAuthError(null);
   };
 
   const handleResultReady = (
@@ -409,6 +504,8 @@ export default function App() {
     setQuota(null);
     setTwoFactorStatus(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
     setTwoFactorChallengePending(false);
+    setPendingEmailVerification(null);
+    setAuthError(null);
     setHistoryItems([]);
     setSelectedScript(null);
     setActiveTab('home');
@@ -448,7 +545,11 @@ export default function App() {
             initialApiUrl={apiUrl}
             loading={authLoading}
             errorMessage={authError}
-            onSubmit={handleSignIn}
+            pendingVerification={pendingEmailVerification}
+            onSubmitEmailAuth={handleSubmitEmailAuth}
+            onVerifyEmailOtp={handleVerifyEmailOtp}
+            onResendEmailOtp={handleResendEmailOtp}
+            onChangeEmail={handleChangeAuthEmail}
           />
         ) : selectedScript ? (
           <ResultScreen

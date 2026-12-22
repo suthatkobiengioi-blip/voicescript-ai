@@ -103,6 +103,10 @@ export interface AppConfig {
   twoFactorEncryptionKey: string;
   appleSignInEnabled: boolean;
   appleServiceId: string;
+  googleSignInEnabled: boolean;
+  googleOAuthClientId: string;
+  resendApiKey: string;
+  emailFrom: string;
   privacyPolicyUrl: string;
   termsOfUseUrl: string;
   revenueCatWebhookSecret: string;
@@ -150,6 +154,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     twoFactorEncryptionKey,
     appleSignInEnabled: env.APPLE_SIGN_IN_ENABLED === 'true',
     appleServiceId: env.APPLE_SERVICE_ID || '',
+    googleSignInEnabled: env.GOOGLE_SIGN_IN_ENABLED === 'true',
+    googleOAuthClientId: env.GOOGLE_OAUTH_CLIENT_ID || '',
+    resendApiKey: env.RESEND_API_KEY || '',
+    emailFrom: env.EMAIL_FROM || 'Toorex <no-reply@toorex.app>',
     privacyPolicyUrl:
       env.PRIVACY_POLICY_URL || 'https://voicescript-ai.example.com/privacy',
     termsOfUseUrl:

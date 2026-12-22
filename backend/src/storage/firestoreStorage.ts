@@ -1,5 +1,6 @@
 import { Firestore } from '@google-cloud/firestore';
 import {
+  EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
   PlanTier,
@@ -36,6 +37,10 @@ export class FirestoreStorageRepository implements StorageRepository {
 
   private twoFactorDoc(uid: string) {
     return this.userDoc(uid).collection('security').doc('two_factor');
+  }
+
+  private emailVerificationDoc(uid: string) {
+    return this.userDoc(uid).collection('security').doc('email_verification');
   }
 
   async getUser(uid: string): Promise<UserAccount | null> {
@@ -218,6 +223,29 @@ export class FirestoreStorageRepository implements StorageRepository {
 
   async deleteTwoFactorRecord(uid: string): Promise<void> {
     await this.twoFactorDoc(uid).delete();
+  }
+
+  async getEmailVerificationRecord(
+    uid: string
+  ): Promise<EmailVerificationRecord | null> {
+    const snap = await this.emailVerificationDoc(uid).get();
+    if (!snap.exists) return null;
+    return snap.data() as EmailVerificationRecord;
+  }
+
+  async saveEmailVerificationRecord(
+    record: EmailVerificationRecord
+  ): Promise<EmailVerificationRecord> {
+    const normalized: EmailVerificationRecord = {
+      ...record,
+      email: record.email.trim().toLowerCase()
+    };
+    await this.emailVerificationDoc(record.uid).set(normalized);
+    return normalized;
+  }
+
+  async deleteEmailVerificationRecord(uid: string): Promise<void> {
+    await this.emailVerificationDoc(uid).delete();
   }
 
   async deleteAllUserData(uid: string): Promise<void> {

@@ -1,4 +1,5 @@
 import {
+  EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
   PlanTier,
@@ -45,6 +46,14 @@ export interface StorageRepository {
     record: UserTwoFactorRecord
   ): Promise<UserTwoFactorRecord>;
   deleteTwoFactorRecord(uid: string): Promise<void>;
+
+  getEmailVerificationRecord(
+    uid: string
+  ): Promise<EmailVerificationRecord | null>;
+  saveEmailVerificationRecord(
+    record: EmailVerificationRecord
+  ): Promise<EmailVerificationRecord>;
+  deleteEmailVerificationRecord(uid: string): Promise<void>;
 
   deleteAllUserData(uid: string): Promise<void>;
 }

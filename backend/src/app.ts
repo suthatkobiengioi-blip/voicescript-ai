@@ -14,8 +14,13 @@ import {
   TtsRateLimiter
 } from './middleware/rateLimitMiddleware';
 import { createApiRouter } from './routes/apiRoutes';
+import { createEmailAuthRouter } from './routes/emailAuthRoutes';
 import { createTwoFactorRouter } from './routes/twoFactorRoutes';
 import { AccountService } from './services/accountService';
+import {
+  EmailOtpSender,
+  EmailVerificationService
+} from './services/emailVerificationService';
 import { GeminiFlashService, GeminiGenerator } from './services/geminiService';
 import { QuotaService } from './services/quotaService';
 import { GoogleCloudTtsService, TtsGenerator } from './services/ttsService';
@@ -34,6 +39,7 @@ export interface CreateAppOptions {
   geminiService?: GeminiGenerator;
   ttsService?: TtsGenerator;
   ttsVideoService?: TtsVideoGenerator;
+  emailSender?: EmailOtpSender;
   nowFn?: () => Date;
   nowMsFn?: () => number;
   rateLimitWindowMs?: number;
@@ -51,6 +57,7 @@ export interface VoiceScriptAppBundle {
   ttsService: TtsGenerator;
   ttsVideoService: TtsVideoGenerator;
   twoFactorService: TwoFactorService;
+  emailVerificationService: EmailVerificationService;
 }
 
 export function createVoiceScriptApp(
@@ -92,6 +99,12 @@ export function createVoiceScriptApp(
     storage,
     options.nowMsFn
   );
+  const emailVerificationService = new EmailVerificationService(
+    config,
+    storage,
+    options.nowMsFn,
+    options.emailSender
+  );
   const accountService = new AccountService(
     storage,
     authService,
@@ -127,12 +140,25 @@ export function createVoiceScriptApp(
       aiMode: config.aiMode,
       storageMode: config.storageMode,
       authMode: config.authMode,
-      appleSignInReady: config.appleSignInEnabled
+      appleSignInReady: config.appleSignInEnabled,
+      googleSignInReady: config.googleSignInEnabled,
+      emailVerificationDeliveryMode:
+        emailVerificationService.getDefaultDeliveryMode()
     });
   });
 
-  // Direct `/auth/2fa/*` mount (mirrors `/api/auth/2fa/*`)
+  // Direct `/auth/*` mounts (mirror `/api/auth/*`)
   app.use('/auth/2fa', createTwoFactorRouter(authService, twoFactorService));
+  app.use(
+    '/auth',
+    createEmailAuthRouter({
+      config,
+      authService,
+      quotaService,
+      twoFactorService,
+      emailVerificationService
+    })
+  );
 
   app.use(
     '/api',
@@ -147,7 +173,8 @@ export function createVoiceScriptApp(
       ttsService,
       ttsVideoService,
       accountService,
-      twoFactorService
+      twoFactorService,
+      emailVerificationService
     })
   );
 
@@ -183,6 +210,7 @@ export function createVoiceScriptApp(
     ttsRateLimiter,
     ttsService,
     ttsVideoService,
-    twoFactorService
+    twoFactorService,
+    emailVerificationService
   };
 }

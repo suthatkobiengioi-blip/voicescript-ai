@@ -75,11 +75,38 @@ export interface UserAccount {
   email: string;
   displayName: string;
   plan: PlanTier;
+  emailVerified?: boolean;
+  authProvider?: 'email' | 'google' | 'apple' | 'local';
   subscriptionProvider?: 'apple' | 'google' | 'revenuecat' | 'sandbox';
   subscriptionExpiresAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export interface EmailVerificationChallenge {
+  email: string;
+  maskedEmail: string;
+  resendAfterSeconds: number;
+  ttlSeconds: number;
+  deliveryMode: 'email' | 'sandbox';
+  sandboxOtpCode?: string;
+}
+
+export type EmailRegisterResponse = {
+  verificationRequired: true;
+} & EmailVerificationChallenge;
+
+export type EmailLoginResponse =
+  | ({ verificationRequired: true } & EmailVerificationChallenge)
+  | ({ verificationRequired: false } & SessionResponse);
+
+export type EmailVerifyOtpResponse = {
+  verified: boolean;
+} & SessionResponse;
+
+export type EmailResendOtpResponse = {
+  sent: boolean;
+} & EmailVerificationChallenge;
 
 export interface QuotaSnapshot {
   plan: PlanTier;

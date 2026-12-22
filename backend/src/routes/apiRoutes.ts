@@ -17,6 +17,12 @@ import {
   TtsRateLimiter
 } from '../middleware/rateLimitMiddleware';
 import { AccountService } from '../services/accountService';
+import {
+  EMAIL_OTP_RESEND_COOLDOWN_MS,
+  EMAIL_OTP_TTL_MS,
+  EmailVerificationService,
+  sanitizeUserForClient
+} from '../services/emailVerificationService';
 import { GeminiGenerator } from '../services/geminiService';
 import { QuotaError, QuotaService } from '../services/quotaService';
 import { normalizeTtsText, TtsGenerator } from '../services/ttsService';
@@ -31,6 +37,7 @@ import {
   WRITING_STYLES,
   WritingStyle
 } from '../types/domain';
+import { createEmailAuthRouter } from './emailAuthRoutes';
 import { createTwoFactorRouter } from './twoFactorRoutes';
 
 function asyncHandler(
@@ -102,6 +109,7 @@ export interface ApiRouterDeps {
   ttsVideoService: TtsVideoGenerator;
   accountService: AccountService;
   twoFactorService: TwoFactorService;
+  emailVerificationService: EmailVerificationService;
 }
 
 export function createApiRouter(deps: ApiRouterDeps): Router {
@@ -117,17 +125,31 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     ttsService,
     ttsVideoService,
     accountService,
-    twoFactorService
+    twoFactorService,
+    emailVerificationService
   } = deps;
 
   /**
-   * Public auth capabilities endpoint preparing Sign in with Apple (Milestone 2)
+   * Public auth capabilities endpoint preparing Sign in with Apple & Google (Milestone 2)
    * without altering the active AUTH_MODE=local flow.
    */
   router.get('/auth/providers', (_req: Request, res: Response) => {
     res.status(200).json({
       authMode: config.authMode,
       localSignInEnabled: config.authMode === 'local',
+      emailPasswordEnabled: true,
+      emailVerification: {
+        required: true,
+        otpDigits: 6,
+        ttlSeconds: Math.round(EMAIL_OTP_TTL_MS / 1000),
+        resendCooldownSeconds: Math.round(EMAIL_OTP_RESEND_COOLDOWN_MS / 1000),
+        deliveryMode: emailVerificationService.getDefaultDeliveryMode()
+      },
+      googleSignIn: {
+        enabled: config.googleSignInEnabled,
+        milestone: 2,
+        status: config.googleSignInEnabled ? 'active' : 'planned'
+      },
       appleSignIn: {
         enabled: config.appleSignInEnabled,
         milestone: 2,
@@ -206,7 +228,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         quotaService.getQuotaSnapshot(user),
         twoFactorService.getPublicStatus(user.uid)
       ]);
-      const effectiveUser = { ...user, plan: quota.plan };
+      const effectiveUser = sanitizeUserForClient({
+        ...user,
+        plan: quota.plan
+      });
 
       res.status(200).json({
         token,
@@ -220,6 +245,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           termsOfUseUrl: config.termsOfUseUrl
         }
       });
+    })
+  );
+
+  // Email+Password + Mandatory 6-Digit Email OTP Verification (/api/auth/*)
+  router.use(
+    '/auth',
+    createEmailAuthRouter({
+      config,
+      authService,
+      quotaService,
+      twoFactorService,
+      emailVerificationService
     })
   );
 
@@ -303,7 +340,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         quotaService.getQuotaSnapshot(user),
         twoFactorService.getPublicStatus(user.uid)
       ]);
-      const effectiveUser = { ...user, plan: quota.plan };
+      const effectiveUser = sanitizeUserForClient({
+        ...user,
+        plan: quota.plan
+      });
 
       res.status(200).json({
         user: effectiveUser,

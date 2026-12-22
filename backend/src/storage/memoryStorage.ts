@@ -1,4 +1,5 @@
 import {
+  EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
   PlanTier,
@@ -20,6 +21,10 @@ export class MemoryStorageRepository implements StorageRepository {
   private readonly quotas = new Map<string, MonthlyQuotaRecord>();
   private readonly scripts = new Map<string, GeneratedScriptItem[]>();
   private readonly twoFactorRecords = new Map<string, UserTwoFactorRecord>();
+  private readonly emailVerificationRecords = new Map<
+    string,
+    EmailVerificationRecord
+  >();
 
   private quotaKey(uid: string, monthKey: string): string {
     return `${uid}::${monthKey}`;
@@ -189,10 +194,33 @@ export class MemoryStorageRepository implements StorageRepository {
     this.twoFactorRecords.delete(uid);
   }
 
+  async getEmailVerificationRecord(
+    uid: string
+  ): Promise<EmailVerificationRecord | null> {
+    const existing = this.emailVerificationRecords.get(uid);
+    return existing ? { ...existing } : null;
+  }
+
+  async saveEmailVerificationRecord(
+    record: EmailVerificationRecord
+  ): Promise<EmailVerificationRecord> {
+    const copy: EmailVerificationRecord = {
+      ...record,
+      email: record.email.trim().toLowerCase()
+    };
+    this.emailVerificationRecords.set(record.uid, copy);
+    return { ...copy };
+  }
+
+  async deleteEmailVerificationRecord(uid: string): Promise<void> {
+    this.emailVerificationRecords.delete(uid);
+  }
+
   async deleteAllUserData(uid: string): Promise<void> {
     this.users.delete(uid);
     this.scripts.delete(uid);
     this.twoFactorRecords.delete(uid);
+    this.emailVerificationRecords.delete(uid);
     for (const key of Array.from(this.quotas.keys())) {
       if (key.startsWith(`${uid}::`)) {
         this.quotas.delete(key);

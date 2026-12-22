@@ -11,11 +11,35 @@ export const STRINGS = {
     },
     auth: {
       welcome: 'Bắt đầu với Toorex',
-      subtitle: 'Đăng nhập nhanh để lưu lịch sử kịch bản và đồng bộ hạn mức hàng tháng.',
+      subtitle: 'Đăng nhập hoặc đăng ký để lưu lịch sử kịch bản và đồng bộ hạn mức hàng tháng.',
+      signInTab: 'Đăng nhập',
+      signUpTab: 'Đăng ký',
+      googleBtn: 'Tiếp tục với Google',
+      googleFallbackNotice:
+        'Đăng nhập nhanh Google (OAuth / Firebase Auth) thuộc Mốc 2 và chưa cấu hình Client ID trên Expo Go. Hãy dùng Email & Mật khẩu bên dưới (hỗ trợ mọi Gmail hoặc email bất kỳ).',
+      orEmailDivider: 'Hoặc dùng Email',
       emailPlaceholder: 'Nhập email của bạn (VD: ban@gmail.com)',
+      passwordPlaceholder: 'Mật khẩu (tối thiểu 8 ký tự)',
+      confirmPasswordPlaceholder: 'Nhập lại mật khẩu',
+      passwordMismatch: 'Mật khẩu xác nhận không khớp.',
+      passwordTooShort: 'Mật khẩu phải có ít nhất 8 ký tự.',
       namePlaceholder: 'Tên hiển thị (không bắt buộc)',
       serverLabel: 'Địa chỉ Backend API (nâng cao / Expo Go LAN)',
       continueBtn: 'Tiếp tục',
+      signInBtn: 'Đăng nhập',
+      signUpBtn: 'Đăng ký & Xác minh email',
+      verifyTitle: 'Xác minh email của bạn',
+      verifySubtitle:
+        'Chúng tôi đã gửi mã OTP gồm 6 chữ số tới địa chỉ email bên dưới. Nhập mã để kích hoạt tài khoản.',
+      verifyCodePlaceholder: 'Nhập mã 6 chữ số',
+      verifySubmitBtn: 'Xác minh & Tiếp tục',
+      resendCodeBtn: 'Gửi lại mã',
+      resendCountdown: (sec: number) => `Gửi lại mã (${sec}s)`,
+      changeEmailBtn: 'Đổi email',
+      verifyTtlHint: 'Mã có hiệu lực trong 10 phút.',
+      sandboxCodeNotice:
+        'Chế độ thử nghiệm Expo Go (chưa bật SMTP/Resend): mã xác minh tạm thời cho phiên này là',
+      sandboxAutoFillBtn: 'Điền nhanh mã',
       legalNote: 'Khi tiếp tục, bạn đồng ý với Chính sách bảo mật và Điều khoản sử dụng.'
     },
     home: {
@@ -323,11 +347,35 @@ export const STRINGS = {
     },
     auth: {
       welcome: 'Welcome to Toorex',
-      subtitle: 'Quick sign-in to sync your monthly quota and saved script history.',
+      subtitle: 'Sign in or create an account to sync your monthly quota and saved script history.',
+      signInTab: 'Sign In',
+      signUpTab: 'Sign Up',
+      googleBtn: 'Continue with Google',
+      googleFallbackNotice:
+        'Quick Google Sign-In (OAuth / Firebase Auth) is scheduled for Milestone 2 and has no Client ID configured on Expo Go yet. Use Email & Password below (supports Gmail or any email).',
+      orEmailDivider: 'Or continue with Email',
       emailPlaceholder: 'Enter your email (e.g. you@gmail.com)',
+      passwordPlaceholder: 'Password (at least 8 characters)',
+      confirmPasswordPlaceholder: 'Confirm password',
+      passwordMismatch: 'Passwords do not match.',
+      passwordTooShort: 'Password must be at least 8 characters.',
       namePlaceholder: 'Display name (optional)',
       serverLabel: 'Backend API URL (advanced / Expo Go LAN)',
       continueBtn: 'Continue',
+      signInBtn: 'Sign In',
+      signUpBtn: 'Sign Up & Verify Email',
+      verifyTitle: 'Verify Your Email',
+      verifySubtitle:
+        'We sent a 6-digit verification code to the email below. Enter the code to activate your account.',
+      verifyCodePlaceholder: 'Enter 6-digit code',
+      verifySubmitBtn: 'Verify & Continue',
+      resendCodeBtn: 'Resend code',
+      resendCountdown: (sec: number) => `Resend code (${sec}s)`,
+      changeEmailBtn: 'Change email',
+      verifyTtlHint: 'Code expires in 10 minutes.',
+      sandboxCodeNotice:
+        'Expo Go sandbox mode (SMTP/Resend not configured yet): temporary verification code for this session is',
+      sandboxAutoFillBtn: 'Auto-fill code',
       legalNote: 'By continuing, you agree to our Privacy Policy and Terms of Use.'
     },
     home: {

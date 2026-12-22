@@ -35,8 +35,26 @@ export interface UserAccount {
   email: string;
   displayName: string;
   plan: PlanTier;
+  emailVerified?: boolean;
+  authProvider?: 'email' | 'google' | 'apple' | 'local';
+  passwordSalt?: string | null;
+  passwordHash?: string | null;
   subscriptionProvider?: 'apple' | 'google' | 'revenuecat' | 'sandbox';
   subscriptionExpiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailVerificationRecord {
+  uid: string;
+  email: string;
+  codeSalt: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  resendAvailableAt: string;
+  sendCountWindowStart: string;
+  sendCountInWindow: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -122,6 +140,13 @@ export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'ACCOUNT_DELETED'
   | 'INVALID_INPUT'
+  | 'INVALID_CREDENTIALS'
+  | 'EMAIL_ALREADY_EXISTS'
+  | 'EMAIL_NOT_VERIFIED'
+  | 'EMAIL_OTP_INVALID'
+  | 'EMAIL_OTP_EXPIRED'
+  | 'EMAIL_OTP_LOCKED'
+  | 'EMAIL_OTP_RATE_LIMITED'
   | 'FILE_TOO_LARGE'
   | 'DURATION_EXCEEDED'
   | 'QUOTA_EXCEEDED'
@@ -134,5 +159,6 @@ export type ApiErrorCode =
   | 'TWO_FACTOR_SETUP_REQUIRED'
   | 'TWO_FACTOR_RATE_LIMITED'
   | 'APPLE_SIGN_IN_NOT_CONFIGURED'
+  | 'GOOGLE_SIGN_IN_NOT_CONFIGURED'
   | 'NOT_FOUND'
   | 'INTERNAL_ERROR';
