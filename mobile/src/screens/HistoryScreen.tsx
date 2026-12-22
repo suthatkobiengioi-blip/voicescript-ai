@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   RefreshControl,
-  ScrollView,
   SectionList,
   StyleSheet,
   Text,
@@ -12,7 +11,6 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AdSlotInlineCard } from '../components/AdSlotInlineCard';
-import { HistoryDatePickerModal } from '../components/HistoryDatePickerModal';
 import { HistoryDetailModal } from '../components/HistoryDetailModal';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
@@ -20,7 +18,6 @@ import { shouldShowInlineHistoryAd } from '../services/adService';
 import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   extractHistoryHookPreview,
-  formatDateKeyDdMmYyyy,
   formatLocalTimeHm,
   groupHistoryByLocalDate,
   HistoryDateSection
@@ -28,9 +25,7 @@ import {
 import {
   countActiveHistoryFilters,
   DEFAULT_HISTORY_FILTERS,
-  extractAvailableHistoryDates,
   filterHistoryItems,
-  getTodayLocalDateKey,
   hasActiveHistoryQueryOrFilters,
   HistoryFilterCriteria
 } from '../services/historySearch';
@@ -92,7 +87,6 @@ export function HistoryScreen({
     DEFAULT_HISTORY_FILTERS
   );
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   const activeFilterCount = useMemo(
     () => countActiveHistoryFilters(filters),
@@ -107,15 +101,6 @@ export function HistoryScreen({
     () => filterHistoryItems(items, filters),
     [items, filters]
   );
-
-  const availableDates = useMemo(
-    () => extractAvailableHistoryDates(items),
-    [items]
-  );
-  const todayDateKey = getTodayLocalDateKey();
-  const selectedDateLabel = filters.dateKey
-    ? formatDateKeyDdMmYyyy(filters.dateKey)
-    : null;
 
   const sections = useMemo<HistoryDateSection<GeneratedScriptItem>[]>(
     () => groupHistoryByLocalDate(filteredItems),
@@ -270,148 +255,6 @@ export function HistoryScreen({
           {/* Collapsible Filter Panel (takes 0px when collapsed) */}
           {filterPanelOpen ? (
             <View style={styles.filterPanel}>
-              {/* Specific Local Date filter (Tất cả / Hôm nay / Chọn ngày... + recent dd/MM/yyyy) */}
-              <View style={styles.filterGroup}>
-                <Text style={styles.filterGroupLabel}>
-                  {t.history.filterDateLabel}
-                </Text>
-                <View style={styles.filterChipWrap}>
-                  <TouchableOpacity
-                    style={[
-                      styles.filterChip,
-                      filters.dateKey === null && styles.filterChipActive
-                    ]}
-                    onPress={() =>
-                      setFilters((prev) => ({ ...prev, dateKey: null }))
-                    }
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: filters.dateKey === null }}
-                  >
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        filters.dateKey === null && styles.filterChipTextActive
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {t.history.filterAll}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.filterChip,
-                      filters.dateKey === todayDateKey &&
-                        styles.filterChipActive
-                    ]}
-                    onPress={() =>
-                      setFilters((prev) => ({
-                        ...prev,
-                        dateKey:
-                          prev.dateKey === todayDateKey ? null : todayDateKey
-                      }))
-                    }
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      selected: filters.dateKey === todayDateKey
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        filters.dateKey === todayDateKey &&
-                          styles.filterChipTextActive
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {t.history.filterToday}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.pickDateChip,
-                      filters.dateKey !== null && styles.pickDateChipHighlighted
-                    ]}
-                    onPress={() => setDatePickerOpen(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel={t.history.pickDateBtn}
-                  >
-                    <Ionicons
-                      name="calendar-outline"
-                      size={12}
-                      color={THEME.accent}
-                    />
-                    <Text style={styles.pickDateChipText} numberOfLines={1}>
-                      {t.history.pickDateBtn}
-                    </Text>
-                  </TouchableOpacity>
-
-                  {selectedDateLabel ? (
-                    <TouchableOpacity
-                      style={styles.activeDateChip}
-                      onPress={() =>
-                        setFilters((prev) => ({ ...prev, dateKey: null }))
-                      }
-                      accessibilityRole="button"
-                      accessibilityLabel={`${selectedDateLabel} — ${t.history.clearFiltersBtn}`}
-                    >
-                      <Text style={styles.activeDateChipText} numberOfLines={1}>
-                        {selectedDateLabel}
-                      </Text>
-                      <Ionicons
-                        name="close"
-                        size={13}
-                        color={THEME.white}
-                      />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-
-                {availableDates.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={styles.filterDateScrollRow}
-                  >
-                    {availableDates.map((opt) => {
-                      const active = filters.dateKey === opt.dateKey;
-                      return (
-                        <TouchableOpacity
-                          key={opt.dateKey}
-                          style={[
-                            styles.filterChip,
-                            active && styles.filterChipActive
-                          ]}
-                          onPress={() =>
-                            setFilters((prev) => ({
-                              ...prev,
-                              dateKey:
-                                prev.dateKey === opt.dateKey
-                                  ? null
-                                  : opt.dateKey
-                            }))
-                          }
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                        >
-                          <Text
-                            style={[
-                              styles.filterChipText,
-                              active && styles.filterChipTextActive
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {opt.label} ({opt.count})
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
-              </View>
-
               {/* Input Type filter */}
               <View style={styles.filterGroup}>
                 <Text style={styles.filterGroupLabel}>
@@ -544,35 +387,12 @@ export function HistoryScreen({
             </View>
           ) : null}
 
-          {/* Result count + removable active date chip + Clear Filters link */}
+          {/* Result count + quick Clear Filters link while searching/filtering */}
           {isSearchingOrFiltering ? (
             <View style={styles.resultMetaRow}>
-              <View style={styles.resultMetaLeft}>
-                <Text style={styles.resultCountText}>
-                  {t.history.resultsCount(filteredItems.length)}
-                </Text>
-                {selectedDateLabel && !filterPanelOpen ? (
-                  <TouchableOpacity
-                    style={styles.activeDateChip}
-                    onPress={() =>
-                      setFilters((prev) => ({ ...prev, dateKey: null }))
-                    }
-                    hitSlop={4}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${selectedDateLabel} — ${t.history.clearFiltersBtn}`}
-                  >
-                    <Ionicons
-                      name="calendar-outline"
-                      size={11}
-                      color={THEME.white}
-                    />
-                    <Text style={styles.activeDateChipText} numberOfLines={1}>
-                      {selectedDateLabel}
-                    </Text>
-                    <Ionicons name="close" size={12} color={THEME.white} />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
+              <Text style={styles.resultCountText}>
+                {t.history.resultsCount(filteredItems.length)}
+              </Text>
               <TouchableOpacity
                 onPress={handleResetFilters}
                 hitSlop={6}
@@ -607,15 +427,11 @@ export function HistoryScreen({
           items.length > 0 && isSearchingOrFiltering ? (
             <View style={styles.emptyBox}>
               <Ionicons
-                name={selectedDateLabel ? 'calendar-outline' : 'search-outline'}
+                name="search-outline"
                 size={40}
                 color={THEME.textMuted}
               />
-              <Text style={styles.emptyTitle}>
-                {selectedDateLabel
-                  ? t.history.noResultsOnDateTitle(selectedDateLabel)
-                  : t.history.noResultsTitle}
-              </Text>
+              <Text style={styles.emptyTitle}>{t.history.noResultsTitle}</Text>
               <Text style={styles.emptySubtitle}>
                 {t.history.noResultsSubtitle}
               </Text>
@@ -771,17 +587,6 @@ export function HistoryScreen({
         onClose={() => setSelectedItemId(null)}
         onDeleteItem={onDeleteItem}
       />
-
-      <HistoryDatePickerModal
-        visible={datePickerOpen}
-        uiLang={uiLang}
-        selectedDateKey={filters.dateKey}
-        availableDates={availableDates}
-        onSelectDateKey={(nextDateKey) =>
-          setFilters((prev) => ({ ...prev, dateKey: nextDateKey }))
-        }
-        onClose={() => setDatePickerOpen(false)}
-      />
     </View>
   );
 }
@@ -868,12 +673,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6
   },
-  filterDateScrollRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingRight: 4
-  },
   filterChip: {
     backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
@@ -894,56 +693,11 @@ const styles = StyleSheet.create({
   filterChipTextActive: {
     color: THEME.white
   },
-  pickDateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(99, 102, 241, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.45)',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5
-  },
-  pickDateChipHighlighted: {
-    borderColor: THEME.accent
-  },
-  pickDateChipText: {
-    color: '#C7D2FE',
-    fontSize: 11,
-    fontWeight: '700'
-  },
-  activeDateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: THEME.primary,
-    borderWidth: 1,
-    borderColor: THEME.primary,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 4
-  },
-  activeDateChipText: {
-    color: THEME.white,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums']
-  },
   resultMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
     paddingHorizontal: 2
-  },
-  resultMetaLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    flex: 1,
-    minWidth: 0
   },
   resultCountText: {
     color: THEME.textSecondary,
