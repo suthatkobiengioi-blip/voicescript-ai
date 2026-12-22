@@ -458,23 +458,34 @@ export function HistoryScreen({
             </View>
           )
         }
-        renderSectionHeader={({ section }) => (
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionHeaderLeft}>
-              <Ionicons
-                name="calendar-outline"
-                size={14}
-                color={THEME.accent}
-              />
-              <Text style={styles.sectionHeaderTitle}>{section.title}</Text>
+        renderSectionHeader={({ section }) => {
+          const isFirstSection = sections[0]?.dateKey === section.dateKey;
+          return (
+            <View
+              style={[
+                styles.sectionHeaderOuter,
+                !isFirstSection && styles.sectionHeaderOuterSpaced
+              ]}
+            >
+              {!isFirstSection ? <View style={styles.sectionDivider} /> : null}
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionHeaderLeft}>
+                  <Ionicons
+                    name="calendar"
+                    size={15}
+                    color={THEME.accent}
+                  />
+                  <Text style={styles.sectionHeaderTitle}>{section.title}</Text>
+                </View>
+                <View style={styles.sectionCountBadge}>
+                  <Text style={styles.sectionCountText}>
+                    {t.history.itemCount(section.count)}
+                  </Text>
+                </View>
+              </View>
             </View>
-            <View style={styles.sectionCountBadge}>
-              <Text style={styles.sectionCountText}>
-                {t.history.itemCount(section.count)}
-              </Text>
-            </View>
-          </View>
-        )}
+          );
+        }}
         renderItem={({ item }) => {
           const showInlineAfter = showInlineAd && item.id === firstItemId;
           const typeBadge = getInputTypeBadge(item);
@@ -749,52 +760,69 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700'
   },
+  sectionHeaderOuter: {
+    backgroundColor: THEME.bg,
+    paddingTop: 8,
+    paddingBottom: 8
+  },
+  sectionHeaderOuterSpaced: {
+    paddingTop: 18
+  },
+  sectionDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(148, 163, 184, 0.2)',
+    marginBottom: 12
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: THEME.bg,
-    paddingTop: 8,
-    paddingBottom: 7,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(148, 163, 184, 0.2)',
-    marginBottom: 8
+    backgroundColor: '#171F3A',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(99, 102, 241, 0.28)',
+    borderLeftWidth: 3,
+    borderLeftColor: THEME.accent,
+    paddingVertical: 10,
+    paddingHorizontal: 12
   },
   sectionHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6
+    gap: 8
   },
   sectionHeaderTitle: {
-    color: THEME.textPrimary,
-    fontSize: 14,
+    color: '#F8FAFC',
+    fontSize: 15,
     fontWeight: '800',
-    letterSpacing: 0.2
+    letterSpacing: 0.3,
+    fontVariant: ['tabular-nums']
   },
   sectionCountBadge: {
-    backgroundColor: THEME.surfaceElevated,
+    backgroundColor: 'rgba(148, 163, 184, 0.13)',
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: THEME.border,
-    paddingHorizontal: 8,
-    paddingVertical: 2
+    borderColor: 'rgba(148, 163, 184, 0.24)',
+    paddingHorizontal: 9,
+    paddingVertical: 3
   },
   sectionCountText: {
-    color: THEME.textSecondary,
+    color: '#CBD5E1',
     fontSize: 11,
-    fontWeight: '700'
+    fontWeight: '600'
   },
   rowContainer: {
     marginBottom: 9
   },
   itemRow: {
-    backgroundColor: THEME.surface,
-    borderRadius: 14,
+    marginLeft: 6,
+    backgroundColor: '#0F1629',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: THEME.border,
-    paddingHorizontal: 13,
+    borderColor: 'rgba(148, 163, 184, 0.16)',
+    paddingHorizontal: 12,
     paddingVertical: 11,
-    gap: 7
+    gap: 9
   },
   itemTopLine: {
     flexDirection: 'row',
@@ -810,41 +838,41 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   langFlag: {
-    fontSize: 14
+    fontSize: 13
   },
   styleTag: {
-    backgroundColor: 'rgba(99, 102, 241, 0.16)',
+    backgroundColor: 'rgba(99, 102, 241, 0.11)',
     borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.4)',
+    borderColor: 'rgba(129, 140, 248, 0.28)',
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 2,
     flexShrink: 1
   },
   styleTagText: {
-    color: '#C7D2FE',
+    color: '#A5B4FC',
     fontSize: 11,
-    fontWeight: '700'
+    fontWeight: '600'
   },
   typeTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: THEME.surfaceElevated,
+    backgroundColor: 'rgba(148, 163, 184, 0.09)',
     borderRadius: 999,
     paddingHorizontal: 6,
     paddingVertical: 2,
     flexShrink: 0
   },
   typeTagText: {
-    color: THEME.textSecondary,
-    fontSize: 11,
+    color: THEME.textMuted,
+    fontSize: 10,
     fontWeight: '600'
   },
   timeText: {
     color: THEME.textMuted,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '500',
     fontVariant: ['tabular-nums'],
     flexShrink: 0
   },
@@ -858,12 +886,13 @@ const styles = StyleSheet.create({
     gap: 8
   },
   hookText: {
-    color: THEME.textPrimary,
+    color: '#F1F5F9',
     fontSize: 14,
     fontWeight: '600',
+    lineHeight: 20,
     flex: 1
   },
   inlineAdSpacing: {
-    marginTop: 9
+    marginTop: 10
   }
 });
