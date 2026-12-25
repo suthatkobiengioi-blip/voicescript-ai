@@ -357,7 +357,7 @@ export function HistoryDetailModal({
                 <Ionicons
                   name={isPro ? 'sparkles' : 'volume-medium-outline'}
                   size={14}
-                  color={isPro ? '#FBBF24' : THEME.accent}
+                  color={isPro ? THEME.warning : THEME.accent}
                 />
                 <Text
                   style={styles.voiceToggleText}
@@ -504,7 +504,7 @@ export function HistoryDetailModal({
                       accessibilityRole="button"
                       accessibilityLabel={t.result.stopBtn}
                     >
-                      <Ionicons name="stop" size={14} color="#FCA5A5" />
+                      <Ionicons name="stop" size={14} color={THEME.danger} />
                     </TouchableOpacity>
                   ) : null}
                 </View>
@@ -689,7 +689,7 @@ export function HistoryDetailModal({
                       accessibilityRole="button"
                       accessibilityLabel={t.result.stopBtn}
                     >
-                      <Ionicons name="stop" size={14} color="#FCA5A5" />
+                      <Ionicons name="stop" size={14} color={THEME.danger} />
                     </TouchableOpacity>
                   ) : null}
                 </View>
@@ -787,7 +787,7 @@ export function HistoryDetailModal({
               onPress={handleConfirmDelete}
               accessibilityRole="button"
             >
-              <Ionicons name="trash-outline" size={16} color="#FCA5A5" />
+              <Ionicons name="trash-outline" size={16} color={THEME.danger} />
               <Text
                 style={styles.deleteBtnText}
                 numberOfLines={1}
@@ -807,11 +807,11 @@ export function HistoryDetailModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.82)',
+    backgroundColor: THEME.backdrop,
     justifyContent: 'flex-end'
   },
   sheet: {
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.groupedBg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 1,
@@ -829,7 +829,7 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 12,
     backgroundColor: THEME.surface,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: THEME.border,
     gap: 12
   },
@@ -889,11 +889,11 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   styleMetaPill: {
-    backgroundColor: 'rgba(99, 102, 241, 0.16)',
-    borderColor: 'rgba(129, 140, 248, 0.45)'
+    backgroundColor: '#EEF2FF',
+    borderColor: '#C7D2FE'
   },
   styleMetaText: {
-    color: '#C7D2FE',
+    color: '#4338CA',
     fontSize: 12,
     fontWeight: '700'
   },
@@ -926,15 +926,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.45)',
+    borderColor: '#A7F3D0',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   savedBannerText: {
-    color: '#A7F3D0',
+    color: '#047857',
     fontSize: 12,
     fontWeight: '700',
     flex: 1
@@ -943,15 +943,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.4)',
+    borderColor: '#FDE68A',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   fallbackBannerText: {
-    color: '#FDE68A',
+    color: '#92400E',
     fontSize: 12,
     flex: 1,
     lineHeight: 17
@@ -1008,8 +1008,8 @@ const styles = StyleSheet.create({
     color: THEME.white
   },
   audioBtn: {
-    borderColor: 'rgba(129, 140, 248, 0.45)',
-    backgroundColor: 'rgba(99, 102, 241, 0.14)'
+    borderColor: '#C7D2FE',
+    backgroundColor: '#EEF2FF'
   },
   audioBtnActive: {
     backgroundColor: THEME.primary,
@@ -1019,22 +1019,22 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 11,
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.45)',
+    borderColor: '#FECACA',
     alignItems: 'center',
     justifyContent: 'center'
   },
   saveBtn: {
-    borderColor: 'rgba(56, 189, 248, 0.42)',
-    backgroundColor: 'rgba(56, 189, 248, 0.1)'
+    borderColor: '#C7D2FE',
+    backgroundColor: '#EEF2FF'
   },
   saveBtnSuccess: {
-    borderColor: 'rgba(16, 185, 129, 0.5)',
-    backgroundColor: 'rgba(16, 185, 129, 0.14)'
+    borderColor: '#A7F3D0',
+    backgroundColor: '#ECFDF5'
   },
   saveBtnTextSuccess: {
-    color: '#A7F3D0'
+    color: '#047857'
   },
   mp3Btn: {
     flexDirection: 'row',
@@ -1060,15 +1060,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
+    borderColor: '#FECACA',
     borderRadius: 12,
     paddingVertical: 12,
     marginTop: 2
   },
   deleteBtnText: {
-    color: '#FCA5A5',
+    color: THEME.danger,
     fontSize: 14,
     fontWeight: '700'
   }

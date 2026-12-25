@@ -692,9 +692,9 @@ export function HistoryScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.groupedBg,
     paddingHorizontal: 16,
-    paddingTop: 2
+    paddingTop: 10
   },
   searchSection: {
     gap: 8,
@@ -862,7 +862,7 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   sectionHeaderOuter: {
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.groupedBg,
     paddingTop: 8,
     paddingBottom: 8
   },
@@ -871,19 +871,19 @@ const styles = StyleSheet.create({
   },
   sectionDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(148, 163, 184, 0.2)',
+    backgroundColor: THEME.border,
     marginBottom: 12
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#171F3A',
+    backgroundColor: '#EEF2FF',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(99, 102, 241, 0.28)',
+    borderColor: '#C7D2FE',
     borderLeftWidth: 3,
-    borderLeftColor: THEME.accent,
+    borderLeftColor: THEME.primary,
     paddingVertical: 10,
     paddingHorizontal: 12
   },
@@ -893,34 +893,34 @@ const styles = StyleSheet.create({
     gap: 8
   },
   sectionHeaderTitle: {
-    color: '#F8FAFC',
+    color: '#1E1B4B',
     fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.3,
     fontVariant: ['tabular-nums']
   },
   sectionCountBadge: {
-    backgroundColor: 'rgba(148, 163, 184, 0.13)',
+    backgroundColor: THEME.white,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.24)',
+    borderColor: '#C7D2FE',
     paddingHorizontal: 9,
     paddingVertical: 3
   },
   sectionCountText: {
-    color: '#CBD5E1',
+    color: '#4338CA',
     fontSize: 11,
-    fontWeight: '600'
+    fontWeight: '700'
   },
   rowContainer: {
     marginBottom: 9
   },
   itemRow: {
     marginLeft: 6,
-    backgroundColor: '#0F1629',
+    backgroundColor: THEME.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.16)',
+    borderColor: THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 11,
     gap: 9
@@ -942,16 +942,16 @@ const styles = StyleSheet.create({
     fontSize: 13
   },
   styleTag: {
-    backgroundColor: 'rgba(99, 102, 241, 0.11)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.28)',
+    borderColor: '#C7D2FE',
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 2,
     flexShrink: 1
   },
   styleTagText: {
-    color: '#A5B4FC',
+    color: '#4338CA',
     fontSize: 11,
     fontWeight: '600'
   },
@@ -959,14 +959,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(148, 163, 184, 0.09)',
+    backgroundColor: THEME.surfaceElevated,
     borderRadius: 999,
     paddingHorizontal: 6,
     paddingVertical: 2,
     flexShrink: 0
   },
   typeTagText: {
-    color: THEME.textMuted,
+    color: THEME.textSecondary,
     fontSize: 10,
     fontWeight: '600'
   },
@@ -987,7 +987,7 @@ const styles = StyleSheet.create({
     gap: 8
   },
   hookText: {
-    color: '#F1F5F9',
+    color: THEME.textPrimary,
     fontSize: 14,
     fontWeight: '600',
     lineHeight: 20,

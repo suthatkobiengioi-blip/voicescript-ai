@@ -125,7 +125,7 @@ export function UpgradeModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.8)',
+    backgroundColor: THEME.backdrop,
     justifyContent: 'flex-end'
   },
   sheet: {

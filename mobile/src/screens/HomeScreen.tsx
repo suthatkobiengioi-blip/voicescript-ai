@@ -1030,7 +1030,7 @@ const styles = StyleSheet.create({
     alignItems: 'center'
   },
   langPillActive: {
-    backgroundColor: 'rgba(99, 102, 241, 0.25)',
+    backgroundColor: '#EEF2FF',
     borderColor: THEME.primary
   },
   langPillText: {
@@ -1039,7 +1039,8 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   langPillTextActive: {
-    color: THEME.textPrimary
+    color: THEME.primary,
+    fontWeight: '700'
   },
   styleCard: {
     backgroundColor: THEME.surface,
@@ -1108,23 +1109,23 @@ const styles = StyleSheet.create({
     width: 148,
     height: 148,
     borderRadius: 74,
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    backgroundColor: '#FEE2E2',
     borderWidth: 2,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
+    borderColor: '#FCA5A5',
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 2
   },
   outerRingActive: {
-    backgroundColor: 'rgba(220, 38, 38, 0.28)',
+    backgroundColor: '#FECACA',
     borderColor: THEME.recordIdle
   },
   outerRingProcessing: {
-    backgroundColor: 'rgba(99, 102, 241, 0.18)',
+    backgroundColor: '#EEF2FF',
     borderColor: THEME.primary
   },
   outerRingDisabled: {
-    backgroundColor: 'rgba(100, 116, 139, 0.14)',
+    backgroundColor: '#F2F2F7',
     borderColor: THEME.border
   },
   recordButton: {
@@ -1134,7 +1135,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.recordIdle,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 8
+    elevation: 6
   },
   recordButtonActive: {
     backgroundColor: THEME.recordActive,
@@ -1279,10 +1280,10 @@ const styles = StyleSheet.create({
   inlineProgressBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: THEME.surfaceElevated,
+    backgroundColor: '#F8FAFC',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(99, 102, 241, 0.35)',
+    borderColor: '#C7D2FE',
     paddingVertical: 16,
     paddingHorizontal: 14,
     gap: 8
@@ -1291,7 +1292,7 @@ const styles = StyleSheet.create({
     width: 92,
     height: 92,
     borderRadius: 46,
-    backgroundColor: 'rgba(99, 102, 241, 0.18)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 2,
     borderColor: THEME.primary,
     alignItems: 'center',
@@ -1316,17 +1317,17 @@ const styles = StyleSheet.create({
     maxWidth: 220,
     height: 6,
     borderRadius: 999,
-    backgroundColor: 'rgba(148, 163, 184, 0.22)',
+    backgroundColor: '#E5E7EB',
     overflow: 'hidden',
     marginTop: 2
   },
   progressFill: {
     height: '100%',
     borderRadius: 999,
-    backgroundColor: THEME.accent
+    backgroundColor: THEME.primary
   },
   processingTitle: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 15,
     fontWeight: '700',
     textAlign: 'center'
@@ -1340,29 +1341,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
-    borderColor: THEME.warning,
+    borderColor: '#FDE68A',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   rateLimitText: {
-    color: '#FDE68A',
+    color: '#92400E',
     fontSize: 12,
     flexShrink: 1
   },
   errorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: THEME.danger,
+    borderColor: '#FECACA',
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
     width: '100%'
   },
   errorText: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
     fontSize: 13,
     textAlign: 'center'
   }

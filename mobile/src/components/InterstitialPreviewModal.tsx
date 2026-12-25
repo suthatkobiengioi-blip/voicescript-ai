@@ -84,7 +84,7 @@ export function InterstitialPreviewModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.86)',
+    backgroundColor: THEME.backdrop,
     justifyContent: 'center',
     padding: 20
   },
@@ -102,15 +102,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between'
   },
   badge: {
-    backgroundColor: 'rgba(245, 158, 11, 0.18)',
+    backgroundColor: '#FEF3C7',
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.5)',
+    borderColor: '#F59E0B',
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3
   },
   badgeText: {
-    color: '#FCD34D',
+    color: '#B45309',
     fontSize: 11,
     fontWeight: '800',
     textTransform: 'uppercase'
@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(148, 163, 184, 0.35)',
+    borderColor: THEME.border,
     padding: 20,
     alignItems: 'center',
     gap: 8

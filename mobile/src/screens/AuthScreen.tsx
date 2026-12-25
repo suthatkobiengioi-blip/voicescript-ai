@@ -818,7 +818,7 @@ const styles = StyleSheet.create({
   },
   langBtnActive: {
     borderColor: THEME.primary,
-    backgroundColor: 'rgba(99, 102, 241, 0.28)'
+    backgroundColor: '#EEF2FF'
   },
   langBtnText: {
     color: THEME.textPrimary,
@@ -853,7 +853,7 @@ const styles = StyleSheet.create({
     gap: 12
   },
   input: {
-    backgroundColor: THEME.surface,
+    backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border,
     borderRadius: 14,
@@ -865,7 +865,7 @@ const styles = StyleSheet.create({
   passwordWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME.surface,
+    backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border,
     borderRadius: 14,
@@ -911,7 +911,7 @@ const styles = StyleSheet.create({
     fontSize: 14
   },
   signUpLinkText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 14,
     fontWeight: '700'
   },
@@ -932,9 +932,9 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: 'rgba(34, 211, 238, 0.14)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(34, 211, 238, 0.35)',
+    borderColor: '#C7D2FE',
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -948,7 +948,7 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   verifyEmailPill: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 13,
     fontWeight: '600'
   },
@@ -958,20 +958,20 @@ const styles = StyleSheet.create({
     lineHeight: 18
   },
   sandboxBanner: {
-    backgroundColor: 'rgba(99, 102, 241, 0.14)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(99, 102, 241, 0.4)',
+    borderColor: '#C7D2FE',
     borderRadius: 12,
     padding: 10,
     gap: 8
   },
   sandboxNotice: {
-    color: THEME.textSecondary,
+    color: '#3730A3',
     fontSize: 12,
     lineHeight: 17
   },
   sandboxCodeHighlight: {
-    color: THEME.white,
+    color: '#1E1B4B',
     fontSize: 14,
     fontWeight: '800',
     letterSpacing: 1.5
@@ -990,7 +990,7 @@ const styles = StyleSheet.create({
   },
   otpInput: {
     backgroundColor: THEME.surfaceElevated,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: THEME.primary,
     borderRadius: 14,
     paddingHorizontal: 16,
@@ -1025,7 +1025,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8
   },
   secondaryActionText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -1035,14 +1035,14 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   errorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
-    borderColor: THEME.danger,
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
     borderWidth: 1,
     borderRadius: 12,
     padding: 11
   },
   errorText: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
     fontSize: 13,
     lineHeight: 18
   },
@@ -1069,11 +1069,11 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.84)',
+    backgroundColor: THEME.backdrop,
     justifyContent: 'flex-end'
   },
   modalSheet: {
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.groupedBg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 1,
@@ -1103,6 +1103,8 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center'
   },

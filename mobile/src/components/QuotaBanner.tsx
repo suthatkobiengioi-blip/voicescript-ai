@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
     flexShrink: 1
   },
   upgradePill: {
-    backgroundColor: 'rgba(99, 102, 241, 0.2)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
     borderColor: THEME.primary,
     paddingHorizontal: 10,

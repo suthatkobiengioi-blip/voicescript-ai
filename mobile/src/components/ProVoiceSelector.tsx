@@ -79,7 +79,7 @@ export function ProVoiceSelector({
           <Ionicons
             name={isPro ? 'sparkles' : 'lock-closed'}
             size={15}
-            color={isPro ? '#FBBF24' : THEME.accent}
+            color={isPro ? THEME.warning : THEME.accent}
           />
           <Text style={styles.sectionTitle} numberOfLines={1}>
             {t.sectionTitle}
@@ -251,19 +251,19 @@ const styles = StyleSheet.create({
     flexShrink: 1
   },
   proPill: {
-    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+    backgroundColor: '#FEF3C7',
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.55)',
+    borderColor: '#F59E0B',
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 999
   },
   proPillLocked: {
-    backgroundColor: 'rgba(99, 102, 241, 0.2)',
-    borderColor: 'rgba(99, 102, 241, 0.55)'
+    backgroundColor: '#EEF2FF',
+    borderColor: '#C7D2FE'
   },
   proPillText: {
-    color: '#FCD34D',
+    color: '#B45309',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.4

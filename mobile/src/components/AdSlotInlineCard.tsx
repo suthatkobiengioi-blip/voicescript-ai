@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(148, 163, 184, 0.38)',
+    borderColor: THEME.border,
     padding: 13,
     gap: 10
   },
@@ -90,15 +90,15 @@ const styles = StyleSheet.create({
     gap: 8
   },
   sponsoredPill: {
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    backgroundColor: '#FEF3C7',
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.42)',
+    borderColor: '#F59E0B',
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6
   },
   sponsoredText: {
-    color: '#FCD34D',
+    color: '#B45309',
     fontSize: 10,
     fontWeight: '800',
     textTransform: 'uppercase'

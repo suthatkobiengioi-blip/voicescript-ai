@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
   },
   paragraphBlockSeparated: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(148, 163, 184, 0.22)',
+    borderTopColor: THEME.border,
     paddingTop: 12
   },
   fullParagraph: {

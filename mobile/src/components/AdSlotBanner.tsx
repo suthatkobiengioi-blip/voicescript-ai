@@ -121,15 +121,15 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   adTag: {
-    backgroundColor: 'rgba(245, 158, 11, 0.18)',
+    backgroundColor: '#FEF3C7',
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.45)',
+    borderColor: '#F59E0B',
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2
   },
   adTagText: {
-    color: '#FCD34D',
+    color: '#B45309',
     fontSize: 10,
     fontWeight: '800',
     textTransform: 'uppercase'

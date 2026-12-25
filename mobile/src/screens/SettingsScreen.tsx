@@ -399,7 +399,7 @@ export function SettingsScreen({
                   <Ionicons
                     name={isPro ? 'sparkles-outline' : 'diamond-outline'}
                     size={20}
-                    color="#A5B4FC"
+                    color={THEME.primary}
                   />
                 </View>
                 <View style={styles.rowTextWrap}>
@@ -453,7 +453,7 @@ export function SettingsScreen({
                 onPress={onRestorePurchases}
               >
                 <View style={[styles.rowIconBox, styles.iconBoxCyan]}>
-                  <Ionicons name="refresh" size={20} color={THEME.accent} />
+                  <Ionicons name="refresh" size={20} color={THEME.primary} />
                 </View>
                 <View style={styles.rowTextWrap}>
                   <Text style={styles.rowTitle} numberOfLines={2}>
@@ -491,7 +491,7 @@ export function SettingsScreen({
                   <Ionicons
                     name="shield-checkmark-outline"
                     size={20}
-                    color="#6EE7B7"
+                    color={THEME.success}
                   />
                 </View>
                 <View style={styles.rowTextWrap}>
@@ -555,7 +555,7 @@ export function SettingsScreen({
                   <Ionicons
                     name="globe-outline"
                     size={20}
-                    color={THEME.accent}
+                    color={THEME.primary}
                   />
                 </View>
                 <View style={styles.rowTextWrap}>
@@ -598,7 +598,7 @@ export function SettingsScreen({
                   <Ionicons
                     name="settings-outline"
                     size={20}
-                    color="#A5B4FC"
+                    color={THEME.primary}
                   />
                 </View>
                 <View style={styles.rowTextWrap}>
@@ -637,7 +637,7 @@ export function SettingsScreen({
                   <Ionicons
                     name="shield-outline"
                     size={20}
-                    color={THEME.accent}
+                    color={THEME.primary}
                   />
                 </View>
                 <View style={styles.rowTextWrap}>
@@ -669,7 +669,7 @@ export function SettingsScreen({
                   <Ionicons
                     name="document-text-outline"
                     size={20}
-                    color={THEME.accent}
+                    color={THEME.primary}
                   />
                 </View>
                 <View style={styles.rowTextWrap}>
@@ -726,7 +726,7 @@ export function SettingsScreen({
                 ]}
                 onPress={() => setDeleteModalOpen(true)}
               >
-                <Ionicons name="trash-outline" size={20} color="#F87171" />
+                <Ionicons name="trash-outline" size={20} color={THEME.danger} />
                 <Text style={styles.centeredDangerText} numberOfLines={1}>
                   {t.settings.deleteAccountBtn}
                 </Text>
@@ -1010,11 +1010,11 @@ export function SettingsScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.bg
+    backgroundColor: THEME.groupedBg
   },
   content: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 12,
     paddingBottom: 40,
     gap: 18
   },
@@ -1066,7 +1066,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8
   },
   clearSearchBtnText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 13,
     fontWeight: '600'
   },
@@ -1074,7 +1074,7 @@ const styles = StyleSheet.create({
     gap: 7
   },
   sectionHeader: {
-    color: THEME.textMuted,
+    color: THEME.textSecondary,
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -1106,23 +1106,23 @@ const styles = StyleSheet.create({
     gap: 8
   },
   rowPressed: {
-    backgroundColor: 'rgba(148, 163, 184, 0.12)'
+    backgroundColor: '#F3F4F6'
   },
   rowDangerPressed: {
-    backgroundColor: 'rgba(239, 68, 68, 0.14)'
+    backgroundColor: '#FEF2F2'
   },
   avatarCircle: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(99, 102, 241, 0.25)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.5)',
+    borderColor: '#C7D2FE',
     alignItems: 'center',
     justifyContent: 'center'
   },
   avatarInitial: {
-    color: THEME.white,
+    color: THEME.primary,
     fontSize: 16,
     fontWeight: '800'
   },
@@ -1134,13 +1134,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   iconBoxIndigo: {
-    backgroundColor: 'rgba(99, 102, 241, 0.2)'
+    backgroundColor: '#EEF2FF'
   },
   iconBoxEmerald: {
-    backgroundColor: 'rgba(16, 185, 129, 0.2)'
+    backgroundColor: '#ECFDF5'
   },
   iconBoxCyan: {
-    backgroundColor: 'rgba(34, 211, 238, 0.16)'
+    backgroundColor: '#EEF2FF'
   },
   rowTextWrap: {
     flex: 1,
@@ -1183,23 +1183,23 @@ const styles = StyleSheet.create({
     borderRadius: 999
   },
   compactPillPro: {
-    backgroundColor: 'rgba(99, 102, 241, 0.28)'
+    backgroundColor: '#EEF2FF'
   },
   compactPillSuccess: {
-    backgroundColor: 'rgba(16, 185, 129, 0.18)'
+    backgroundColor: '#ECFDF5'
   },
   compactPillMuted: {
-    backgroundColor: THEME.surfaceElevated
+    backgroundColor: '#F2F2F7'
   },
   compactPillText: {
     fontSize: 10,
     fontWeight: '800'
   },
   compactPillTextPro: {
-    color: '#C7D2FE'
+    color: '#4338CA'
   },
   compactPillTextSuccess: {
-    color: '#6EE7B7'
+    color: '#047857'
   },
   compactPillTextMuted: {
     color: THEME.textSecondary
@@ -1210,7 +1210,7 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   centeredDangerText: {
-    color: '#F87171',
+    color: THEME.danger,
     fontSize: 15,
     fontWeight: '700'
   },
@@ -1232,11 +1232,11 @@ const styles = StyleSheet.create({
   },
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.84)',
+    backgroundColor: THEME.backdrop,
     justifyContent: 'flex-end'
   },
   sheetContainer: {
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.groupedBg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 1,
@@ -1265,6 +1265,8 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -1302,7 +1304,7 @@ const styles = StyleSheet.create({
     textAlign: 'right'
   },
   sheetSuccessText: {
-    color: '#6EE7B7'
+    color: '#047857'
   },
   sheetDivider: {
     height: StyleSheet.hairlineWidth,
@@ -1324,8 +1326,8 @@ const styles = StyleSheet.create({
     borderWidth: 1
   },
   adBenefitBoxPro: {
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderColor: 'rgba(16, 185, 129, 0.38)'
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0'
   },
   adBenefitBoxFree: {
     backgroundColor: THEME.surface,
@@ -1338,7 +1340,7 @@ const styles = StyleSheet.create({
     flex: 1
   },
   adBenefitTextPro: {
-    color: '#A7F3D0',
+    color: '#047857',
     fontWeight: '600'
   },
   sheetPrimaryBtn: {
@@ -1359,13 +1361,14 @@ const styles = StyleSheet.create({
   sheetOutlineBtn: {
     borderWidth: 1,
     borderColor: THEME.primary,
+    backgroundColor: THEME.surface,
     borderRadius: 14,
     paddingVertical: 13,
     paddingHorizontal: 16,
     alignItems: 'center'
   },
   sheetOutlineBtnText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 14,
     fontWeight: '700'
   },
@@ -1378,6 +1381,6 @@ const styles = StyleSheet.create({
     gap: 12
   },
   langOptionRowActive: {
-    backgroundColor: 'rgba(99, 102, 241, 0.14)'
+    backgroundColor: '#EEF2FF'
   }
 });

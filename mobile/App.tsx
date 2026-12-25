@@ -526,7 +526,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={styles.splash}>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <ActivityIndicator size="large" color={THEME.primary} />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -536,7 +536,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
 
         {!user || !quota ? (
           <AuthScreen

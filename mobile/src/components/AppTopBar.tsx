@@ -90,7 +90,14 @@ export function AppTopBar({
           accessibilityRole="button"
           accessibilityLabel={t.tabs.settings}
         >
-          <Text style={styles.accountAvatarText}>{avatarInitial}</Text>
+          <Text
+            style={[
+              styles.accountAvatarText,
+              isSettingsActive && styles.accountAvatarTextActive
+            ]}
+          >
+            {avatarInitial}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -105,9 +112,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     paddingTop: 8,
-    paddingBottom: 6,
+    paddingBottom: 8,
     gap: 12,
-    backgroundColor: THEME.bg
+    backgroundColor: THEME.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: THEME.border
   },
   title: {
     color: THEME.textPrimary,
@@ -133,11 +142,11 @@ const styles = StyleSheet.create({
     borderWidth: 1
   },
   planBadgeFree: {
-    backgroundColor: 'rgba(99, 102, 241, 0.16)',
-    borderColor: 'rgba(129, 140, 248, 0.55)'
+    backgroundColor: '#EEF2FF',
+    borderColor: '#C7D2FE'
   },
   planBadgeFreeText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.4
@@ -153,11 +162,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4
   },
   planBadgeUnlimited: {
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
-    borderColor: 'rgba(16, 185, 129, 0.48)'
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0'
   },
   planBadgeUnlimitedText: {
-    color: '#6EE7B7',
+    color: '#047857',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.4
@@ -166,19 +175,22 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(99, 102, 241, 0.24)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(129, 140, 248, 0.55)',
+    borderColor: '#C7D2FE',
     alignItems: 'center',
     justifyContent: 'center'
   },
   accountAvatarActive: {
     backgroundColor: THEME.primary,
-    borderColor: THEME.accent
+    borderColor: THEME.primary
   },
   accountAvatarText: {
-    color: '#E0E7FF',
+    color: THEME.primary,
     fontSize: 13,
     fontWeight: '800'
+  },
+  accountAvatarTextActive: {
+    color: THEME.white
   }
 });

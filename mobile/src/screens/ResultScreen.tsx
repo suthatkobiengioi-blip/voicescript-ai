@@ -247,7 +247,7 @@ export function ResultScreen({
             accessibilityRole="button"
             accessibilityLabel={t.result.stopBtn}
           >
-            <Ionicons name="stop" size={14} color="#FCA5A5" />
+            <Ionicons name="stop" size={14} color="#DC2626" />
             <Text style={styles.stopBtnText} numberOfLines={1}>
               {t.result.stopBtn}
             </Text>
@@ -479,7 +479,7 @@ export function ResultScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: THEME.bg
+    backgroundColor: THEME.groupedBg
   },
   header: {
     flexDirection: 'row',
@@ -488,7 +488,8 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 18,
     paddingVertical: 12,
-    borderBottomWidth: 1,
+    backgroundColor: THEME.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: THEME.border
   },
   backBtn: {
@@ -534,15 +535,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(99, 102, 241, 0.2)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(99, 102, 241, 0.5)',
+    borderColor: '#C7D2FE',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999
   },
   styleBadgeText: {
-    color: THEME.textPrimary,
+    color: '#4338CA',
     fontSize: 12,
     fontWeight: '700'
   },
@@ -561,7 +562,7 @@ const styles = StyleSheet.create({
     gap: 8
   },
   cardTitle: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 14,
     fontWeight: '700',
     flex: 1
@@ -613,20 +614,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.45)',
+    borderColor: '#FECACA',
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 10
   },
   stopBtnText: {
-    color: '#FCA5A5',
+    color: '#DC2626',
     fontSize: 12,
     fontWeight: '700'
   },
   speechStateText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 12,
     fontWeight: '600'
   },
@@ -665,15 +666,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.45)',
+    borderColor: '#FDE68A',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9
   },
   fallbackBannerText: {
-    color: '#FDE68A',
+    color: '#92400E',
     fontSize: 12,
     lineHeight: 17,
     flex: 1
@@ -682,9 +683,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.4)',
+    borderColor: '#C7D2FE',
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: 10
@@ -693,11 +694,11 @@ const styles = StyleSheet.create({
     opacity: 0.75
   },
   downloadBtnSaved: {
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
-    borderColor: 'rgba(16, 185, 129, 0.5)'
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0'
   },
   downloadBtnText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -724,15 +725,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.5)',
+    borderColor: '#A7F3D0',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9
   },
   savedBannerText: {
-    color: '#A7F3D0',
+    color: '#047857',
     fontSize: 13,
     fontWeight: '700',
     flex: 1

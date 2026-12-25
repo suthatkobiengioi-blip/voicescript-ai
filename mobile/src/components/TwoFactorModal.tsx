@@ -325,7 +325,7 @@ export function TwoFactorModal({
                 <Ionicons
                   name="alert-circle-outline"
                   size={16}
-                  color="#FCA5A5"
+                  color={THEME.danger}
                 />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
@@ -336,7 +336,7 @@ export function TwoFactorModal({
                 <Ionicons
                   name="checkmark-circle-outline"
                   size={16}
-                  color="#6EE7B7"
+                  color={THEME.success}
                 />
                 <Text style={styles.successText}>{successMsg}</Text>
               </View>
@@ -676,11 +676,11 @@ export function TwoFactorModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.86)',
+    backgroundColor: THEME.backdrop,
     justifyContent: 'flex-end'
   },
   sheet: {
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.groupedBg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 1,
@@ -709,7 +709,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 10,
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    backgroundColor: '#ECFDF5',
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -724,6 +724,8 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -740,15 +742,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(34, 211, 238, 0.08)',
+    backgroundColor: '#EEF2FF',
     borderWidth: 1,
-    borderColor: 'rgba(34, 211, 238, 0.28)',
+    borderColor: '#C7D2FE',
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   envBadgeText: {
-    color: THEME.accent,
+    color: '#3730A3',
     fontSize: 11,
     fontWeight: '600',
     lineHeight: 16,
@@ -792,7 +794,7 @@ const styles = StyleSheet.create({
     borderRadius: 999
   },
   statusPillOn: {
-    backgroundColor: 'rgba(16, 185, 129, 0.18)'
+    backgroundColor: '#ECFDF5'
   },
   statusPillOff: {
     backgroundColor: THEME.surfaceElevated
@@ -802,7 +804,7 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   statusPillTextOn: {
-    color: '#6EE7B7'
+    color: '#047857'
   },
   statusPillTextOff: {
     color: THEME.textSecondary
@@ -816,15 +818,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.45)',
+    borderColor: '#FECACA',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10
   },
   errorText: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
     fontSize: 12,
     lineHeight: 17,
     flex: 1
@@ -833,15 +835,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.45)',
+    borderColor: '#A7F3D0',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10
   },
   successText: {
-    color: '#6EE7B7',
+    color: '#047857',
     fontSize: 12,
     lineHeight: 17,
     fontWeight: '600',
@@ -856,10 +858,10 @@ const styles = StyleSheet.create({
     gap: 10
   },
   recoveryCard: {
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    backgroundColor: '#ECFDF5',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.4)',
+    borderColor: '#A7F3D0',
     padding: 14,
     gap: 10
   },
@@ -874,9 +876,10 @@ const styles = StyleSheet.create({
     lineHeight: 18
   },
   warningText: {
-    color: '#FDE68A',
+    color: '#92400E',
     fontSize: 12,
-    lineHeight: 18
+    lineHeight: 18,
+    fontWeight: '600'
   },
   secretBox: {
     backgroundColor: THEME.surfaceElevated,
@@ -893,7 +896,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase'
   },
   secretValue: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 15,
     fontWeight: '700',
     letterSpacing: 1
@@ -916,7 +919,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8
   },
   copyBtnText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 12,
     fontWeight: '600'
   },
@@ -948,12 +951,12 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: THEME.surface,
     borderWidth: 1,
-    borderColor: THEME.accent,
+    borderColor: THEME.primary,
     borderRadius: 12,
     paddingVertical: 11
   },
   secondaryActionText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 13,
     fontWeight: '700'
   },
@@ -988,32 +991,33 @@ const styles = StyleSheet.create({
     opacity: 0.55
   },
   regenerateText: {
-    color: THEME.accent,
+    color: THEME.primary,
     fontSize: 12,
     fontWeight: '600'
   },
   dangerCard: {
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
+    backgroundColor: '#FEF2F2',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
+    borderColor: '#FECACA',
     padding: 14,
     gap: 10
   },
   dangerHeading: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
     fontSize: 13,
     fontWeight: '700'
   },
   dangerOutlineBtn: {
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.55)',
+    borderColor: '#F87171',
+    backgroundColor: THEME.surface,
     borderRadius: 10,
     paddingVertical: 10,
     alignItems: 'center'
   },
   dangerOutlineText: {
-    color: '#F87171',
+    color: THEME.danger,
     fontSize: 13,
     fontWeight: '700'
   },
@@ -1021,6 +1025,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderWidth: 1,
     borderColor: THEME.border,
+    backgroundColor: THEME.surface,
     borderRadius: 10,
     paddingVertical: 11,
     alignItems: 'center'

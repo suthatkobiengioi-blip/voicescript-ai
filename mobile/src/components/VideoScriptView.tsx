@@ -18,22 +18,22 @@ const SECTION_ACCENTS: Record<
   { border: string; label: string; badgeBg: string; badgeText: string }
 > = {
   hook: {
-    border: '#38BDF8',
-    label: '#38BDF8',
-    badgeBg: 'rgba(56, 189, 248, 0.14)',
-    badgeText: '#7DD3FC'
+    border: '#0284C7',
+    label: '#0369A1',
+    badgeBg: '#E0F2FE',
+    badgeText: '#0369A1'
   },
   body: {
-    border: '#818CF8',
-    label: '#A5B4FC',
-    badgeBg: 'rgba(99, 102, 241, 0.18)',
-    badgeText: '#C7D2FE'
+    border: '#4F46E5',
+    label: '#4338CA',
+    badgeBg: '#EEF2FF',
+    badgeText: '#4338CA'
   },
   closing: {
-    border: '#34D399',
-    label: '#34D399',
-    badgeBg: 'rgba(52, 211, 153, 0.14)',
-    badgeText: '#6EE7B7'
+    border: '#059669',
+    label: '#047857',
+    badgeBg: '#ECFDF5',
+    badgeText: '#047857'
   }
 };
 

@@ -91,7 +91,7 @@ export function DeleteAccountModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.85)',
+    backgroundColor: THEME.backdrop,
     justifyContent: 'center',
     padding: 24
   },
