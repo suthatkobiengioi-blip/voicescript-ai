@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTIVE_BRAND_PALETTE,
   BRAND_PALETTES,
+  splitBrandWordmark,
   THEME
 } from '../config/theme';
 
@@ -21,6 +22,7 @@ describe('Toorex iOS Light Theme & Brand Palettes', () => {
     expect(THEME.primaryPressed).toBe('#1D4ED8');
     expect(THEME.secondary).toBe('#D97706');
     expect(THEME.secondaryBright).toBe('#F59E0B');
+    expect(THEME.wordmarkColors).toEqual(['#2563EB', '#0D9488', '#D97706']);
   });
 
   it('provides complete switchable presets for Options 1, 2, and 3', () => {
@@ -38,6 +40,17 @@ describe('Toorex iOS Light Theme & Brand Palettes', () => {
       expect(palette.secondaryBright).toMatch(/^#[0-9A-F]{6}$/i);
       expect(palette.primarySoft).toMatch(/^#[0-9A-F]{6}$/i);
       expect(palette.secondarySoftStrong).toMatch(/^#[0-9A-F]{6}$/i);
+      expect(palette.wordmarkColors).toHaveLength(3);
+      expect(new Set(palette.wordmarkColors).size).toBe(3);
+      for (const color of palette.wordmarkColors) {
+        expect(color).toMatch(/^#[0-9A-F]{6}$/i);
+      }
     }
+  });
+
+  it('splits the Toorex brand wordmark evenly into 3 segments without losing characters', () => {
+    const parts = splitBrandWordmark('Toorex');
+    expect(parts).toEqual(['To', 'or', 'ex']);
+    expect(parts.join('')).toBe('Toorex');
   });
 });

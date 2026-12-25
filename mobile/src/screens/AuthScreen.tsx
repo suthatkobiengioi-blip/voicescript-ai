@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { APP_CONFIG } from '../config/appConfig';
-import { THEME } from '../config/theme';
+import { splitBrandWordmark, THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import {
   AuthFormMode,
@@ -259,7 +259,23 @@ export function AuthScreen({
             <View style={styles.logoCircle}>
               <Ionicons name="mic" size={34} color={THEME.white} />
             </View>
-            <Text style={styles.brandName}>{t.appTitle}</Text>
+            <Text
+              style={styles.brandName}
+              accessibilityRole="header"
+              accessibilityLabel={t.appTitle}
+            >
+              {splitBrandWordmark(t.appTitle).map((segment, index) => (
+                <Text
+                  key={`${segment}-${index}`}
+                  style={{
+                    color:
+                      THEME.wordmarkColors[index % THEME.wordmarkColors.length]
+                  }}
+                >
+                  {segment}
+                </Text>
+              ))}
+            </Text>
           </View>
 
           {pendingVerification ? (
@@ -844,10 +860,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   brandName: {
-    color: THEME.textPrimary,
+    color: THEME.primary,
     fontSize: 30,
+    lineHeight: 36,
     fontWeight: '800',
-    letterSpacing: -0.4
+    letterSpacing: -0.4,
+    textAlign: 'center'
   },
   loginFormBlock: {
     gap: 12

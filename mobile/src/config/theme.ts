@@ -18,6 +18,7 @@ interface BrandAccentTokens {
   secondarySoftBorder: string;
   secondaryText: string;
   secondaryTextDark: string;
+  wordmarkColors: readonly [string, string, string];
 }
 
 export const BRAND_PALETTES: Record<BrandPaletteKey, BrandAccentTokens> = {
@@ -36,7 +37,8 @@ export const BRAND_PALETTES: Record<BrandPaletteKey, BrandAccentTokens> = {
     secondarySoftStrong: '#FEF3C7',
     secondarySoftBorder: '#FDE68A',
     secondaryText: '#B45309',
-    secondaryTextDark: '#92400E'
+    secondaryTextDark: '#92400E',
+    wordmarkColors: ['#2563EB', '#0D9488', '#D97706']
   },
   /** Option 1: Electric Violet & Sunset Coral */
   electricVioletCoral: {
@@ -53,7 +55,8 @@ export const BRAND_PALETTES: Record<BrandPaletteKey, BrandAccentTokens> = {
     secondarySoftStrong: '#FFEDD5',
     secondarySoftBorder: '#FED7AA',
     secondaryText: '#C2410C',
-    secondaryTextDark: '#9A3412'
+    secondaryTextDark: '#9A3412',
+    wordmarkColors: ['#7C3AED', '#2563EB', '#EA580C']
   },
   /** Option 2: Ocean Teal & Energetic Lime */
   oceanTealLime: {
@@ -70,9 +73,23 @@ export const BRAND_PALETTES: Record<BrandPaletteKey, BrandAccentTokens> = {
     secondarySoftStrong: '#ECFCCB',
     secondarySoftBorder: '#D9F99D',
     secondaryText: '#4D7C0F',
-    secondaryTextDark: '#3F6212'
+    secondaryTextDark: '#3F6212',
+    wordmarkColors: ['#0D9488', '#2563EB', '#65A30D']
   }
 };
+
+export function splitBrandWordmark(title: string): string[] {
+  const n = title.length;
+  if (n <= 1) return [title];
+  if (n === 2) return [title[0], title[1]];
+  const firstCut = Math.ceil(n / 3);
+  const secondCut = Math.ceil((2 * n) / 3);
+  return [
+    title.slice(0, firstCut),
+    title.slice(firstCut, secondCut),
+    title.slice(secondCut)
+  ].filter((part) => part.length > 0);
+}
 
 export const ACTIVE_BRAND_PALETTE: BrandPaletteKey = 'royalBlueAmber';
 
