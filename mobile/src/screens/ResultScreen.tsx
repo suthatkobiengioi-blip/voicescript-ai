@@ -265,7 +265,7 @@ export function ResultScreen({
           ) : null}
         </View>
 
-        {/* Row 2: [ Tạo Video ] | [ Tải MP4 ] (video input) or full-width [ Tải MP4 ] */}
+        {/* Row 2: [ Tạo Video ] | [ Tải Audio ] (video input) or full-width [ Tải Audio ] */}
         <View style={styles.actionRow}>
           {showCreateVideo ? (
             <TouchableOpacity

@@ -160,10 +160,10 @@ export const STRINGS = {
       copiedBtn: 'Đã sao chép!',
       listenBtn: 'Nghe audio',
       loadingAudioBtn: 'Đang tạo giọng AI...',
-      downloadBtn: 'Tải MP4',
-      downloadShortBtn: 'Tải MP4',
+      downloadBtn: 'Tải Audio',
+      downloadShortBtn: 'Tải Audio',
       downloadingBtn: 'Đang tải...',
-      savedToPhotosBtn: 'Đã tải MP4!',
+      savedToPhotosBtn: 'Đã tải Audio!',
       savedToPhotosToast: 'Đã lưu vào Thư viện ảnh!',
       photosAddPermissionTitle: 'Chưa có quyền Lưu vào Thư viện ảnh',
       photosAddPermissionBody:
@@ -217,7 +217,7 @@ export const STRINGS = {
       listenAudio: 'Nghe Audio',
       listenScript: 'Nghe Audio',
       listenPost: 'Nghe Audio',
-      saveMp4Btn: 'Tải MP4',
+      saveMp4Btn: 'Tải Audio',
       copied: 'Đã copy!',
       deleteConfirmTitle: 'Xóa bản ghi này?',
       deleteConfirmBody: 'Bản ghi sẽ bị xóa khỏi lịch sử của bạn.',
@@ -380,7 +380,7 @@ export const STRINGS = {
       freeHint:
         'Gói Free dùng giọng đọc tiêu chuẩn. Nâng cấp Pro để mở khóa 4 giọng Nam/Nữ Miền Bắc & Miền Nam tự nhiên như người thật.',
       proHint:
-        'Tự động áp dụng cho Nghe Audio, Tạo Video và Tải MP4.',
+        'Tự động áp dụng cho Nghe Audio, Tạo Video và Tải Audio.',
       activeSummary: (genderLabel: string, regionLabel?: string) =>
         regionLabel
           ? `Đang chọn: ${genderLabel} • ${regionLabel}`
@@ -572,10 +572,10 @@ export const STRINGS = {
       copiedBtn: 'Copied!',
       listenBtn: 'Listen',
       loadingAudioBtn: 'Generating AI voice...',
-      downloadBtn: 'Download MP4',
-      downloadShortBtn: 'Download MP4',
+      downloadBtn: 'Download Audio',
+      downloadShortBtn: 'Download Audio',
       downloadingBtn: 'Downloading...',
-      savedToPhotosBtn: 'Saved MP4!',
+      savedToPhotosBtn: 'Saved Audio!',
       savedToPhotosToast: 'Saved to Photos!',
       photosAddPermissionTitle: 'Photo Library Save Permission Denied',
       photosAddPermissionBody:
@@ -629,7 +629,7 @@ export const STRINGS = {
       listenAudio: 'Listen Audio',
       listenScript: 'Listen Audio',
       listenPost: 'Listen Audio',
-      saveMp4Btn: 'Download MP4',
+      saveMp4Btn: 'Download Audio',
       copied: 'Copied!',
       deleteConfirmTitle: 'Delete this item?',
       deleteConfirmBody: 'This script will be permanently removed from your history.',
@@ -793,7 +793,7 @@ export const STRINGS = {
       freeHint:
         'Free accounts use the standard voice. Upgrade to Pro to unlock natural studio Male/Female & North/South voices.',
       proHint:
-        'Automatically applied to Listen Audio, Create Video, and Download MP4.',
+        'Automatically applied to Listen Audio, Create Video, and Download Audio.',
       activeSummary: (genderLabel: string, regionLabel?: string) =>
         regionLabel
           ? `Active: ${genderLabel} • ${regionLabel}`

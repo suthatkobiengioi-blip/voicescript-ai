@@ -55,7 +55,7 @@ interface HistoryDetailModalProps {
  * Full-detail slide-up sheet for a selected History record (Master–Detail pattern):
  * - Displays complete HOOK, NỘI DUNG CHÍNH, KẾT MỞ / SOFT CLOSING, and BÀI ĐĂNG MẠNG XÃ HỘI
  * - Balanced 2×2 action button grid: Copy Kịch bản, Nghe Audio, Tạo Video (for video records),
- *   Tải MP4, Copy Bài đăng, Xóa
+ *   Tải Audio, Copy Bài đăng, Xóa
  */
 export function HistoryDetailModal({
   visible,
@@ -491,7 +491,7 @@ export function HistoryDetailModal({
                   ) : null}
                 </View>
 
-                {/* Row 2: [ Tạo Video ] | [ Tải MP4 ] (video input) or full-width [ Tải MP4 ] */}
+                {/* Row 2: [ Tạo Video ] | [ Tải Audio ] (video input) or full-width [ Tải Audio ] */}
                 <View style={styles.actionRow}>
                   {item.inputType === 'video' ? (
                     <TouchableOpacity
@@ -702,7 +702,7 @@ export function HistoryDetailModal({
                   ) : null}
                 </View>
 
-                {/* Row 2: full-width [ Tải MP4 ] */}
+                {/* Row 2: full-width [ Tải Audio ] */}
                 <View style={styles.actionRow}>
                   <TouchableOpacity
                     style={[
