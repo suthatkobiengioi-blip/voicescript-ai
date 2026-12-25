@@ -90,15 +90,15 @@ const styles = StyleSheet.create({
     gap: 8
   },
   sponsoredPill: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: THEME.secondarySoftStrong,
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: THEME.secondaryBright,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6
   },
   sponsoredText: {
-    color: '#B45309',
+    color: THEME.secondaryText,
     fontSize: 10,
     fontWeight: '800',
     textTransform: 'uppercase'

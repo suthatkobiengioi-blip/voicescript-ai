@@ -121,15 +121,15 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   adTag: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: THEME.secondarySoftStrong,
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: THEME.secondaryBright,
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2
   },
   adTagText: {
-    color: '#B45309',
+    color: THEME.secondaryText,
     fontSize: 10,
     fontWeight: '800',
     textTransform: 'uppercase'

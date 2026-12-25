@@ -1030,7 +1030,7 @@ const styles = StyleSheet.create({
     alignItems: 'center'
   },
   langPillActive: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderColor: THEME.primary
   },
   langPillText: {
@@ -1109,23 +1109,23 @@ const styles = StyleSheet.create({
     width: 148,
     height: 148,
     borderRadius: 74,
-    backgroundColor: '#FEE2E2',
+    backgroundColor: THEME.recordRingIdle,
     borderWidth: 2,
-    borderColor: '#FCA5A5',
+    borderColor: THEME.recordRingIdleBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 2
   },
   outerRingActive: {
-    backgroundColor: '#FECACA',
+    backgroundColor: THEME.recordRingActive,
     borderColor: THEME.recordIdle
   },
   outerRingProcessing: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderColor: THEME.primary
   },
   outerRingDisabled: {
-    backgroundColor: '#F2F2F7',
+    backgroundColor: THEME.surfaceElevated,
     borderColor: THEME.border
   },
   recordButton: {
@@ -1280,10 +1280,10 @@ const styles = StyleSheet.create({
   inlineProgressBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: THEME.surfaceSubtle,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     paddingVertical: 16,
     paddingHorizontal: 14,
     gap: 8
@@ -1292,7 +1292,7 @@ const styles = StyleSheet.create({
     width: 92,
     height: 92,
     borderRadius: 46,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 2,
     borderColor: THEME.primary,
     alignItems: 'center',
@@ -1317,7 +1317,7 @@ const styles = StyleSheet.create({
     maxWidth: 220,
     height: 6,
     borderRadius: 999,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: THEME.progressTrack,
     overflow: 'hidden',
     marginTop: 2
   },
@@ -1341,29 +1341,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FFFBEB',
+    backgroundColor: THEME.warningSoft,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: THEME.warningSoftBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   rateLimitText: {
-    color: '#92400E',
+    color: THEME.warningText,
     fontSize: 12,
     flexShrink: 1
   },
   errorBox: {
-    backgroundColor: '#FEF2F2',
+    backgroundColor: THEME.dangerSoft,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: THEME.dangerSoftBorder,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
     width: '100%'
   },
   errorText: {
-    color: '#B91C1C',
+    color: THEME.dangerText,
     fontSize: 13,
     textAlign: 'center'
   }

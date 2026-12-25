@@ -818,7 +818,7 @@ const styles = StyleSheet.create({
   },
   langBtnActive: {
     borderColor: THEME.primary,
-    backgroundColor: '#EEF2FF'
+    backgroundColor: THEME.primarySoft
   },
   langBtnText: {
     color: THEME.textPrimary,
@@ -932,9 +932,9 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -958,20 +958,20 @@ const styles = StyleSheet.create({
     lineHeight: 18
   },
   sandboxBanner: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     borderRadius: 12,
     padding: 10,
     gap: 8
   },
   sandboxNotice: {
-    color: '#3730A3',
+    color: THEME.primaryText,
     fontSize: 12,
     lineHeight: 17
   },
   sandboxCodeHighlight: {
-    color: '#1E1B4B',
+    color: THEME.primaryTextStrong,
     fontSize: 14,
     fontWeight: '800',
     letterSpacing: 1.5
@@ -1035,14 +1035,14 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   errorBox: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
+    backgroundColor: THEME.dangerSoft,
+    borderColor: THEME.dangerSoftBorder,
     borderWidth: 1,
     borderRadius: 12,
     padding: 11
   },
   errorText: {
-    color: '#B91C1C',
+    color: THEME.dangerText,
     fontSize: 13,
     lineHeight: 18
   },

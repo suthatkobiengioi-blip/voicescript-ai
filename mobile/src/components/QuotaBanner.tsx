@@ -123,15 +123,15 @@ const styles = StyleSheet.create({
     flexShrink: 1
   },
   upgradePill: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.secondarySoftStrong,
     borderWidth: 1,
-    borderColor: THEME.primary,
+    borderColor: THEME.secondaryBright,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999
   },
   upgradePillText: {
-    color: THEME.accent,
+    color: THEME.secondaryText,
     fontSize: 12,
     fontWeight: '700'
   }

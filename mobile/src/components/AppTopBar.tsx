@@ -55,7 +55,7 @@ export function AppTopBar({
             accessibilityRole="button"
             accessibilityLabel={`${planBadge} — ${t.home.upgradeNow}`}
           >
-            <Ionicons name="sparkles" size={11} color={THEME.accent} />
+            <Ionicons name="sparkles" size={11} color={THEME.secondary} />
             <Text style={styles.planBadgeFreeText}>{planBadge}</Text>
           </TouchableOpacity>
         ) : (
@@ -142,31 +142,31 @@ const styles = StyleSheet.create({
     borderWidth: 1
   },
   planBadgeFree: {
-    backgroundColor: '#EEF2FF',
-    borderColor: '#C7D2FE'
+    backgroundColor: THEME.primarySoft,
+    borderColor: THEME.primarySoftBorder
   },
   planBadgeFreeText: {
-    color: THEME.primary,
+    color: THEME.primaryText,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.4
   },
   planBadgePro: {
-    backgroundColor: THEME.primary,
-    borderColor: THEME.primary
+    backgroundColor: THEME.secondarySoftStrong,
+    borderColor: THEME.secondaryBright
   },
   planBadgeProText: {
-    color: THEME.white,
+    color: THEME.secondaryText,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.4
   },
   planBadgeUnlimited: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0'
+    backgroundColor: THEME.successSoft,
+    borderColor: THEME.successSoftBorder
   },
   planBadgeUnlimitedText: {
-    color: '#047857',
+    color: THEME.successText,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.4
@@ -175,9 +175,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -186,7 +186,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.primary
   },
   accountAvatarText: {
-    color: THEME.primary,
+    color: THEME.primaryText,
     fontSize: 13,
     fontWeight: '800'
   },

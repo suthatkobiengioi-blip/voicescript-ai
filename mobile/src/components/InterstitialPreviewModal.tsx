@@ -102,15 +102,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between'
   },
   badge: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: THEME.secondarySoftStrong,
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: THEME.secondaryBright,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3
   },
   badgeText: {
-    color: '#B45309',
+    color: THEME.secondaryText,
     fontSize: 11,
     fontWeight: '800',
     textTransform: 'uppercase'

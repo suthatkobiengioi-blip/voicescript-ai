@@ -709,7 +709,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 10,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: THEME.successSoft,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -742,15 +742,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   envBadgeText: {
-    color: '#3730A3',
+    color: THEME.primaryText,
     fontSize: 11,
     fontWeight: '600',
     lineHeight: 16,
@@ -794,7 +794,7 @@ const styles = StyleSheet.create({
     borderRadius: 999
   },
   statusPillOn: {
-    backgroundColor: '#ECFDF5'
+    backgroundColor: THEME.successSoft
   },
   statusPillOff: {
     backgroundColor: THEME.surfaceElevated
@@ -804,7 +804,7 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   statusPillTextOn: {
-    color: '#047857'
+    color: THEME.successText
   },
   statusPillTextOff: {
     color: THEME.textSecondary
@@ -818,15 +818,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: THEME.dangerSoft,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: THEME.dangerSoftBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10
   },
   errorText: {
-    color: '#B91C1C',
+    color: THEME.dangerText,
     fontSize: 12,
     lineHeight: 17,
     flex: 1
@@ -835,15 +835,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: THEME.successSoft,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: THEME.successSoftBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10
   },
   successText: {
-    color: '#047857',
+    color: THEME.successText,
     fontSize: 12,
     lineHeight: 17,
     fontWeight: '600',
@@ -858,10 +858,10 @@ const styles = StyleSheet.create({
     gap: 10
   },
   recoveryCard: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: THEME.successSoft,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: THEME.successSoftBorder,
     padding: 14,
     gap: 10
   },
@@ -876,7 +876,7 @@ const styles = StyleSheet.create({
     lineHeight: 18
   },
   warningText: {
-    color: '#92400E',
+    color: THEME.warningText,
     fontSize: 12,
     lineHeight: 18,
     fontWeight: '600'
@@ -996,21 +996,21 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   dangerCard: {
-    backgroundColor: '#FEF2F2',
+    backgroundColor: THEME.dangerSoft,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: THEME.dangerSoftBorder,
     padding: 14,
     gap: 10
   },
   dangerHeading: {
-    color: '#B91C1C',
+    color: THEME.dangerText,
     fontSize: 13,
     fontWeight: '700'
   },
   dangerOutlineBtn: {
     borderWidth: 1,
-    borderColor: '#F87171',
+    borderColor: THEME.dangerBorderStrong,
     backgroundColor: THEME.surface,
     borderRadius: 10,
     paddingVertical: 10,

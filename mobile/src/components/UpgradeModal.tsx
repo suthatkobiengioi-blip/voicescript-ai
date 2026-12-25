@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: THEME.primary,
+    backgroundColor: THEME.secondary,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999

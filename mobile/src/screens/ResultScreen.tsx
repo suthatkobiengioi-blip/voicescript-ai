@@ -247,7 +247,7 @@ export function ResultScreen({
             accessibilityRole="button"
             accessibilityLabel={t.result.stopBtn}
           >
-            <Ionicons name="stop" size={14} color="#DC2626" />
+            <Ionicons name="stop" size={14} color={THEME.danger} />
             <Text style={styles.stopBtnText} numberOfLines={1}>
               {t.result.stopBtn}
             </Text>
@@ -535,15 +535,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999
   },
   styleBadgeText: {
-    color: '#4338CA',
+    color: THEME.primaryText,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -614,15 +614,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: THEME.dangerSoft,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: THEME.dangerSoftBorder,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 10
   },
   stopBtnText: {
-    color: '#DC2626',
+    color: THEME.danger,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -666,15 +666,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#FFFBEB',
+    backgroundColor: THEME.warningSoft,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: THEME.warningSoftBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9
   },
   fallbackBannerText: {
-    color: '#92400E',
+    color: THEME.warningText,
     fontSize: 12,
     lineHeight: 17,
     flex: 1
@@ -683,9 +683,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: 10
@@ -694,16 +694,16 @@ const styles = StyleSheet.create({
     opacity: 0.75
   },
   downloadBtnSaved: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0'
+    backgroundColor: THEME.successSoft,
+    borderColor: THEME.successSoftBorder
   },
   downloadBtnText: {
-    color: THEME.primary,
+    color: THEME.primaryText,
     fontSize: 12,
     fontWeight: '700'
   },
   downloadBtnTextSaved: {
-    color: THEME.success
+    color: THEME.successText
   },
   mp3SubBtn: {
     flexDirection: 'row',
@@ -725,15 +725,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: THEME.successSoft,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: THEME.successSoftBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9
   },
   savedBannerText: {
-    color: '#047857',
+    color: THEME.successText,
     fontSize: 13,
     fontWeight: '700',
     flex: 1

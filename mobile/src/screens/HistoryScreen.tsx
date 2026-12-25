@@ -770,7 +770,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(148, 163, 184, 0.45)'
+    backgroundColor: THEME.dragHandle
   },
   filterGroup: {
     gap: 5
@@ -878,10 +878,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     borderLeftWidth: 3,
     borderLeftColor: THEME.primary,
     paddingVertical: 10,
@@ -893,7 +893,7 @@ const styles = StyleSheet.create({
     gap: 8
   },
   sectionHeaderTitle: {
-    color: '#1E1B4B',
+    color: THEME.primaryTextStrong,
     fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -903,12 +903,12 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.white,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     paddingHorizontal: 9,
     paddingVertical: 3
   },
   sectionCountText: {
-    color: '#4338CA',
+    color: THEME.primaryText,
     fontSize: 11,
     fontWeight: '700'
   },
@@ -942,16 +942,16 @@ const styles = StyleSheet.create({
     fontSize: 13
   },
   styleTag: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 2,
     flexShrink: 1
   },
   styleTagText: {
-    color: '#4338CA',
+    color: THEME.primaryText,
     fontSize: 11,
     fontWeight: '600'
   },

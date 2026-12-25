@@ -357,7 +357,7 @@ export function HistoryDetailModal({
                 <Ionicons
                   name={isPro ? 'sparkles' : 'volume-medium-outline'}
                   size={14}
-                  color={isPro ? THEME.warning : THEME.accent}
+                  color={isPro ? THEME.secondary : THEME.accent}
                 />
                 <Text
                   style={styles.voiceToggleText}
@@ -889,11 +889,11 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   styleMetaPill: {
-    backgroundColor: '#EEF2FF',
-    borderColor: '#C7D2FE'
+    backgroundColor: THEME.primarySoft,
+    borderColor: THEME.primarySoftBorder
   },
   styleMetaText: {
-    color: '#4338CA',
+    color: THEME.primaryText,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -926,15 +926,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: THEME.successSoft,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: THEME.successSoftBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   savedBannerText: {
-    color: '#047857',
+    color: THEME.successText,
     fontSize: 12,
     fontWeight: '700',
     flex: 1
@@ -943,15 +943,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#FFFBEB',
+    backgroundColor: THEME.warningSoft,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: THEME.warningSoftBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   fallbackBannerText: {
-    color: '#92400E',
+    color: THEME.warningText,
     fontSize: 12,
     flex: 1,
     lineHeight: 17
@@ -1008,8 +1008,8 @@ const styles = StyleSheet.create({
     color: THEME.white
   },
   audioBtn: {
-    borderColor: '#C7D2FE',
-    backgroundColor: '#EEF2FF'
+    borderColor: THEME.primarySoftBorder,
+    backgroundColor: THEME.primarySoft
   },
   audioBtnActive: {
     backgroundColor: THEME.primary,
@@ -1019,22 +1019,22 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 11,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: THEME.dangerSoft,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: THEME.dangerSoftBorder,
     alignItems: 'center',
     justifyContent: 'center'
   },
   saveBtn: {
-    borderColor: '#C7D2FE',
-    backgroundColor: '#EEF2FF'
+    borderColor: THEME.primarySoftBorder,
+    backgroundColor: THEME.primarySoft
   },
   saveBtnSuccess: {
-    borderColor: '#A7F3D0',
-    backgroundColor: '#ECFDF5'
+    borderColor: THEME.successSoftBorder,
+    backgroundColor: THEME.successSoft
   },
   saveBtnTextSuccess: {
-    color: '#047857'
+    color: THEME.successText
   },
   mp3Btn: {
     flexDirection: 'row',
@@ -1060,9 +1060,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: THEME.dangerSoft,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: THEME.dangerSoftBorder,
     borderRadius: 12,
     paddingVertical: 12,
     marginTop: 2

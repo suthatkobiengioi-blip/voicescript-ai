@@ -1106,23 +1106,23 @@ const styles = StyleSheet.create({
     gap: 8
   },
   rowPressed: {
-    backgroundColor: '#F3F4F6'
+    backgroundColor: THEME.surfaceMuted
   },
   rowDangerPressed: {
-    backgroundColor: '#FEF2F2'
+    backgroundColor: THEME.dangerSoft
   },
   avatarCircle: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#EEF2FF',
+    backgroundColor: THEME.primarySoft,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: THEME.primarySoftBorder,
     alignItems: 'center',
     justifyContent: 'center'
   },
   avatarInitial: {
-    color: THEME.primary,
+    color: THEME.primaryText,
     fontSize: 16,
     fontWeight: '800'
   },
@@ -1134,13 +1134,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   iconBoxIndigo: {
-    backgroundColor: '#EEF2FF'
+    backgroundColor: THEME.primarySoft
   },
   iconBoxEmerald: {
-    backgroundColor: '#ECFDF5'
+    backgroundColor: THEME.successSoft
   },
   iconBoxCyan: {
-    backgroundColor: '#EEF2FF'
+    backgroundColor: THEME.primarySoft
   },
   rowTextWrap: {
     flex: 1,
@@ -1183,23 +1183,23 @@ const styles = StyleSheet.create({
     borderRadius: 999
   },
   compactPillPro: {
-    backgroundColor: '#EEF2FF'
+    backgroundColor: THEME.secondarySoftStrong
   },
   compactPillSuccess: {
-    backgroundColor: '#ECFDF5'
+    backgroundColor: THEME.successSoft
   },
   compactPillMuted: {
-    backgroundColor: '#F2F2F7'
+    backgroundColor: THEME.surfaceElevated
   },
   compactPillText: {
     fontSize: 10,
     fontWeight: '800'
   },
   compactPillTextPro: {
-    color: '#4338CA'
+    color: THEME.secondaryText
   },
   compactPillTextSuccess: {
-    color: '#047857'
+    color: THEME.successText
   },
   compactPillTextMuted: {
     color: THEME.textSecondary
@@ -1304,7 +1304,7 @@ const styles = StyleSheet.create({
     textAlign: 'right'
   },
   sheetSuccessText: {
-    color: '#047857'
+    color: THEME.successText
   },
   sheetDivider: {
     height: StyleSheet.hairlineWidth,
@@ -1326,8 +1326,8 @@ const styles = StyleSheet.create({
     borderWidth: 1
   },
   adBenefitBoxPro: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0'
+    backgroundColor: THEME.successSoft,
+    borderColor: THEME.successSoftBorder
   },
   adBenefitBoxFree: {
     backgroundColor: THEME.surface,
@@ -1340,7 +1340,7 @@ const styles = StyleSheet.create({
     flex: 1
   },
   adBenefitTextPro: {
-    color: '#047857',
+    color: THEME.successText,
     fontWeight: '600'
   },
   sheetPrimaryBtn: {
@@ -1381,6 +1381,6 @@ const styles = StyleSheet.create({
     gap: 12
   },
   langOptionRowActive: {
-    backgroundColor: '#EEF2FF'
+    backgroundColor: THEME.primarySoft
   }
 });
