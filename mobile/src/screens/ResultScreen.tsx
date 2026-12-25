@@ -235,6 +235,8 @@ export function ResultScreen({
               (isLoading || isPlaying || isPaused) && styles.audioBtnTextActive
             ]}
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
           >
             {primaryLabel}
           </Text>
@@ -254,7 +256,7 @@ export function ResultScreen({
           </TouchableOpacity>
         ) : null}
 
-        {/* Primary 1-tap Save to Photos / Gallery button */}
+        {/* Primary 1-tap MP4 download button (saves directly to Photos / Gallery) */}
         <TouchableOpacity
           style={[
             styles.downloadBtn,
@@ -270,7 +272,7 @@ export function ResultScreen({
             <ActivityIndicator size="small" color={THEME.accent} />
           ) : (
             <Ionicons
-              name={isSavedPhotos ? 'checkmark-circle' : 'images-outline'}
+              name={isSavedPhotos ? 'checkmark-circle' : 'download-outline'}
               size={15}
               color={isSavedPhotos ? THEME.success : THEME.accent}
             />
@@ -281,6 +283,8 @@ export function ResultScreen({
               isSavedPhotos && styles.downloadBtnTextSaved
             ]}
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
           >
             {isSavingPhotos
               ? t.result.downloadingBtn
@@ -290,7 +294,7 @@ export function ResultScreen({
           </Text>
         </TouchableOpacity>
 
-        {/* Compact secondary option to share raw .mp3 */}
+        {/* Secondary MP3 download / share button */}
         <TouchableOpacity
           style={[
             styles.mp3SubBtn,
@@ -299,18 +303,23 @@ export function ResultScreen({
           onPress={() => void handleExportMp3(section, text)}
           disabled={isBusyExporting}
           accessibilityRole="button"
-          accessibilityLabel={t.result.shareDialogTitle}
+          accessibilityLabel={t.result.mp3SecondaryBtn}
         >
           {isExportingMp3 ? (
             <ActivityIndicator size="small" color={THEME.textSecondary} />
           ) : (
             <Ionicons
-              name="share-outline"
-              size={13}
-              color={THEME.textSecondary}
+              name="download-outline"
+              size={14}
+              color={THEME.textPrimary}
             />
           )}
-          <Text style={styles.mp3SubBtnText} numberOfLines={1}>
+          <Text
+            style={styles.mp3SubBtnText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
             {t.result.mp3SecondaryBtn}
           </Text>
         </TouchableOpacity>
@@ -594,17 +603,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8
+    gap: 7
   },
   audioBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: 10
   },
   audioBtnActive: {
@@ -627,7 +636,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.dangerSoftBorder,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: 10
   },
   stopBtnText: {
@@ -691,12 +700,12 @@ const styles = StyleSheet.create({
   downloadBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: THEME.primarySoft,
     borderWidth: 1,
     borderColor: THEME.primarySoftBorder,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: 10
   },
   downloadBtnLoading: {
@@ -717,17 +726,17 @@ const styles = StyleSheet.create({
   mp3SubBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: 10
   },
   mp3SubBtnText: {
-    color: THEME.textSecondary,
-    fontSize: 11,
+    color: THEME.textPrimary,
+    fontSize: 12,
     fontWeight: '700'
   },
   savedBanner: {

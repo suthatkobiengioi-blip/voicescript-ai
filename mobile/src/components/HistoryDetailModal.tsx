@@ -542,7 +542,7 @@ export function HistoryDetailModal({
                         name={
                           savedKey === videoPhotoKey
                             ? 'checkmark-circle'
-                            : 'images-outline'
+                            : 'download-outline'
                         }
                         size={15}
                         color={
@@ -586,9 +586,9 @@ export function HistoryDetailModal({
                       <ActivityIndicator size="small" color={THEME.textSecondary} />
                     ) : (
                       <Ionicons
-                        name="share-outline"
+                        name="download-outline"
                         size={15}
-                        color={THEME.textSecondary}
+                        color={THEME.textPrimary}
                       />
                     )}
                     <Text
@@ -727,7 +727,7 @@ export function HistoryDetailModal({
                         name={
                           savedKey === socialPhotoKey
                             ? 'checkmark-circle'
-                            : 'images-outline'
+                            : 'download-outline'
                         }
                         size={15}
                         color={
@@ -771,9 +771,9 @@ export function HistoryDetailModal({
                       <ActivityIndicator size="small" color={THEME.textSecondary} />
                     ) : (
                       <Ionicons
-                        name="share-outline"
+                        name="download-outline"
                         size={15}
-                        color={THEME.textSecondary}
+                        color={THEME.textPrimary}
                       />
                     )}
                     <Text
@@ -1045,23 +1045,24 @@ const styles = StyleSheet.create({
     color: THEME.successText
   },
   mp3Btn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 6,
     backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border,
     borderRadius: 11,
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     paddingVertical: 10,
-    minHeight: 40,
-    minWidth: 82
+    minHeight: 40
   },
   mp3BtnText: {
-    color: THEME.textSecondary,
+    color: THEME.textPrimary,
     fontSize: 13,
-    fontWeight: '700'
+    fontWeight: '700',
+    flexShrink: 1
   },
   deleteBtn: {
     flexDirection: 'row',
