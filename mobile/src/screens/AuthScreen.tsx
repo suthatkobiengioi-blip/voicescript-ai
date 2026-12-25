@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -13,6 +14,7 @@ import {
   View
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import toorexLogo from '../../assets/toorex-logo.png';
 import { APP_CONFIG } from '../config/appConfig';
 import { splitBrandWordmark, THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
@@ -257,7 +259,12 @@ export function AuthScreen({
           {/* Minimalist Brand Header */}
           <View style={styles.brandBlock}>
             <View style={styles.logoCircle}>
-              <Ionicons name="mic" size={34} color={THEME.white} />
+              <Image
+                source={toorexLogo}
+                style={styles.logoImage}
+                resizeMode="contain"
+                accessibilityLabel={t.appTitle}
+              />
             </View>
             <Text
               style={styles.brandName}
@@ -852,12 +859,17 @@ const styles = StyleSheet.create({
     gap: 10
   },
   logoCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     backgroundColor: THEME.primary,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center'
+  },
+  logoImage: {
+    width: 76,
+    height: 76
   },
   brandName: {
     color: THEME.primary,
