@@ -131,6 +131,8 @@ export interface GeneratedScriptItem {
   outputLanguage: OutputLanguage;
   writingStyle?: WritingStyle;
   durationSeconds: number;
+  videoDurationSeconds?: number;
+  wordCount?: number;
   transcript: string;
   videoScript60s: string;
   socialPost: string;

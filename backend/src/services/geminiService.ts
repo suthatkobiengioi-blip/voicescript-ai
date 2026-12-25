@@ -13,6 +13,15 @@ import {
   WritingStyle
 } from '../types/domain';
 import { resolveFfmpegBinaryPath } from './ttsVideoService';
+import {
+  adjustScriptLengthDeterministically,
+  calculateVideoWordBudget,
+  countSpokenScriptWords,
+  evaluateWordCountDeviation,
+  formatDurationMmSs,
+  stripStageDirectionsFromScript,
+  VideoWordBudget
+} from './videoDurationService';
 
 const execFileAsync = promisify(execFile);
 
@@ -247,13 +256,22 @@ export function buildWritingStyleInstruction(
 export function buildContentSystemPrompt(
   outputLanguage: OutputLanguage,
   sourceKind: 'audio' | 'text' | 'image' | 'video',
-  writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
+  writingStyle: WritingStyle = DEFAULT_WRITING_STYLE,
+  videoDurationSeconds?: number
 ): string {
   const safeStyle = resolveWritingStyle(writingStyle);
+  const videoBudget: VideoWordBudget | null =
+    sourceKind === 'video' &&
+    typeof videoDurationSeconds === 'number' &&
+    Number.isFinite(videoDurationSeconds) &&
+    videoDurationSeconds > 0
+      ? calculateVideoWordBudget(videoDurationSeconds, outputLanguage)
+      : null;
+
   const langInstruction =
     outputLanguage === 'vi'
       ? 'Viết TOÀN BỘ kết quả đầu ra (kịch bản video và bài đăng mạng xã hội) bằng TIẾNG VIỆT chuẩn xác, cuốn hút.'
-      : 'Write ALL outputs (the 60-second video script and the social media post) in crisp, natural, authentic ENGLISH.';
+      : 'Write ALL outputs (the video script and the social media post) in crisp, natural, authentic ENGLISH.';
 
   const styleInstruction = buildWritingStyleInstruction(
     safeStyle,
@@ -267,7 +285,7 @@ export function buildContentSystemPrompt(
 
   const sourceInstruction =
     sourceKind === 'video'
-      ? 'Watch and listen carefully to the uploaded video (both spoken dialogue/audio and any visible on-screen text or key visual moments) and extract the core message accurately.'
+      ? 'Watch and listen carefully to the uploaded video from start to finish (both spoken dialogue/audio and visual progression/on-screen text) so the narration closely follows the actual events in the video.'
       : sourceKind === 'image'
         ? 'Carefully read and extract (OCR) all visible text and key ideas from the provided image.'
         : sourceKind === 'text'
@@ -283,8 +301,16 @@ export function buildContentSystemPrompt(
           ? '1. "transcript": faithful cleaned summary of the user text input.'
           : '1. "transcript": faithful cleaned transcript of what the speaker said.';
 
-  const scriptClosingInstruction =
+  const noStageDirectionsRule =
     outputLanguage === 'vi'
+      ? 'QUY TẮC LỜI ĐỌC TTS SẠCH: Phần nội dung bên dưới 3 tiêu đề chỉ chứa LỜI ĐỌC THUẦN TÚY cho giọng đọc AI (TTS). TUYỆT ĐỐI KHÔNG chèn chỉ dẫn sân khấu, mô tả cảnh quay hay hiệu ứng âm thanh như (cười), (nhạc nổi lên), (chuyển cảnh), (ngừng 2 giây), *nhấn giọng*, [cận cảnh].'
+      : 'CLEAN TTS NARRATION RULE: Write PURE spoken narration only underneath the 3 section headers. NEVER insert stage directions, camera cues, or sound cues such as (smiles), (laughs), (music fades in), (cut to close-up), (pause), *whispers*, or [B-roll].';
+
+  const scriptClosingInstruction = videoBudget
+    ? outputLanguage === 'vi'
+      ? `2. "videoScript60s": kịch bản lời đọc khớp chính xác thời lượng thực tế của video tải lên (${videoBudget.durationSeconds} giây — ${formatDurationMmSs(videoBudget.durationSeconds)}), bám sát diễn biến thực tế trong video theo đúng phong cách đã chọn. ĐỘ DÀI BẮT BUỘC: mục tiêu ~${videoBudget.targetWordCount} từ (bắt buộc nằm trong khoảng ${videoBudget.minWordCount}–${videoBudget.maxWordCount} từ lời đọc, KHÔNG tính các nhãn tiêu đề trong ngoặc vuông; đã trừ hao khoảng nghỉ TTS theo nhịp ~${videoBudget.baseWordsPerSecond} từ/giây). Bố cục 3 khối rõ ràng: [HOOK 0–${videoBudget.hookEndSecond}s], [NỘI DUNG CHÍNH ${videoBudget.bodyStartSecond}–${videoBudget.bodyEndSecond}s], và [KẾT MỞ ${videoBudget.closingStartSecond}–${videoBudget.durationSeconds}s] kết bằng câu gợi mở tự nhiên. ${noStageDirectionsRule} TUYỆT ĐỐI KHÔNG kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi kênh, đăng ký kênh, để lại bình luận hay lưu lại video.`
+      : `2. "videoScript60s": a voiceover script calibrated to the exact uploaded video duration (${videoBudget.durationSeconds} seconds — ${formatDurationMmSs(videoBudget.durationSeconds)}), closely following the actual progression of the video in the selected writing style. MANDATORY WORD COUNT: aim for ~${videoBudget.targetWordCount} spoken words (strictly between ${videoBudget.minWordCount} and ${videoBudget.maxWordCount} spoken words, EXCLUDING the bracketed section headers; already buffered for natural TTS pauses at ~${videoBudget.baseWordsPerSecond} words/sec). Use 3 clear blocks: [HOOK 0–${videoBudget.hookEndSecond}s], [MAIN BODY ${videoBudget.bodyStartSecond}–${videoBudget.bodyEndSecond}s], and [SOFT CLOSING ${videoBudget.closingStartSecond}–${videoBudget.durationSeconds}s] ending with a calm natural soft closing. ${noStageDirectionsRule} STRICTLY NO engagement bait (never ask viewers to like, share, follow, subscribe, comment, tag friends, or save).`
+    : outputLanguage === 'vi'
       ? '2. "videoScript60s": kịch bản video ngắn 60 giây sẵn sàng quay (TikTok/Reels/Shorts), bố cục rõ ràng gồm: [HOOK 0–3s] mở đầu thu hút tự nhiên đúng phong cách đã chọn, [NỘI DUNG CHÍNH 4–48s] trình bày súc tích các ý cốt lõi, và [KẾT MỞ 49–60s] kết thúc bằng một câu gợi mở suy nghĩ, góc nhìn cá nhân hoặc thông điệp đọng lại tự nhiên. TUYỆT ĐỐI KHÔNG kêu gọi like, share, follow, subscribe, comment, tag bạn bè, bấm thích, chia sẻ, theo dõi kênh, đăng ký kênh, để lại bình luận hay lưu lại video.'
       : '2. "videoScript60s": a ready-to-film 60-second short video script (TikTok/Reels/Shorts) clearly structured with [HOOK 0–3s] an organic opening matching the selected writing style, [MAIN BODY 4–48s] concise core insights, and [SOFT CLOSING 49–60s] a natural soft closing using a thoughtful reflection, personal perspective, or lingering takeaway. STRICTLY NO engagement bait (never ask viewers to like, share, follow, subscribe, comment, tag friends, or save).';
 
@@ -333,9 +359,15 @@ export class GeminiFlashService implements GeminiGenerator {
   private buildPrompt(
     outputLanguage: OutputLanguage,
     sourceKind: 'audio' | 'text' | 'image' | 'video',
-    writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
+    writingStyle: WritingStyle = DEFAULT_WRITING_STYLE,
+    videoDurationSeconds?: number
   ): string {
-    return buildContentSystemPrompt(outputLanguage, sourceKind, writingStyle);
+    return buildContentSystemPrompt(
+      outputLanguage,
+      sourceKind,
+      writingStyle,
+      videoDurationSeconds
+    );
   }
 
   private generateMockResult(params: {
@@ -751,6 +783,34 @@ export class GeminiFlashService implements GeminiGenerator {
     }
   }
 
+  private applyDynamicVideoHeaders(
+    script: string,
+    budget: VideoWordBudget
+  ): string {
+    if (budget.outputLanguage === 'vi') {
+      return script
+        .replace(/\[HOOK[^\]]*\]/i, `[HOOK 0–${budget.hookEndSecond}s]`)
+        .replace(
+          /\[NỘI DUNG CHÍNH[^\]]*\]/i,
+          `[NỘI DUNG CHÍNH ${budget.bodyStartSecond}–${budget.bodyEndSecond}s]`
+        )
+        .replace(
+          /\[KẾT MỞ[^\]]*\]/i,
+          `[KẾT MỞ ${budget.closingStartSecond}–${budget.durationSeconds}s]`
+        );
+    }
+    return script
+      .replace(/\[HOOK[^\]]*\]/i, `[HOOK 0–${budget.hookEndSecond}s]`)
+      .replace(
+        /\[MAIN BODY[^\]]*\]/i,
+        `[MAIN BODY ${budget.bodyStartSecond}–${budget.bodyEndSecond}s]`
+      )
+      .replace(
+        /\[SOFT CLOSING[^\]]*\]/i,
+        `[SOFT CLOSING ${budget.closingStartSecond}–${budget.durationSeconds}s]`
+      );
+  }
+
   async generateFromVideo(
     input: ProcessVideoInput
   ): Promise<AiGenerationResult> {
@@ -758,21 +818,43 @@ export class GeminiFlashService implements GeminiGenerator {
       throw new Error('No video content provided for Gemini processing.');
     }
     const writingStyle = resolveWritingStyle(input.writingStyle);
+    const budget =
+      typeof input.durationSeconds === 'number' && input.durationSeconds > 0
+        ? calculateVideoWordBudget(input.durationSeconds, input.outputLanguage)
+        : null;
 
     if (this.config.aiMode === 'mock' || !this.client) {
       const durationNote =
-        input.durationSeconds && input.durationSeconds > 0
-          ? `${Math.round(input.durationSeconds)}s`
+        budget && budget.durationSeconds > 0
+          ? `${budget.durationSeconds}s`
           : '';
       const seedText =
         input.outputLanguage === 'vi'
-          ? `Nội dung trích xuất từ video tải lên${durationNote ? ` (${durationNote})` : ''} với điểm nhấn chính sẵn sàng dựng thành kịch bản ngắn.`
+          ? `Nội dung trích xuất từ video tải lên${durationNote ? ` (${durationNote})` : ''} với điểm nhấn chính sẵn sàng dựng thành kịch bản lời đọc.`
           : `Key dialogue and visual takeaways extracted from the uploaded video${durationNote ? ` (${durationNote})` : ''}.`;
-      return this.generateMockResult({
+      const mock = this.generateMockResult({
         seedText,
         outputLanguage: input.outputLanguage,
         writingStyle
       });
+      let calibratedScript = stripStageDirectionsFromScript(
+        mock.videoScript60s
+      );
+      if (budget) {
+        calibratedScript = this.applyDynamicVideoHeaders(
+          calibratedScript,
+          budget
+        );
+        calibratedScript = adjustScriptLengthDeterministically(
+          calibratedScript,
+          budget
+        );
+      }
+      return {
+        ...mock,
+        videoScript60s: calibratedScript,
+        wordCount: countSpokenScriptWords(calibratedScript)
+      };
     }
 
     const normalizedMime = this.normalizeVideoMimeType(input.mimeType);
@@ -788,8 +870,13 @@ export class GeminiFlashService implements GeminiGenerator {
       mediaMime = compacted.mimeType;
     }
 
-    const prompt = this.buildPrompt(input.outputLanguage, 'video', writingStyle);
-    return this.runStructuredGeneration(
+    const prompt = this.buildPrompt(
+      input.outputLanguage,
+      'video',
+      writingStyle,
+      input.durationSeconds
+    );
+    let result = await this.runStructuredGeneration(
       [
         { text: prompt },
         {
@@ -802,5 +889,57 @@ export class GeminiFlashService implements GeminiGenerator {
       input.outputLanguage,
       writingStyle
     );
+
+    let cleanScript = stripStageDirectionsFromScript(result.videoScript60s);
+
+    if (budget) {
+      const initialWords = countSpokenScriptWords(cleanScript);
+      const deviation = evaluateWordCountDeviation(initialWords, budget);
+
+      if (deviation.status !== 'within_range') {
+        const styleReminder = buildWritingStyleInstruction(
+          writingStyle,
+          input.outputLanguage
+        );
+        const adjustmentDirective =
+          input.outputLanguage === 'vi'
+            ? deviation.status === 'too_long'
+              ? `Kịch bản lời đọc hiện có ${initialWords} từ, vượt quá mức phù hợp cho video dài ${budget.durationSeconds} giây. Hãy rút gọn nhẹ có kiểm soát phần "videoScript60s" về ĐÚNG khoảng ${budget.minWordCount}–${budget.maxWordCount} từ (mục tiêu ~${budget.targetWordCount} từ lời đọc, KHÔNG tính các nhãn trong ngoặc vuông). Giữ nguyên "transcript", "socialPost", bám sát diễn biến video, ${styleReminder}, KHÔNG chèn chỉ dẫn sân khấu và TUYỆT ĐỐI KHÔNG dùng câu kêu gọi tương tác (like/share/follow/comment).`
+              : `Kịch bản lời đọc hiện chỉ có ${initialWords} từ, ngắn hơn độ dài video ${budget.durationSeconds} giây. Hãy mở rộng nhẹ có kiểm soát phần "videoScript60s" lên ĐÚNG khoảng ${budget.minWordCount}–${budget.maxWordCount} từ (mục tiêu ~${budget.targetWordCount} từ lời đọc, KHÔNG tính các nhãn trong ngoặc vuông) dựa sát trên diễn biến thực tế của video. Giữ nguyên "transcript", "socialPost", ${styleReminder}, KHÔNG chèn chỉ dẫn sân khấu và TUYỆT ĐỐI KHÔNG dùng câu kêu gọi tương tác (like/share/follow/comment).`
+            : deviation.status === 'too_long'
+              ? `The spoken script currently has ${initialWords} words, which is too long for this ${budget.durationSeconds}-second video. Gently condense "videoScript60s" to strictly ${budget.minWordCount}–${budget.maxWordCount} spoken words (target ~${budget.targetWordCount} words, excluding bracketed headers). Keep "transcript", "socialPost", the video's real progression, and ${styleReminder} intact, with ZERO stage directions and ZERO engagement bait.`
+              : `The spoken script currently has ${initialWords} words, which is too short for this ${budget.durationSeconds}-second video. Gently expand "videoScript60s" to strictly ${budget.minWordCount}–${budget.maxWordCount} spoken words (target ~${budget.targetWordCount} words, excluding bracketed headers) staying faithful to the video's actual content. Keep "transcript", "socialPost", and ${styleReminder} intact, with ZERO stage directions and ZERO engagement bait.`;
+
+        try {
+          const adjusted = await this.runStructuredGeneration(
+            [
+              { text: adjustmentDirective },
+              {
+                text: JSON.stringify({
+                  transcript: result.transcript,
+                  videoScript60s: cleanScript,
+                  socialPost: result.socialPost
+                })
+              }
+            ],
+            input.outputLanguage,
+            writingStyle
+          );
+          result = adjusted;
+          cleanScript = stripStageDirectionsFromScript(adjusted.videoScript60s);
+        } catch {
+          // Fall through to deterministic bounded adjustment if rewrite fails
+        }
+      }
+
+      // Final bounded guardrail if still outside ±20%
+      cleanScript = adjustScriptLengthDeterministically(cleanScript, budget);
+    }
+
+    return {
+      ...result,
+      videoScript60s: cleanScript,
+      wordCount: countSpokenScriptWords(cleanScript)
+    };
   }
 }

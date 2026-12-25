@@ -30,6 +30,11 @@ import { QuotaError, QuotaService } from '../services/quotaService';
 import { normalizeTtsText, TtsGenerator } from '../services/ttsService';
 import { TtsVideoGenerator } from '../services/ttsVideoService';
 import { TwoFactorService } from '../services/twoFactorService';
+import {
+  countSpokenScriptWords,
+  MAX_VIDEO_DURATION_SECONDS,
+  probeVideoDuration
+} from '../services/videoDurationService';
 import { VideoVoiceoverRenderer } from '../services/videoVoiceoverService';
 import { StorageRepository } from '../storage/storageRepository';
 import {
@@ -821,10 +826,37 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
       const outputLanguage: OutputLanguage = parsed.data.outputLanguage;
       const writingStyle: WritingStyle = parsed.data.writingStyle;
-      const durationSeconds = Math.max(
+      const clientDurationSeconds = Math.max(
         0,
         Math.round(parsed.data.durationSeconds ?? 0)
       );
+
+      // Probe accurate media duration via ffprobe (with bundled ffmpeg fallback) before calling Vertex AI
+      const probedDuration = await probeVideoDuration(
+        videoFile.buffer,
+        resolvedVideoMime
+      );
+      const durationSeconds =
+        probedDuration !== null && probedDuration > 0
+          ? Math.max(1, Math.round(probedDuration))
+          : clientDurationSeconds;
+
+      if (durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
+        res.status(400).json({
+          error: {
+            code: 'DURATION_EXCEEDED',
+            message:
+              'Video vượt quá giới hạn tối đa 10 phút (600 giây). Vui lòng chọn video ngắn hơn.',
+            messageEn:
+              'Video exceeds the 10-minute (600 seconds) maximum duration limit. Please choose a shorter video.',
+            details: {
+              durationSeconds,
+              maxDurationSeconds: MAX_VIDEO_DURATION_SECONDS
+            }
+          }
+        });
+        return;
+      }
 
       let reservedMonthKey: string | null = null;
 
@@ -848,6 +880,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           durationSeconds
         });
 
+        const wordCount =
+          typeof aiResult.wordCount === 'number' && aiResult.wordCount >= 0
+            ? aiResult.wordCount
+            : countSpokenScriptWords(aiResult.videoScript60s);
+
         const item: GeneratedScriptItem = {
           id: `scr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
           uid: user.uid,
@@ -855,6 +892,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           outputLanguage,
           writingStyle,
           durationSeconds,
+          videoDurationSeconds: durationSeconds,
+          wordCount,
           transcript: aiResult.transcript,
           videoScript60s: aiResult.videoScript60s,
           socialPost: aiResult.socialPost,
@@ -866,7 +905,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         res.status(200).json({
           script: item,
-          quota: reservation.snapshot
+          quota: reservation.snapshot,
+          videoDurationSeconds: durationSeconds,
+          wordCount
         });
       } catch (err: unknown) {
         if (err instanceof QuotaError) {

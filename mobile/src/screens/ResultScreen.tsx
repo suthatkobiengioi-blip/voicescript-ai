@@ -354,16 +354,24 @@ export function ResultScreen({
     );
   };
 
+  const effectiveVideoDuration =
+    script.videoDurationSeconds ?? script.durationSeconds;
+
   const sourceMetaLabel =
     script.inputType === 'text'
       ? t.result.badgeText
       : script.inputType === 'image'
         ? t.result.badgeImage
         : script.inputType === 'video'
-          ? script.durationSeconds > 0
-            ? `${t.result.badgeVideo} • ${formatSeconds(script.durationSeconds)}`
+          ? effectiveVideoDuration > 0
+            ? `${t.result.badgeVideo} • ${formatSeconds(effectiveVideoDuration)}`
             : t.result.badgeVideo
           : formatSeconds(script.durationSeconds);
+
+  const showVideoWordCount =
+    script.inputType === 'video' &&
+    typeof script.wordCount === 'number' &&
+    script.wordCount > 0;
 
   const transcriptHeading =
     script.inputType === 'video'
@@ -396,11 +404,25 @@ export function ResultScreen({
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.titleRow}>
           <Text style={styles.screenTitle}>{t.result.title}</Text>
-          <View style={styles.styleBadge}>
-            <Ionicons name="color-wand-outline" size={13} color={THEME.accent} />
-            <Text style={styles.styleBadgeText} numberOfLines={1}>
-              {getWritingStyleLabel(script.writingStyle, uiLang)}
-            </Text>
+          <View style={styles.badgeGroup}>
+            {showVideoWordCount ? (
+              <View style={styles.wordCountBadge}>
+                <Ionicons
+                  name="document-text-outline"
+                  size={13}
+                  color={THEME.textSecondary}
+                />
+                <Text style={styles.wordCountBadgeText} numberOfLines={1}>
+                  {t.result.wordCountLabel(script.wordCount!)}
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.styleBadge}>
+              <Ionicons name="color-wand-outline" size={13} color={THEME.accent} />
+              <Text style={styles.styleBadgeText} numberOfLines={1}>
+                {getWritingStyleLabel(script.writingStyle, uiLang)}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -559,6 +581,28 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '800',
     flexShrink: 1
+  },
+  badgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6
+  },
+  wordCountBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999
+  },
+  wordCountBadgeText: {
+    color: THEME.textPrimary,
+    fontSize: 12,
+    fontWeight: '700'
   },
   styleBadge: {
     flexDirection: 'row',

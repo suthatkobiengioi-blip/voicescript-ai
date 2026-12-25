@@ -235,6 +235,9 @@ export function HistoryDetailModal({
   const showStop =
     speech.status === 'playing' || speech.status === 'paused';
 
+  const effectiveVideoDuration =
+    item.videoDurationSeconds ?? item.durationSeconds;
+
   const typeMeta =
     item.inputType === 'text'
       ? { icon: 'document-text-outline' as const, label: t.history.typeText }
@@ -244,8 +247,8 @@ export function HistoryDetailModal({
           ? {
               icon: 'videocam-outline' as const,
               label:
-                item.durationSeconds > 0
-                  ? `${t.history.typeVideo} ${formatSeconds(item.durationSeconds)}`
+                effectiveVideoDuration > 0
+                  ? `${t.history.typeVideo} ${formatSeconds(effectiveVideoDuration)}`
                   : t.history.typeVideo
             }
           : {
@@ -310,6 +313,20 @@ export function HistoryDetailModal({
                 <Ionicons name={typeMeta.icon} size={13} color={THEME.accent} />
                 <Text style={styles.metaPillText}>{typeMeta.label}</Text>
               </View>
+              {item.inputType === 'video' &&
+              typeof item.wordCount === 'number' &&
+              item.wordCount > 0 ? (
+                <View style={styles.metaPill}>
+                  <Ionicons
+                    name="document-text-outline"
+                    size={13}
+                    color={THEME.textSecondary}
+                  />
+                  <Text style={styles.metaPillText}>
+                    {t.result.wordCountLabel(item.wordCount)}
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.metaPill}>
                 <Text style={styles.metaPillText}>
                   {item.outputLanguage === 'vi'

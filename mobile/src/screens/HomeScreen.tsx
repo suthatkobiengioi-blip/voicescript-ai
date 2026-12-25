@@ -768,7 +768,7 @@ export function HomeScreen({
               >
                 <Ionicons
                   name={tab.icon}
-                  size={14}
+                  size={13}
                   color={active ? THEME.white : THEME.textSecondary}
                 />
                 <Text
@@ -778,8 +778,7 @@ export function HomeScreen({
                   ]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.78}
-                  ellipsizeMode="clip"
+                  minimumFontScale={0.85}
                 >
                   {tab.label}
                 </Text>
@@ -858,7 +857,6 @@ export function HomeScreen({
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.85}
-                    ellipsizeMode="tail"
                   >
                     {label}
                   </Text>
@@ -1281,17 +1279,18 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: THEME.border,
-    padding: 3,
-    gap: 3
+    padding: 2,
+    gap: 2
   },
   modeTab: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
     paddingVertical: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
     borderRadius: 10
   },
   modeTabActive: {
@@ -1299,7 +1298,7 @@ const styles = StyleSheet.create({
   },
   modeTabText: {
     color: THEME.textSecondary,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     flexShrink: 1
   },
@@ -1475,7 +1474,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
     paddingVertical: 8,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     gap: 6
   },
   styleChipsGrid: {
@@ -1486,11 +1485,12 @@ const styles = StyleSheet.create({
   },
   styleChip: {
     width: '49%',
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: 10,
     backgroundColor: THEME.surfaceElevated,

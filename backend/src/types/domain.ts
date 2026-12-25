@@ -89,6 +89,8 @@ export interface GeneratedScriptItem {
   outputLanguage: OutputLanguage;
   writingStyle?: WritingStyle;
   durationSeconds: number;
+  videoDurationSeconds?: number;
+  wordCount?: number;
   transcript: string;
   videoScript60s: string;
   socialPost: string;
@@ -101,6 +103,7 @@ export interface AiGenerationResult {
   videoScript60s: string;
   socialPost: string;
   modelUsed: string;
+  wordCount?: number;
 }
 
 export type TwoFactorStatus = 'disabled' | 'pending' | 'enabled';
