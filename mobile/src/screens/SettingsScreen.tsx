@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Linking,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,10 +16,10 @@ import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { TwoFactorModal } from '../components/TwoFactorModal';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
+import { VoiceScriptApiClient } from '../services/apiClient';
 import { formatQuotaStatusLabel } from '../services/quotaHelpers';
 import { matchesSettingsSearch } from '../services/settingsHelpers';
 import { openSystemLanguageSettings } from '../services/systemLanguageService';
-import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   LanguagePreferenceMode,
   LegalLinks,
@@ -43,6 +45,8 @@ interface SettingsScreenProps {
   onDeleteAccount: () => Promise<void>;
 }
 
+type DetailSheetKind = 'account' | 'plan' | 'language' | null;
+
 export function SettingsScreen({
   api,
   user,
@@ -63,18 +67,25 @@ export function SettingsScreen({
     quota.plan === 'pro' ||
     quota.plan === 'unlimited' ||
     Boolean(quota.isUnlimited);
+  const isUnlimited = quota.plan === 'unlimited' || Boolean(quota.isUnlimited);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeSheet, setActiveSheet] = useState<DetailSheetKind>(null);
   const [twoFactorModalOpen, setTwoFactorModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const planBadgeLabel =
-    quota.plan === 'unlimited' || quota.isUnlimited
-      ? t.settings.unlimitedBadge
-      : quota.plan === 'pro'
-        ? t.settings.proBadge
-        : t.settings.freeBadge;
+  const fullPlanBadgeLabel = isUnlimited
+    ? t.settings.unlimitedBadge
+    : quota.plan === 'pro'
+      ? t.settings.proBadge
+      : t.settings.freeBadge;
+
+  const compactPlanBadgeLabel = isUnlimited
+    ? 'UNLIMITED'
+    : quota.plan === 'pro'
+      ? 'PRO'
+      : 'FREE';
 
   const avatarInitial = (
     user.displayName?.trim() ||
@@ -84,38 +95,49 @@ export function SettingsScreen({
     .charAt(0)
     .toUpperCase();
 
+  const quotaSummary = formatQuotaStatusLabel(quota, uiLang);
+  const adShortLabel = isPro ? t.settings.adFreeShort : t.settings.freeAdsShort;
   const currentLanguageLabel = uiLang === 'vi' ? 'Tiếng Việt' : 'English';
-
-  const securityStatusLabel = twoFactorStatus.enabled
-    ? `${t.settings.securityStatusEnabled} (TOTP)`
-    : t.settings.securityStatusDisabled;
 
   const visibility = useMemo(() => {
     const q = searchQuery;
 
-    const showAccountPlan = matchesSettingsSearch(q, [
+    const showAccount = matchesSettingsSearch(q, [
       t.settings.accountAndSecurityGroup,
       t.settings.accountSection,
-      t.settings.planSection,
       user.displayName,
       user.email,
-      planBadgeLabel,
-      formatQuotaStatusLabel(quota, uiLang),
+      fullPlanBadgeLabel,
+      'tai khoan',
+      'email',
+      'account',
+      'admin',
+      'unlimited'
+    ]);
+
+    const showPlanAds = matchesSettingsSearch(q, [
+      t.settings.accountAndSecurityGroup,
+      t.settings.planAndAdsRowTitle,
+      t.settings.planSection,
+      fullPlanBadgeLabel,
+      quotaSummary,
+      adShortLabel,
       t.settings.adFreeProActive,
       t.settings.freeAdsNotice,
-      'tai khoan',
-      'goi dich vu',
+      'goi',
       'quang cao',
-      'account',
+      'han muc',
       'plan',
       'subscription',
+      'ads',
       'pro',
-      'unlimited',
-      'free'
+      'free',
+      'unlimited'
     ]);
 
     const showRestore = matchesSettingsSearch(q, [
       t.settings.accountAndSecurityGroup,
+      t.settings.restoreRowTitle,
       t.settings.restoreBtn,
       'khoi phuc giao dich',
       'restore purchases',
@@ -127,37 +149,45 @@ export function SettingsScreen({
       t.settings.accountAndSecurityGroup,
       t.settings.securityRowTitle,
       t.settings.securityRowSubtitle,
-      securityStatusLabel,
+      twoFactorStatus.enabled
+        ? t.settings.securityStatusEnabled
+        : t.settings.securityStatusDisabled,
       'bao mat',
       'xac thuc hai yeu to',
       '2fa',
-      'two factor',
       'totp',
-      'passkey',
-      'sms',
-      'security',
-      'mat khau'
+      'recovery code',
+      'ma khoi phuc',
+      'security'
     ]);
 
-    const showLanguage = matchesSettingsSearch(q, [
+    const showCurrentLang = matchesSettingsSearch(q, [
       t.settings.languageGroup,
+      t.settings.languageRowTitle,
       t.settings.currentLanguageLabel,
-      t.settings.openIphoneLanguageBtn,
-      t.settings.openIphoneLanguageSub,
-      t.settings.quickLanguageLabel,
-      t.settings.followSystemOption,
       currentLanguageLabel,
+      t.settings.followSystemOption,
       'ngon ngu',
       'tieng viet',
       'english',
-      'iphone',
-      'ios settings',
       'language',
       'locale'
     ]);
 
+    const showIphoneLang = matchesSettingsSearch(q, [
+      t.settings.languageGroup,
+      t.settings.openIphoneLanguageBtn,
+      t.settings.openIphoneLanguageSub,
+      'ngon ngu',
+      'iphone',
+      'ios settings',
+      'cai dat',
+      'language'
+    ]);
+
     const showPrivacy = matchesSettingsSearch(q, [
       t.settings.legalSection,
+      t.settings.privacyPolicyRowTitle,
       t.settings.privacyPolicy,
       'phap ly',
       'chinh sach bao mat',
@@ -167,6 +197,7 @@ export function SettingsScreen({
 
     const showTerms = matchesSettingsSearch(q, [
       t.settings.legalSection,
+      t.settings.termsOfUseRowTitle,
       t.settings.termsOfUse,
       'phap ly',
       'dieu khoan su dung',
@@ -193,16 +224,19 @@ export function SettingsScreen({
       'delete account'
     ]);
 
-    const showGroup1 = showAccountPlan || showRestore || showSecurity2fa;
-    const showGroup2 = showLanguage;
+    const showGroup1 =
+      showAccount || showPlanAds || showRestore || showSecurity2fa;
+    const showGroup2 = showCurrentLang || showIphoneLang;
     const showGroup3 = showPrivacy || showTerms;
     const showGroup4 = showSignOut || showDeleteAccount;
 
     return {
-      showAccountPlan,
+      showAccount,
+      showPlanAds,
       showRestore,
       showSecurity2fa,
-      showLanguage,
+      showCurrentLang,
+      showIphoneLang,
       showPrivacy,
       showTerms,
       showSignOut,
@@ -218,15 +252,14 @@ export function SettingsScreen({
     t,
     user.displayName,
     user.email,
-    planBadgeLabel,
-    quota,
-    uiLang,
-    securityStatusLabel,
+    fullPlanBadgeLabel,
+    quotaSummary,
+    adShortLabel,
+    twoFactorStatus.enabled,
     currentLanguageLabel
   ]);
 
   const handleOpenIphoneLanguageSettings = async () => {
-    // Switch preference mode to 'system' so returning from iOS Settings auto-syncs via AppState + expo-localization
     onChangeLanguageMode('system');
     const opened = await openSystemLanguageSettings();
     if (!opened) {
@@ -303,269 +336,286 @@ export function SettingsScreen({
             {t.settings.accountAndSecurityGroup}
           </Text>
           <View style={styles.groupedCard}>
-            {visibility.showAccountPlan ? (
-              <View style={styles.accountBlock}>
-                <View style={styles.accountTopRow}>
-                  <View style={styles.avatarCircle}>
-                    <Text style={styles.avatarInitial}>{avatarInitial}</Text>
-                  </View>
-                  <View style={styles.accountIdentity}>
-                    <Text style={styles.accountName} numberOfLines={1}>
-                      {user.displayName}
-                    </Text>
-                    <Text style={styles.accountEmail} numberOfLines={1}>
-                      {user.email}
-                    </Text>
-                  </View>
+            {/* Row 1: Account */}
+            {visibility.showAccount ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
+                onPress={() => setActiveSheet('account')}
+              >
+                <View style={styles.avatarCircle}>
+                  <Text style={styles.avatarInitial}>{avatarInitial}</Text>
                 </View>
-
-                <View style={styles.planMetaRow}>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>
+                    {user.displayName}
+                  </Text>
+                  <Text style={styles.rowSubtitle} numberOfLines={1}>
+                    {user.email}
+                  </Text>
                   <View
                     style={[
-                      styles.planBadge,
-                      isPro ? styles.proBadge : styles.freeBadge
+                      styles.accountBadgePill,
+                      isPro ? styles.compactPillPro : styles.compactPillMuted
                     ]}
                   >
-                    <Text style={styles.planBadgeText}>{planBadgeLabel}</Text>
+                    <Text
+                      style={[
+                        styles.compactPillText,
+                        isPro
+                          ? styles.compactPillTextPro
+                          : styles.compactPillTextMuted
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {fullPlanBadgeLabel}
+                    </Text>
                   </View>
-                  <Text style={styles.quotaSummary}>
-                    {formatQuotaStatusLabel(quota, uiLang)}
-                  </Text>
                 </View>
-
-                <Text style={styles.fairUseNote}>
-                  {quota.fairUsePolicyNote[uiLang]}
-                </Text>
-
-                <View
-                  style={[
-                    styles.adBenefitRow,
-                    isPro ? styles.adBenefitRowPro : styles.adBenefitRowFree
-                  ]}
-                >
-                  <Ionicons
-                    name={isPro ? 'shield-checkmark' : 'megaphone-outline'}
-                    size={15}
-                    color={isPro ? THEME.success : THEME.textSecondary}
-                  />
-                  <Text
-                    style={[
-                      styles.adBenefitText,
-                      isPro && styles.adBenefitTextPro
-                    ]}
-                  >
-                    {isPro
-                      ? t.settings.adFreeProActive
-                      : t.settings.freeAdsNotice}
-                  </Text>
-                </View>
-
-                {quota.plan === 'free' ? (
-                  <TouchableOpacity
-                    style={styles.upgradeBtn}
-                    onPress={onOpenUpgrade}
-                  >
-                    <Ionicons name="sparkles" size={17} color={THEME.white} />
-                    <Text style={styles.upgradeBtnText}>
-                      {t.settings.upgradeBtn}
-                    </Text>
-                  </TouchableOpacity>
-                ) : quota.plan === 'pro' ? (
-                  <TouchableOpacity
-                    style={styles.outlineBtn}
-                    onPress={() =>
-                      Linking.openURL(
-                        'https://apps.apple.com/account/subscriptions'
-                      )
-                    }
-                  >
-                    <Text style={styles.outlineBtnText}>
-                      {t.settings.manageProBtn}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={THEME.textMuted}
+                />
+              </Pressable>
             ) : null}
 
-            {visibility.showAccountPlan && visibility.showRestore ? (
+            {visibility.showAccount && visibility.showPlanAds ? (
               <View style={styles.insetDivider} />
             ) : null}
 
-            {visibility.showRestore ? (
-              <TouchableOpacity
-                style={styles.listRow}
-                onPress={onRestorePurchases}
-                activeOpacity={0.7}
+            {/* Row 2: Plan & Ads */}
+            {visibility.showPlanAds ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
+                onPress={() => setActiveSheet('plan')}
               >
                 <View style={[styles.rowIconBox, styles.iconBoxIndigo]}>
-                  <Ionicons name="refresh" size={17} color="#A5B4FC" />
+                  <Ionicons
+                    name={isPro ? 'sparkles-outline' : 'diamond-outline'}
+                    size={20}
+                    color="#A5B4FC"
+                  />
                 </View>
-                <Text style={styles.rowTitleFlex} numberOfLines={1}>
-                  {t.settings.restoreBtn}
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={17}
-                  color={THEME.textMuted}
-                />
-              </TouchableOpacity>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {t.settings.planAndAdsRowTitle}
+                  </Text>
+                  <Text style={styles.rowSubtitle} numberOfLines={2}>
+                    {quotaSummary} • {adShortLabel}
+                  </Text>
+                </View>
+                <View style={styles.rowTrailing}>
+                  <View
+                    style={[
+                      styles.compactPill,
+                      isPro ? styles.compactPillSuccess : styles.compactPillMuted
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.compactPillText,
+                        isPro
+                          ? styles.compactPillTextSuccess
+                          : styles.compactPillTextMuted
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {compactPlanBadgeLabel}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={THEME.textMuted}
+                  />
+                </View>
+              </Pressable>
             ) : null}
 
-            {(visibility.showAccountPlan || visibility.showRestore) &&
+            {(visibility.showAccount || visibility.showPlanAds) &&
+            visibility.showRestore ? (
+              <View style={styles.insetDivider} />
+            ) : null}
+
+            {/* Row 3: Restore Purchases */}
+            {visibility.showRestore ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
+                onPress={onRestorePurchases}
+              >
+                <View style={[styles.rowIconBox, styles.iconBoxCyan]}>
+                  <Ionicons name="refresh" size={20} color={THEME.accent} />
+                </View>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {t.settings.restoreRowTitle}
+                  </Text>
+                  <Text style={styles.rowSubtitle} numberOfLines={1}>
+                    {t.settings.restoreRowSubtitle}
+                  </Text>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={THEME.textMuted}
+                />
+              </Pressable>
+            ) : null}
+
+            {(visibility.showAccount ||
+              visibility.showPlanAds ||
+              visibility.showRestore) &&
             visibility.showSecurity2fa ? (
               <View style={styles.insetDivider} />
             ) : null}
 
+            {/* Row 4: Security / 2FA */}
             {visibility.showSecurity2fa ? (
-              <TouchableOpacity
-                style={styles.listRow}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
                 onPress={() => setTwoFactorModalOpen(true)}
-                activeOpacity={0.7}
               >
                 <View style={[styles.rowIconBox, styles.iconBoxEmerald]}>
                   <Ionicons
                     name="shield-checkmark-outline"
-                    size={17}
+                    size={20}
                     color="#6EE7B7"
                   />
                 </View>
-                <View style={styles.rowTextStack}>
-                  <Text style={styles.rowTitle} numberOfLines={1}>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
                     {t.settings.securityRowTitle}
                   </Text>
                   <Text style={styles.rowSubtitle} numberOfLines={1}>
                     {t.settings.securityRowSubtitle}
                   </Text>
                 </View>
-                <View
-                  style={[
-                    styles.statusBadge,
-                    twoFactorStatus.enabled
-                      ? styles.statusBadgeOn
-                      : styles.statusBadgeOff
-                  ]}
-                >
-                  <Text
+                <View style={styles.rowTrailing}>
+                  <View
                     style={[
-                      styles.statusBadgeText,
+                      styles.compactPill,
                       twoFactorStatus.enabled
-                        ? styles.statusBadgeTextOn
-                        : styles.statusBadgeTextOff
+                        ? styles.compactPillSuccess
+                        : styles.compactPillMuted
                     ]}
-                    numberOfLines={1}
                   >
-                    {twoFactorStatus.enabled
-                      ? t.settings.securityStatusEnabled
-                      : t.settings.securityStatusDisabled}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.compactPillText,
+                        twoFactorStatus.enabled
+                          ? styles.compactPillTextSuccess
+                          : styles.compactPillTextMuted
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {twoFactorStatus.enabled
+                        ? t.settings.securityStatusEnabled
+                        : t.settings.securityStatusDisabled}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={THEME.textMuted}
+                  />
                 </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={17}
-                  color={THEME.textMuted}
-                />
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
           </View>
         </View>
       ) : null}
 
-      {/* GROUP 2: Language (Connected to iPhone Settings + In-App Fallback) */}
+      {/* GROUP 2: Language */}
       {visibility.showGroup2 ? (
         <View style={styles.sectionBlock}>
           <Text style={styles.sectionHeader}>{t.settings.languageGroup}</Text>
           <View style={styles.groupedCard}>
-            <View style={styles.listRowStatic}>
-              <View style={[styles.rowIconBox, styles.iconBoxCyan]}>
-                <Ionicons name="globe-outline" size={17} color={THEME.accent} />
-              </View>
-              <Text style={styles.rowTitleFlex} numberOfLines={1}>
-                {t.settings.currentLanguageLabel}
-              </Text>
-              <View style={styles.langValueWrap}>
-                <Text style={styles.rowValue}>{currentLanguageLabel}</Text>
-                <View style={styles.syncModePill}>
-                  <Text style={styles.syncModePillText}>
+            {/* Row 1: Current Language -> Picker Bottom Sheet */}
+            {visibility.showCurrentLang ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
+                onPress={() => setActiveSheet('language')}
+              >
+                <View style={[styles.rowIconBox, styles.iconBoxCyan]}>
+                  <Ionicons
+                    name="globe-outline"
+                    size={20}
+                    color={THEME.accent}
+                  />
+                </View>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {t.settings.languageRowTitle}
+                  </Text>
+                  <Text style={styles.rowSubtitle} numberOfLines={1}>
                     {languageMode === 'system'
                       ? t.settings.languageFollowSystemBadge
                       : t.settings.languageInAppBadge}
                   </Text>
                 </View>
-              </View>
-            </View>
+                <View style={styles.rowTrailing}>
+                  <Text style={styles.rowValue} numberOfLines={1}>
+                    {currentLanguageLabel}
+                  </Text>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={THEME.textMuted}
+                  />
+                </View>
+              </Pressable>
+            ) : null}
 
-            <View style={styles.insetDivider} />
+            {visibility.showCurrentLang && visibility.showIphoneLang ? (
+              <View style={styles.insetDivider} />
+            ) : null}
 
-            <TouchableOpacity
-              style={styles.listRow}
-              onPress={() => void handleOpenIphoneLanguageSettings()}
-              activeOpacity={0.7}
-            >
-              <View style={[styles.rowIconBox, styles.iconBoxIndigo]}>
+            {/* Row 2: Open iPhone Language Settings */}
+            {visibility.showIphoneLang ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
+                onPress={() => void handleOpenIphoneLanguageSettings()}
+              >
+                <View style={[styles.rowIconBox, styles.iconBoxIndigo]}>
+                  <Ionicons
+                    name="settings-outline"
+                    size={20}
+                    color="#A5B4FC"
+                  />
+                </View>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {t.settings.openIphoneLanguageBtn}
+                  </Text>
+                  <Text style={styles.rowSubtitle} numberOfLines={1}>
+                    {t.settings.openIphoneLanguageSub}
+                  </Text>
+                </View>
                 <Ionicons
-                  name="settings-outline"
-                  size={17}
-                  color="#A5B4FC"
+                  name="chevron-forward"
+                  size={18}
+                  color={THEME.textMuted}
                 />
-              </View>
-              <View style={styles.rowTextStack}>
-                <Text style={styles.rowTitle} numberOfLines={1}>
-                  {t.settings.openIphoneLanguageBtn}
-                </Text>
-                <Text style={styles.rowSubtitle} numberOfLines={1}>
-                  {t.settings.openIphoneLanguageSub}
-                </Text>
-              </View>
-              <Ionicons
-                name="chevron-forward"
-                size={17}
-                color={THEME.textMuted}
-              />
-            </TouchableOpacity>
-
-            <View style={styles.insetDivider} />
-
-            <View style={styles.quickLangBlock}>
-              <Text style={styles.quickLangLabel}>
-                {t.settings.quickLanguageLabel}
-              </Text>
-              <View style={styles.quickLangRow}>
-                {(
-                  [
-                    {
-                      key: 'system',
-                      label: t.settings.followSystemOption
-                    },
-                    { key: 'vi', label: 'Tiếng Việt' },
-                    { key: 'en', label: 'English' }
-                  ] as const
-                ).map((opt) => {
-                  const active = languageMode === opt.key;
-                  return (
-                    <TouchableOpacity
-                      key={opt.key}
-                      style={[
-                        styles.quickLangPill,
-                        active && styles.quickLangPillActive
-                      ]}
-                      onPress={() => onChangeLanguageMode(opt.key)}
-                    >
-                      <Text
-                        style={[
-                          styles.quickLangPillText,
-                          active && styles.quickLangPillTextActive
-                        ]}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.85}
-                      >
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -576,27 +626,31 @@ export function SettingsScreen({
           <Text style={styles.sectionHeader}>{t.settings.legalSection}</Text>
           <View style={styles.groupedCard}>
             {visibility.showPrivacy ? (
-              <TouchableOpacity
-                style={styles.listRow}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
                 onPress={() => Linking.openURL(legal.privacyPolicyUrl)}
-                activeOpacity={0.7}
               >
                 <View style={[styles.rowIconBox, styles.iconBoxCyan]}>
                   <Ionicons
                     name="shield-outline"
-                    size={17}
+                    size={20}
                     color={THEME.accent}
                   />
                 </View>
-                <Text style={styles.rowTitleFlex} numberOfLines={1}>
-                  {t.settings.privacyPolicy}
-                </Text>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {t.settings.privacyPolicyRowTitle}
+                  </Text>
+                </View>
                 <Ionicons
-                  name="open-outline"
-                  size={16}
+                  name="chevron-forward"
+                  size={18}
                   color={THEME.textMuted}
                 />
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
 
             {visibility.showPrivacy && visibility.showTerms ? (
@@ -604,27 +658,31 @@ export function SettingsScreen({
             ) : null}
 
             {visibility.showTerms ? (
-              <TouchableOpacity
-                style={styles.listRow}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
                 onPress={() => Linking.openURL(legal.termsOfUseUrl)}
-                activeOpacity={0.7}
               >
                 <View style={[styles.rowIconBox, styles.iconBoxCyan]}>
                   <Ionicons
                     name="document-text-outline"
-                    size={17}
+                    size={20}
                     color={THEME.accent}
                   />
                 </View>
-                <Text style={styles.rowTitleFlex} numberOfLines={1}>
-                  {t.settings.termsOfUse}
-                </Text>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {t.settings.termsOfUseRowTitle}
+                  </Text>
+                </View>
                 <Ionicons
-                  name="open-outline"
-                  size={16}
+                  name="chevron-forward"
+                  size={18}
                   color={THEME.textMuted}
                 />
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
           </View>
         </View>
@@ -638,53 +696,294 @@ export function SettingsScreen({
           </Text>
           <View style={styles.groupedCard}>
             {visibility.showSignOut ? (
-              <TouchableOpacity
-                style={styles.listRow}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.centeredActionRow,
+                  pressed && styles.rowPressed
+                ]}
                 onPress={onSignOut}
-                activeOpacity={0.7}
               >
-                <View style={[styles.rowIconBox, styles.iconBoxNeutral]}>
-                  <Ionicons
-                    name="log-out-outline"
-                    size={17}
-                    color={THEME.textPrimary}
-                  />
-                </View>
-                <Text style={styles.rowTitleFlex} numberOfLines={1}>
+                <Ionicons
+                  name="log-out-outline"
+                  size={20}
+                  color={THEME.textPrimary}
+                />
+                <Text style={styles.centeredSignOutText} numberOfLines={1}>
                   {t.settings.signOutBtn}
                 </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={17}
-                  color={THEME.textMuted}
-                />
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
 
             {visibility.showSignOut && visibility.showDeleteAccount ? (
-              <View style={styles.insetDivider} />
+              <View style={styles.fullDivider} />
             ) : null}
 
             {visibility.showDeleteAccount ? (
-              <TouchableOpacity
-                style={styles.listRow}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.centeredActionRow,
+                  pressed && styles.rowDangerPressed
+                ]}
                 onPress={() => setDeleteModalOpen(true)}
-                activeOpacity={0.7}
               >
-                <View style={[styles.rowIconBox, styles.iconBoxDanger]}>
-                  <Ionicons name="trash-outline" size={17} color="#FCA5A5" />
-                </View>
-                <Text style={styles.dangerRowTitle} numberOfLines={1}>
+                <Ionicons name="trash-outline" size={20} color="#F87171" />
+                <Text style={styles.centeredDangerText} numberOfLines={1}>
                   {t.settings.deleteAccountBtn}
                 </Text>
-                <Ionicons name="chevron-forward" size={17} color="#F87171" />
-              </TouchableOpacity>
+              </Pressable>
             ) : null}
           </View>
         </View>
       ) : null}
 
       <Text style={styles.brandFooter}>{t.appTitle} • v1.0.0</Text>
+
+      {/* ACCOUNT & PLAN DETAILS BOTTOM SHEET */}
+      <Modal
+        visible={activeSheet === 'account' || activeSheet === 'plan'}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setActiveSheet(null)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle} numberOfLines={1}>
+                {activeSheet === 'account'
+                  ? t.settings.accountDetailTitle
+                  : t.settings.planDetailTitle}
+              </Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setActiveSheet(null)}
+                accessibilityLabel={t.settings.closeModalBtn}
+              >
+                <Ionicons name="close" size={20} color={THEME.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.sheetBody}>
+              <View style={styles.sheetGroupedCard}>
+                {activeSheet === 'account' ? (
+                  <>
+                    <View style={styles.sheetInfoRow}>
+                      <Text style={styles.sheetInfoLabel}>
+                        {t.settings.accountSection}
+                      </Text>
+                      <Text style={styles.sheetInfoValue} numberOfLines={1}>
+                        {user.displayName}
+                      </Text>
+                    </View>
+                    <View style={styles.sheetDivider} />
+                    <View style={styles.sheetInfoRow}>
+                      <Text style={styles.sheetInfoLabel}>Email</Text>
+                      <Text style={styles.sheetInfoValue} numberOfLines={1}>
+                        {user.email}
+                      </Text>
+                    </View>
+                    <View style={styles.sheetDivider} />
+                    <View style={styles.sheetInfoRow}>
+                      <Text style={styles.sheetInfoLabel}>
+                        {t.settings.emailVerifiedLabel}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.sheetInfoValue,
+                          user.emailVerified && styles.sheetSuccessText
+                        ]}
+                      >
+                        {user.emailVerified
+                          ? t.settings.emailVerifiedYes
+                          : t.settings.emailVerifiedNo}
+                      </Text>
+                    </View>
+                    <View style={styles.sheetDivider} />
+                  </>
+                ) : null}
+
+                <View style={styles.sheetInfoRow}>
+                  <Text style={styles.sheetInfoLabel}>
+                    {t.settings.planSection}
+                  </Text>
+                  <View
+                    style={[
+                      styles.compactPill,
+                      isPro ? styles.compactPillPro : styles.compactPillMuted
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.compactPillText,
+                        isPro
+                          ? styles.compactPillTextPro
+                          : styles.compactPillTextMuted
+                      ]}
+                    >
+                      {fullPlanBadgeLabel}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.sheetDivider} />
+
+                <View style={styles.sheetInfoRow}>
+                  <Text style={styles.sheetInfoLabel}>
+                    {t.settings.quotaLabel}
+                  </Text>
+                  <Text style={styles.sheetInfoValue}>{quotaSummary}</Text>
+                </View>
+
+                <View style={styles.sheetDivider} />
+
+                <View style={styles.sheetInfoRow}>
+                  <Text style={styles.sheetInfoLabel}>
+                    {t.settings.adsStatusLabel}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.sheetInfoValue,
+                      isPro && styles.sheetSuccessText
+                    ]}
+                  >
+                    {adShortLabel}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={styles.sheetNoteText}>
+                {quota.fairUsePolicyNote[uiLang]}
+              </Text>
+
+              <View
+                style={[
+                  styles.adBenefitBox,
+                  isPro ? styles.adBenefitBoxPro : styles.adBenefitBoxFree
+                ]}
+              >
+                <Ionicons
+                  name={isPro ? 'shield-checkmark' : 'megaphone-outline'}
+                  size={16}
+                  color={isPro ? THEME.success : THEME.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.adBenefitText,
+                    isPro && styles.adBenefitTextPro
+                  ]}
+                >
+                  {isPro
+                    ? t.settings.adFreeProActive
+                    : t.settings.freeAdsNotice}
+                </Text>
+              </View>
+
+              {quota.plan === 'free' ? (
+                <TouchableOpacity
+                  style={styles.sheetPrimaryBtn}
+                  onPress={() => {
+                    setActiveSheet(null);
+                    onOpenUpgrade();
+                  }}
+                >
+                  <Ionicons name="sparkles" size={18} color={THEME.white} />
+                  <Text style={styles.sheetPrimaryBtnText}>
+                    {t.settings.upgradeBtn}
+                  </Text>
+                </TouchableOpacity>
+              ) : quota.plan === 'pro' ? (
+                <TouchableOpacity
+                  style={styles.sheetOutlineBtn}
+                  onPress={() => {
+                    setActiveSheet(null);
+                    void Linking.openURL(
+                      'https://apps.apple.com/account/subscriptions'
+                    );
+                  }}
+                >
+                  <Text style={styles.sheetOutlineBtnText}>
+                    {t.settings.manageProBtn}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* LANGUAGE PICKER BOTTOM SHEET */}
+      <Modal
+        visible={activeSheet === 'language'}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setActiveSheet(null)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle} numberOfLines={1}>
+                {t.settings.languageModalTitle}
+              </Text>
+              <TouchableOpacity
+                style={styles.sheetCloseBtn}
+                onPress={() => setActiveSheet(null)}
+                accessibilityLabel={t.settings.closeModalBtn}
+              >
+                <Ionicons name="close" size={20} color={THEME.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.sheetBody}>
+              <Text style={styles.sheetNoteText}>
+                {t.settings.languageModalSubtitle}
+              </Text>
+
+              <View style={styles.sheetGroupedCard}>
+                {(
+                  [
+                    {
+                      key: 'system',
+                      label: t.settings.followSystemOption,
+                      sub: t.settings.openIphoneLanguageSub
+                    },
+                    { key: 'vi', label: 'Tiếng Việt', sub: 'Vietnamese' },
+                    { key: 'en', label: 'English', sub: 'Tiếng Anh' }
+                  ] as const
+                ).map((opt, idx) => {
+                  const selected = languageMode === opt.key;
+                  return (
+                    <React.Fragment key={opt.key}>
+                      {idx > 0 ? <View style={styles.sheetDivider} /> : null}
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.langOptionRow,
+                          selected && styles.langOptionRowActive,
+                          pressed && styles.rowPressed
+                        ]}
+                        onPress={() => {
+                          onChangeLanguageMode(opt.key);
+                          setActiveSheet(null);
+                        }}
+                      >
+                        <View style={styles.rowTextWrap}>
+                          <Text style={styles.rowTitle}>{opt.label}</Text>
+                          <Text style={styles.rowSubtitle}>{opt.sub}</Text>
+                        </View>
+                        <Ionicons
+                          name={
+                            selected ? 'checkmark-circle' : 'ellipse-outline'
+                          }
+                          size={21}
+                          color={selected ? THEME.primary : THEME.textMuted}
+                        />
+                      </Pressable>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <TwoFactorModal
         visible={twoFactorModalOpen}
@@ -789,20 +1088,34 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     overflow: 'hidden'
   },
-  accountBlock: {
-    padding: 15,
-    gap: 10
-  },
-  accountTopRow: {
+  pressableRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 56,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     gap: 12
   },
+  centeredActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 54,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8
+  },
+  rowPressed: {
+    backgroundColor: 'rgba(148, 163, 184, 0.12)'
+  },
+  rowDangerPressed: {
+    backgroundColor: 'rgba(239, 68, 68, 0.14)'
+  },
   avatarCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(99, 102, 241, 0.24)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(99, 102, 241, 0.25)',
     borderWidth: 1,
     borderColor: 'rgba(129, 140, 248, 0.5)',
     alignItems: 'center',
@@ -810,130 +1123,13 @@ const styles = StyleSheet.create({
   },
   avatarInitial: {
     color: THEME.white,
-    fontSize: 17,
-    fontWeight: '800'
-  },
-  accountIdentity: {
-    flex: 1,
-    gap: 2
-  },
-  accountName: {
-    color: THEME.textPrimary,
     fontSize: 16,
-    fontWeight: '700'
-  },
-  accountEmail: {
-    color: THEME.textSecondary,
-    fontSize: 13
-  },
-  planMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap'
-  },
-  planBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999
-  },
-  freeBadge: {
-    backgroundColor: THEME.surfaceElevated
-  },
-  proBadge: {
-    backgroundColor: THEME.primary
-  },
-  planBadgeText: {
-    color: THEME.white,
-    fontSize: 11,
     fontWeight: '800'
-  },
-  quotaSummary: {
-    color: THEME.textPrimary,
-    fontSize: 13,
-    fontWeight: '600'
-  },
-  fairUseNote: {
-    color: THEME.textSecondary,
-    fontSize: 12,
-    lineHeight: 17
-  },
-  adBenefitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderWidth: 1
-  },
-  adBenefitRowPro: {
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderColor: 'rgba(16, 185, 129, 0.38)'
-  },
-  adBenefitRowFree: {
-    backgroundColor: THEME.surfaceElevated,
-    borderColor: THEME.border
-  },
-  adBenefitText: {
-    color: THEME.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-    flex: 1
-  },
-  adBenefitTextPro: {
-    color: '#A7F3D0',
-    fontWeight: '600'
-  },
-  upgradeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: THEME.primary,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14
-  },
-  upgradeBtnText: {
-    color: THEME.white,
-    fontSize: 14,
-    fontWeight: '700',
-    flexShrink: 1,
-    textAlign: 'center'
-  },
-  outlineBtn: {
-    borderWidth: 1,
-    borderColor: THEME.primary,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    alignItems: 'center'
-  },
-  outlineBtnText: {
-    color: THEME.accent,
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center'
-  },
-  listRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 12
-  },
-  listRowStatic: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 12
   },
   rowIconBox: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -946,123 +1142,86 @@ const styles = StyleSheet.create({
   iconBoxCyan: {
     backgroundColor: 'rgba(34, 211, 238, 0.16)'
   },
-  iconBoxNeutral: {
-    backgroundColor: THEME.surfaceElevated
-  },
-  iconBoxDanger: {
-    backgroundColor: 'rgba(239, 68, 68, 0.2)'
-  },
-  rowTextStack: {
+  rowTextWrap: {
     flex: 1,
+    flexShrink: 1,
     gap: 2
   },
   rowTitle: {
     color: THEME.textPrimary,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
-    flexShrink: 1
-  },
-  rowTitleFlex: {
-    color: THEME.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
-    flex: 1
+    lineHeight: 20
   },
   rowSubtitle: {
     color: THEME.textSecondary,
-    fontSize: 12
+    fontSize: 12,
+    lineHeight: 16
   },
-  dangerRowTitle: {
-    color: '#F87171',
+  rowTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+    maxWidth: '42%'
+  },
+  rowValue: {
+    color: THEME.textSecondary,
     fontSize: 14,
-    fontWeight: '600',
-    flex: 1
+    fontWeight: '600'
   },
-  statusBadge: {
+  compactPill: {
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999
   },
-  statusBadgeOn: {
+  accountBadgePill: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999
+  },
+  compactPillPro: {
+    backgroundColor: 'rgba(99, 102, 241, 0.28)'
+  },
+  compactPillSuccess: {
     backgroundColor: 'rgba(16, 185, 129, 0.18)'
   },
-  statusBadgeOff: {
+  compactPillMuted: {
     backgroundColor: THEME.surfaceElevated
   },
-  statusBadgeText: {
-    fontSize: 11,
-    fontWeight: '700'
+  compactPillText: {
+    fontSize: 10,
+    fontWeight: '800'
   },
-  statusBadgeTextOn: {
+  compactPillTextPro: {
+    color: '#C7D2FE'
+  },
+  compactPillTextSuccess: {
     color: '#6EE7B7'
   },
-  statusBadgeTextOff: {
+  compactPillTextMuted: {
     color: THEME.textSecondary
   },
-  langValueWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 'auto'
-  },
-  rowValue: {
+  centeredSignOutText: {
     color: THEME.textPrimary,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600'
   },
-  syncModePill: {
-    backgroundColor: THEME.surfaceElevated,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3
-  },
-  syncModePillText: {
-    color: THEME.textSecondary,
-    fontSize: 10,
-    fontWeight: '700'
-  },
-  quickLangBlock: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 8
-  },
-  quickLangLabel: {
-    color: THEME.textSecondary,
-    fontSize: 12,
-    fontWeight: '600'
-  },
-  quickLangRow: {
-    flexDirection: 'row',
-    gap: 8
-  },
-  quickLangPill: {
-    flex: 1,
-    backgroundColor: THEME.surfaceElevated,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  quickLangPillActive: {
-    borderColor: THEME.primary,
-    backgroundColor: 'rgba(99, 102, 241, 0.25)'
-  },
-  quickLangPillText: {
-    color: THEME.textSecondary,
-    fontSize: 12,
-    fontWeight: '600'
-  },
-  quickLangPillTextActive: {
-    color: THEME.white,
+  centeredDangerText: {
+    color: '#F87171',
+    fontSize: 15,
     fontWeight: '700'
   },
   insetDivider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: THEME.border,
-    marginLeft: 56
+    marginLeft: 60
+  },
+  fullDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: THEME.border
   },
   brandFooter: {
     color: THEME.textMuted,
@@ -1070,5 +1229,155 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
     marginTop: 2
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 23, 0.84)',
+    justifyContent: 'flex-end'
+  },
+  sheetContainer: {
+    backgroundColor: THEME.bg,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: THEME.border,
+    paddingTop: 16,
+    paddingBottom: 28
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: THEME.border
+  },
+  sheetTitle: {
+    color: THEME.textPrimary,
+    fontSize: 17,
+    fontWeight: '700',
+    flex: 1,
+    paddingRight: 8
+  },
+  sheetCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  sheetBody: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 12
+  },
+  sheetGroupedCard: {
+    backgroundColor: THEME.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    overflow: 'hidden'
+  },
+  sheetInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 12
+  },
+  sheetInfoLabel: {
+    color: THEME.textSecondary,
+    fontSize: 13,
+    fontWeight: '500'
+  },
+  sheetInfoValue: {
+    color: THEME.textPrimary,
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right'
+  },
+  sheetSuccessText: {
+    color: '#6EE7B7'
+  },
+  sheetDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: THEME.border,
+    marginLeft: 14
+  },
+  sheetNoteText: {
+    color: THEME.textSecondary,
+    fontSize: 13,
+    lineHeight: 19
+  },
+  adBenefitBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1
+  },
+  adBenefitBoxPro: {
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderColor: 'rgba(16, 185, 129, 0.38)'
+  },
+  adBenefitBoxFree: {
+    backgroundColor: THEME.surface,
+    borderColor: THEME.border
+  },
+  adBenefitText: {
+    color: THEME.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+    flex: 1
+  },
+  adBenefitTextPro: {
+    color: '#A7F3D0',
+    fontWeight: '600'
+  },
+  sheetPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: THEME.primary,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16
+  },
+  sheetPrimaryBtnText: {
+    color: THEME.white,
+    fontSize: 15,
+    fontWeight: '700'
+  },
+  sheetOutlineBtn: {
+    borderWidth: 1,
+    borderColor: THEME.primary,
+    borderRadius: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    alignItems: 'center'
+  },
+  sheetOutlineBtnText: {
+    color: THEME.accent,
+    fontSize: 14,
+    fontWeight: '700'
+  },
+  langOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 12
+  },
+  langOptionRowActive: {
+    backgroundColor: 'rgba(99, 102, 241, 0.14)'
   }
 });
