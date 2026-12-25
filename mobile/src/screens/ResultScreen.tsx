@@ -20,7 +20,6 @@ import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
-  exportAndShareTtsAudio,
   formatAudioExportErrorMessage,
   saveTtsAudioToPhotos
 } from '../services/audioExportService';
@@ -66,9 +65,6 @@ export function ResultScreen({
   const [savedPhotoSection, setSavedPhotoSection] = useState<
     'video' | 'social' | null
   >(null);
-  const [exportingMp3Section, setExportingMp3Section] = useState<
-    'video' | 'social' | null
-  >(null);
   const [savedToastVisible, setSavedToastVisible] = useState(false);
   const speech = useSpeechPlayer(api, { onProRequired: onOpenUpgrade });
   const dubbedVideo = useDubbedVideoCreator({
@@ -81,8 +77,7 @@ export function ResultScreen({
     onOpenUpgrade
   });
 
-  const isBusyExporting =
-    savingPhotoSection !== null || exportingMp3Section !== null;
+  const isBusyExporting = savingPhotoSection !== null;
 
   const handleCopy = async (section: 'video' | 'social', text: string) => {
     await Clipboard.setStringAsync(text);
@@ -151,46 +146,25 @@ export function ResultScreen({
     }
   };
 
-  const handleExportMp3 = async (section: 'video' | 'social', text: string) => {
-    if (isBusyExporting) return;
-    setExportingMp3Section(section);
-
-    try {
-      await exportAndShareTtsAudio({
-        api,
-        text,
-        outputLanguage: script.outputLanguage,
-        section: section === 'video' ? 'script' : 'social',
-        voicePreference,
-        dialogTitle: t.result.shareDialogTitle
-      });
-    } catch (err: unknown) {
-      if (err instanceof AudioExportError && err.code === 'PRO_REQUIRED') {
-        onOpenUpgrade();
-        return;
-      }
-      const body =
-        err instanceof AudioExportError && err.code === 'SHARING_UNAVAILABLE'
-          ? t.result.downloadUnavailableBody
-          : formatAudioExportErrorMessage(
-              err,
-              uiLang,
-              t.result.downloadErrorBody
-            );
-      Alert.alert(t.result.downloadErrorTitle, body);
-    } finally {
-      setExportingMp3Section(null);
-    }
-  };
-
-  const renderAudioControls = (section: 'video' | 'social', text: string) => {
+  const renderActionGrid = (
+    section: 'video' | 'social',
+    text: string,
+    copyText: string
+  ) => {
     const isActive = speech.activeId === section;
     const isLoading = isActive && speech.status === 'loading';
     const isPlaying = isActive && speech.status === 'playing';
     const isPaused = isActive && speech.status === 'paused';
     const isSavingPhotos = savingPhotoSection === section;
     const isSavedPhotos = savedPhotoSection === section;
-    const isExportingMp3 = exportingMp3Section === section;
+    const isCopied = copiedSection === section;
+    const showCreateVideo = section === 'video' && script.inputType === 'video';
+
+    const copyLabel = isCopied
+      ? t.result.copiedBtn
+      : section === 'video'
+        ? t.history.copyScript
+        : t.history.copyPost;
 
     const primaryIcon: keyof typeof Ionicons.glyphMap = isPlaying
       ? speech.canPause
@@ -208,166 +182,164 @@ export function ResultScreen({
           : t.result.stopBtn
         : isPaused
           ? t.result.resumeBtn
-          : t.result.listenBtn;
+          : t.history.listenAudio;
 
     const showStopBtn = (isPlaying && speech.canPause) || isPaused;
 
     return (
-      <View style={styles.audioRow}>
-        <TouchableOpacity
-          style={[
-            styles.audioBtn,
-            (isLoading || isPlaying || isPaused) && styles.audioBtnActive
-          ]}
-          onPress={() =>
-            void speech.playOrTogglePause(
-              section,
-              text,
-              script.outputLanguage,
-              voicePreference.gender,
-              voicePreference
-            )
-          }
-          accessibilityRole="button"
-          accessibilityLabel={primaryLabel}
-        >
-          {isLoading ? (
-            <ActivityIndicator size="small" color={THEME.white} />
-          ) : (
+      <View style={styles.actionStack}>
+        {/* Row 1: [ Copy Kịch bản / Copy Bài đăng ] | [ Nghe Audio ] */}
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => void handleCopy(section, copyText)}
+            accessibilityRole="button"
+            accessibilityLabel={copyLabel}
+          >
             <Ionicons
-              name={primaryIcon}
+              name={isCopied ? 'checkmark-circle' : 'copy-outline'}
               size={15}
-              color={isPlaying || isPaused ? THEME.white : THEME.accent}
+              color={isCopied ? THEME.success : THEME.accent}
             />
-          )}
-          <Text
-            style={[
-              styles.audioBtnText,
-              (isLoading || isPlaying || isPaused) && styles.audioBtnTextActive
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
-          >
-            {primaryLabel}
-          </Text>
-        </TouchableOpacity>
-
-        {showStopBtn ? (
-          <TouchableOpacity
-            style={styles.stopBtn}
-            onPress={() => void speech.stop()}
-            accessibilityRole="button"
-            accessibilityLabel={t.result.stopBtn}
-          >
-            <Ionicons name="stop" size={14} color={THEME.danger} />
-            <Text style={styles.stopBtnText} numberOfLines={1}>
-              {t.result.stopBtn}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-
-        {/* Create Video (merge original uploaded video + AI voiceover) right next to Listen Audio */}
-        {section === 'video' && script.inputType === 'video' ? (
-          <TouchableOpacity
-            style={[
-              styles.createVideoBtn,
-              dubbedVideo.isCreating && styles.downloadBtnLoading
-            ]}
-            onPress={() => void dubbedVideo.handleCreateVideo(false)}
-            disabled={dubbedVideo.isCreating}
-            accessibilityRole="button"
-            accessibilityLabel={t.result.createVideoBtn}
-          >
-            {dubbedVideo.isCreating ? (
-              <ActivityIndicator size="small" color={THEME.secondaryText} />
-            ) : (
-              <Ionicons
-                name="film-outline"
-                size={15}
-                color={THEME.secondaryText}
-              />
-            )}
             <Text
-              style={styles.createVideoBtnText}
+              style={styles.actionBtnText}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.85}
             >
-              {dubbedVideo.isCreating
-                ? t.result.creatingVideoBtn
-                : t.result.createVideoBtn}
+              {copyLabel}
             </Text>
           </TouchableOpacity>
-        ) : null}
 
-        {/* Primary 1-tap MP4 download button (saves directly to Photos / Gallery) */}
-        <TouchableOpacity
-          style={[
-            styles.downloadBtn,
-            isSavingPhotos && styles.downloadBtnLoading,
-            isSavedPhotos && styles.downloadBtnSaved
-          ]}
-          onPress={() => void handleSaveToPhotos(section, text)}
-          disabled={isBusyExporting}
-          accessibilityRole="button"
-          accessibilityLabel={t.result.downloadBtn}
-        >
-          {isSavingPhotos ? (
-            <ActivityIndicator size="small" color={THEME.accent} />
-          ) : (
-            <Ionicons
-              name={isSavedPhotos ? 'checkmark-circle' : 'download-outline'}
-              size={15}
-              color={isSavedPhotos ? THEME.success : THEME.accent}
-            />
-          )}
-          <Text
+          <TouchableOpacity
             style={[
-              styles.downloadBtnText,
-              isSavedPhotos && styles.downloadBtnTextSaved
+              styles.actionBtn,
+              styles.audioBtn,
+              (isLoading || isPlaying || isPaused) && styles.audioBtnActive
             ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
+            onPress={() =>
+              void speech.playOrTogglePause(
+                section,
+                text,
+                script.outputLanguage,
+                voicePreference.gender,
+                voicePreference
+              )
+            }
+            disabled={isLoading}
+            accessibilityRole="button"
+            accessibilityLabel={primaryLabel}
           >
-            {isSavingPhotos
-              ? t.result.downloadingBtn
-              : isSavedPhotos
-                ? t.result.savedToPhotosBtn
-                : t.result.downloadBtn}
-          </Text>
-        </TouchableOpacity>
+            {isLoading ? (
+              <ActivityIndicator size="small" color={THEME.white} />
+            ) : (
+              <Ionicons
+                name={primaryIcon}
+                size={15}
+                color={isPlaying || isPaused ? THEME.white : THEME.accent}
+              />
+            )}
+            <Text
+              style={[
+                styles.actionBtnText,
+                styles.audioBtnText,
+                (isLoading || isPlaying || isPaused) && styles.audioBtnTextActive
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              {primaryLabel}
+            </Text>
+          </TouchableOpacity>
 
-        {/* Secondary MP3 download / share button */}
-        <TouchableOpacity
-          style={[
-            styles.mp3SubBtn,
-            isExportingMp3 && styles.downloadBtnLoading
-          ]}
-          onPress={() => void handleExportMp3(section, text)}
-          disabled={isBusyExporting}
-          accessibilityRole="button"
-          accessibilityLabel={t.result.mp3SecondaryBtn}
-        >
-          {isExportingMp3 ? (
-            <ActivityIndicator size="small" color={THEME.textSecondary} />
-          ) : (
-            <Ionicons
-              name="download-outline"
-              size={14}
-              color={THEME.textPrimary}
-            />
-          )}
-          <Text
-            style={styles.mp3SubBtnText}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
+          {showStopBtn ? (
+            <TouchableOpacity
+              style={styles.stopBtn}
+              onPress={() => void speech.stop()}
+              accessibilityRole="button"
+              accessibilityLabel={t.result.stopBtn}
+            >
+              <Ionicons name="stop" size={14} color={THEME.danger} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {/* Row 2: [ Tạo Video ] | [ Tải MP4 ] (video input) or full-width [ Tải MP4 ] */}
+        <View style={styles.actionRow}>
+          {showCreateVideo ? (
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                styles.createVideoBtn,
+                dubbedVideo.isCreating && styles.downloadBtnLoading
+              ]}
+              onPress={() => void dubbedVideo.handleCreateVideo(false)}
+              disabled={dubbedVideo.isCreating}
+              accessibilityRole="button"
+              accessibilityLabel={t.result.createVideoBtn}
+            >
+              {dubbedVideo.isCreating ? (
+                <ActivityIndicator size="small" color={THEME.secondaryText} />
+              ) : (
+                <Ionicons
+                  name="film-outline"
+                  size={15}
+                  color={THEME.secondaryText}
+                />
+              )}
+              <Text
+                style={styles.createVideoBtnText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
+                {dubbedVideo.isCreating
+                  ? t.result.creatingVideoBtn
+                  : t.result.createVideoBtn}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          <TouchableOpacity
+            style={[
+              styles.actionBtn,
+              styles.downloadBtn,
+              isSavingPhotos && styles.downloadBtnLoading,
+              isSavedPhotos && styles.downloadBtnSaved
+            ]}
+            onPress={() => void handleSaveToPhotos(section, text)}
+            disabled={isBusyExporting}
+            accessibilityRole="button"
+            accessibilityLabel={t.result.downloadBtn}
           >
-            {t.result.mp3SecondaryBtn}
-          </Text>
-        </TouchableOpacity>
+            {isSavingPhotos ? (
+              <ActivityIndicator size="small" color={THEME.accent} />
+            ) : (
+              <Ionicons
+                name={isSavedPhotos ? 'checkmark-circle' : 'download-outline'}
+                size={15}
+                color={isSavedPhotos ? THEME.success : THEME.accent}
+              />
+            )}
+            <Text
+              style={[
+                styles.actionBtnText,
+                styles.downloadBtnText,
+                isSavedPhotos && styles.downloadBtnTextSaved
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              {isSavingPhotos
+                ? t.result.downloadingBtn
+                : isSavedPhotos
+                  ? t.result.savedToPhotosBtn
+                  : t.result.downloadBtn}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         {isPlaying || isPaused ? (
           <Text style={styles.speechStateText}>
@@ -471,22 +443,10 @@ export function ResultScreen({
         {/* Output 1: 60-second short video script with engaging Hook */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
+            <Ionicons name="videocam" size={16} color={THEME.accent} />
             <Text style={styles.cardTitle}>{t.result.videoCardTitle}</Text>
-            <TouchableOpacity
-              style={styles.copyBtn}
-              onPress={() => handleCopy('video', script.videoScript60s)}
-            >
-              <Ionicons
-                name={copiedSection === 'video' ? 'checkmark' : 'copy-outline'}
-                size={15}
-                color={THEME.white}
-              />
-              <Text style={styles.copyBtnText}>
-                {copiedSection === 'video' ? t.result.copiedBtn : t.result.copyBtn}
-              </Text>
-            </TouchableOpacity>
           </View>
-          {renderAudioControls('video', script.videoScript60s)}
+          {renderActionGrid('video', script.videoScript60s, script.videoScript60s)}
           {script.inputType === 'video' ? (
             <DubbedVideoStatusCard
               uiLang={uiLang}
@@ -512,24 +472,14 @@ export function ResultScreen({
         {/* Output 2: Short 3-4 sentence social media post (2 airy paragraphs) */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
+            <Ionicons name="share-social" size={16} color={THEME.accent} />
             <Text style={styles.cardTitle}>{t.result.socialCardTitle}</Text>
-            <TouchableOpacity
-              style={styles.copyBtn}
-              onPress={() =>
-                handleCopy('social', formatSocialPostForCopy(script.socialPost))
-              }
-            >
-              <Ionicons
-                name={copiedSection === 'social' ? 'checkmark' : 'copy-outline'}
-                size={15}
-                color={THEME.white}
-              />
-              <Text style={styles.copyBtnText}>
-                {copiedSection === 'social' ? t.result.copiedBtn : t.result.copyBtn}
-              </Text>
-            </TouchableOpacity>
           </View>
-          {renderAudioControls('social', script.socialPost)}
+          {renderActionGrid(
+            'social',
+            script.socialPost,
+            formatSocialPostForCopy(script.socialPost)
+          )}
           <SocialPostView postText={script.socialPost} />
         </View>
 
@@ -636,74 +586,66 @@ const styles = StyleSheet.create({
   },
   cardHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8
+    gap: 7
   },
   cardTitle: {
     color: THEME.primary,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
     flex: 1
   },
-  copyBtn: {
+  actionStack: {
+    gap: 8
+  },
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: THEME.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8
+    gap: 8
   },
-  copyBtnText: {
-    color: THEME.white,
-    fontSize: 12,
-    fontWeight: '700'
-  },
-  audioRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 7
-  },
-  audioBtn: {
+  actionBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
+    gap: 6,
     backgroundColor: THEME.surfaceElevated,
     borderWidth: 1,
     borderColor: THEME.border,
+    borderRadius: 11,
     paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10
+    paddingVertical: 10,
+    minHeight: 42
+  },
+  actionBtnText: {
+    color: THEME.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1
+  },
+  audioBtn: {
+    backgroundColor: THEME.primarySoft,
+    borderColor: THEME.primarySoftBorder
   },
   audioBtnActive: {
     backgroundColor: THEME.primary,
     borderColor: THEME.primary
   },
   audioBtnText: {
-    color: THEME.textPrimary,
-    fontSize: 12,
-    fontWeight: '700'
+    color: THEME.primaryText
   },
   audioBtnTextActive: {
     color: THEME.white
   },
   stopBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
+    width: 42,
+    height: 42,
+    borderRadius: 11,
     backgroundColor: THEME.dangerSoft,
     borderWidth: 1,
     borderColor: THEME.dangerSoftBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10
-  },
-  stopBtnText: {
-    color: THEME.danger,
-    fontSize: 12,
-    fontWeight: '700'
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   speechStateText: {
     color: THEME.primary,
@@ -759,31 +701,18 @@ const styles = StyleSheet.create({
     flex: 1
   },
   createVideoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
     backgroundColor: THEME.secondarySoftStrong,
-    borderWidth: 1,
-    borderColor: THEME.secondaryBright,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10
+    borderColor: THEME.secondaryBright
   },
   createVideoBtnText: {
     color: THEME.secondaryText,
-    fontSize: 12,
-    fontWeight: '700'
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1
   },
   downloadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
     backgroundColor: THEME.primarySoft,
-    borderWidth: 1,
-    borderColor: THEME.primarySoftBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10
+    borderColor: THEME.primarySoftBorder
   },
   downloadBtnLoading: {
     opacity: 0.75
@@ -793,28 +722,10 @@ const styles = StyleSheet.create({
     borderColor: THEME.successSoftBorder
   },
   downloadBtnText: {
-    color: THEME.primaryText,
-    fontSize: 12,
-    fontWeight: '700'
+    color: THEME.primaryText
   },
   downloadBtnTextSaved: {
     color: THEME.successText
-  },
-  mp3SubBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: THEME.surfaceElevated,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10
-  },
-  mp3SubBtnText: {
-    color: THEME.textPrimary,
-    fontSize: 12,
-    fontWeight: '700'
   },
   savedBanner: {
     flexDirection: 'row',

@@ -165,7 +165,6 @@ export const STRINGS = {
       downloadingBtn: 'Đang tải...',
       savedToPhotosBtn: 'Đã tải MP4!',
       savedToPhotosToast: 'Đã lưu vào Thư viện ảnh!',
-      mp3SecondaryBtn: 'Tải MP3',
       photosAddPermissionTitle: 'Chưa có quyền Lưu vào Thư viện ảnh',
       photosAddPermissionBody:
         'Vui lòng cho phép Toorex thêm tệp vào Thư viện ảnh trong Cài đặt để lưu chỉ với 1 chạm.',
@@ -177,7 +176,6 @@ export const STRINGS = {
       pausedLabel: 'Đã tạm dừng',
       fallbackNotice:
         'Giọng AI tạm bận hoặc mất mạng — đang dùng giọng đọc dự phòng trên máy.',
-      shareDialogTitle: 'Lưu hoặc chia sẻ file Audio MP3',
       downloadErrorTitle: 'Không thể lưu vào Thư viện ảnh',
       downloadErrorBody:
         'Không thể chuẩn bị tệp audio lúc này (mất mạng hoặc máy chủ đang bận). Vui lòng thử lại sau.',
@@ -382,7 +380,7 @@ export const STRINGS = {
       freeHint:
         'Gói Free dùng giọng đọc tiêu chuẩn. Nâng cấp Pro để mở khóa 4 giọng Nam/Nữ Miền Bắc & Miền Nam tự nhiên như người thật.',
       proHint:
-        'Tự động áp dụng cho nút Nghe audio và Tải audio (MP3).',
+        'Tự động áp dụng cho Nghe Audio, Tạo Video và Tải MP4.',
       activeSummary: (genderLabel: string, regionLabel?: string) =>
         regionLabel
           ? `Đang chọn: ${genderLabel} • ${regionLabel}`
@@ -579,7 +577,6 @@ export const STRINGS = {
       downloadingBtn: 'Downloading...',
       savedToPhotosBtn: 'Saved MP4!',
       savedToPhotosToast: 'Saved to Photos!',
-      mp3SecondaryBtn: 'Download MP3',
       photosAddPermissionTitle: 'Photo Library Save Permission Denied',
       photosAddPermissionBody:
         'Please allow Toorex to add items to Photos in Device Settings for 1-tap saving.',
@@ -591,7 +588,6 @@ export const STRINGS = {
       pausedLabel: 'Paused',
       fallbackNotice:
         'AI Voice unavailable or offline — using device fallback speech.',
-      shareDialogTitle: 'Save or share MP3 audio',
       downloadErrorTitle: 'Could not save to Photos',
       downloadErrorBody:
         'Unable to prepare the audio file right now (offline or server busy). Please try again shortly.',
@@ -797,7 +793,7 @@ export const STRINGS = {
       freeHint:
         'Free accounts use the standard voice. Upgrade to Pro to unlock natural studio Male/Female & North/South voices.',
       proHint:
-        'Automatically applied to Listen and Download MP3.',
+        'Automatically applied to Listen Audio, Create Video, and Download MP4.',
       activeSummary: (genderLabel: string, regionLabel?: string) =>
         regionLabel
           ? `Active: ${genderLabel} • ${regionLabel}`

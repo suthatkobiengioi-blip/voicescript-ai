@@ -17,7 +17,6 @@ import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
 import {
   AudioExportError,
-  exportAndShareTtsAudio,
   formatAudioExportErrorMessage,
   saveTtsAudioToPhotos
 } from '../services/audioExportService';
@@ -55,8 +54,8 @@ interface HistoryDetailModalProps {
 /**
  * Full-detail slide-up sheet for a selected History record (Master–Detail pattern):
  * - Displays complete HOOK, NỘI DUNG CHÍNH, KẾT MỞ / SOFT CLOSING, and BÀI ĐĂNG MẠNG XÃ HỘI
- * - Full non-truncating action buttons: Copy Kịch bản, Copy Bài đăng, Nghe Audio, Tạo Video (for video records),
- *   Tải MP4, Tải MP3, Xóa
+ * - Balanced 2×2 action button grid: Copy Kịch bản, Nghe Audio, Tạo Video (for video records),
+ *   Tải MP4, Copy Bài đăng, Xóa
  */
 export function HistoryDetailModal({
   visible,
@@ -74,7 +73,6 @@ export function HistoryDetailModal({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
-  const [exportingMp3Key, setExportingMp3Key] = useState<string | null>(null);
   const [savedToastVisible, setSavedToastVisible] = useState(false);
   const [voiceExpanded, setVoiceExpanded] = useState(false);
 
@@ -88,7 +86,7 @@ export function HistoryDetailModal({
     uiLang,
     onOpenUpgrade
   });
-  const isBusyExporting = savingKey !== null || exportingMp3Key !== null;
+  const isBusyExporting = savingKey !== null;
 
   const stopSpeech = speech.stop;
   const resetDubbedVideo = dubbedVideo.reset;
@@ -176,43 +174,6 @@ export function HistoryDetailModal({
     }
   };
 
-  const handleExportMp3 = async (
-    key: string,
-    section: TtsAudioSection,
-    text: string,
-    outputLanguage: OutputLanguage
-  ) => {
-    if (isBusyExporting) return;
-    setExportingMp3Key(key);
-
-    try {
-      await exportAndShareTtsAudio({
-        api,
-        text,
-        outputLanguage,
-        section,
-        voicePreference,
-        dialogTitle: t.result.shareDialogTitle
-      });
-    } catch (err: unknown) {
-      if (err instanceof AudioExportError && err.code === 'PRO_REQUIRED') {
-        onOpenUpgrade();
-        return;
-      }
-      const body =
-        err instanceof AudioExportError && err.code === 'SHARING_UNAVAILABLE'
-          ? t.result.downloadUnavailableBody
-          : formatAudioExportErrorMessage(
-              err,
-              uiLang,
-              t.result.downloadErrorBody
-            );
-      Alert.alert(t.result.downloadErrorTitle, body);
-    } finally {
-      setExportingMp3Key(null);
-    }
-  };
-
   const handleConfirmDelete = () => {
     Alert.alert(t.history.deleteConfirmTitle, t.history.deleteConfirmBody, [
       { text: t.history.cancel, style: 'cancel' },
@@ -234,8 +195,6 @@ export function HistoryDetailModal({
   const socialAudioKey = `${item.id}:detail:audio:social`;
   const videoPhotoKey = `${item.id}:detail:photo:script`;
   const socialPhotoKey = `${item.id}:detail:photo:social`;
-  const videoMp3Key = `${item.id}:detail:mp3:script`;
-  const socialMp3Key = `${item.id}:detail:mp3:social`;
 
   const isVideoActive = speech.activeId === videoAudioKey;
   const isSocialActive = speech.activeId === socialAudioKey;
@@ -447,8 +406,9 @@ export function HistoryDetailModal({
                 outputLanguage={item.outputLanguage}
               />
 
-              {/* Action buttons (2 clean rows, auto-fit so zero ellipsis clipping) */}
+              {/* Balanced 2×2 action button grid (auto-fit so zero ellipsis clipping) */}
               <View style={styles.actionStack}>
+                {/* Row 1: [ Copy Kịch bản ] | [ Nghe Audio ] */}
                 <View style={styles.actionRow}>
                   <TouchableOpacity
                     style={styles.actionBtn}
@@ -508,6 +468,7 @@ export function HistoryDetailModal({
                     <Text
                       style={[
                         styles.actionBtnText,
+                        styles.audioBtnText,
                         isVideoActive && styles.actionBtnTextActive
                       ]}
                       numberOfLines={1}
@@ -528,7 +489,10 @@ export function HistoryDetailModal({
                       <Ionicons name="stop" size={14} color={THEME.danger} />
                     </TouchableOpacity>
                   ) : null}
+                </View>
 
+                {/* Row 2: [ Tạo Video ] | [ Tải MP4 ] (video input) or full-width [ Tải MP4 ] */}
+                <View style={styles.actionRow}>
                   {item.inputType === 'video' ? (
                     <TouchableOpacity
                       style={[
@@ -557,7 +521,7 @@ export function HistoryDetailModal({
                         style={styles.createVideoBtnText}
                         numberOfLines={1}
                         adjustsFontSizeToFit
-                        minimumFontScale={0.78}
+                        minimumFontScale={0.85}
                       >
                         {dubbedVideo.isCreating
                           ? t.result.creatingVideoBtn
@@ -565,9 +529,7 @@ export function HistoryDetailModal({
                       </Text>
                     </TouchableOpacity>
                   ) : null}
-                </View>
 
-                <View style={styles.actionRow}>
                   <TouchableOpacity
                     style={[
                       styles.actionBtn,
@@ -605,6 +567,7 @@ export function HistoryDetailModal({
                     <Text
                       style={[
                         styles.actionBtnText,
+                        styles.saveBtnText,
                         savedKey === videoPhotoKey && styles.saveBtnTextSuccess
                       ]}
                       numberOfLines={1}
@@ -616,38 +579,6 @@ export function HistoryDetailModal({
                         : savedKey === videoPhotoKey
                           ? t.result.savedToPhotosBtn
                           : t.history.saveMp4Btn}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.mp3Btn}
-                    onPress={() =>
-                      void handleExportMp3(
-                        videoMp3Key,
-                        'script',
-                        item.videoScript60s,
-                        item.outputLanguage
-                      )
-                    }
-                    disabled={isBusyExporting}
-                    accessibilityRole="button"
-                  >
-                    {exportingMp3Key === videoMp3Key ? (
-                      <ActivityIndicator size="small" color={THEME.textSecondary} />
-                    ) : (
-                      <Ionicons
-                        name="download-outline"
-                        size={15}
-                        color={THEME.textPrimary}
-                      />
-                    )}
-                    <Text
-                      style={styles.mp3BtnText}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
-                    >
-                      {t.result.mp3SecondaryBtn}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -683,6 +614,7 @@ export function HistoryDetailModal({
               <SocialPostView postText={item.socialPost} />
 
               <View style={styles.actionStack}>
+                {/* Row 1: [ Copy Bài đăng ] | [ Nghe Audio ] */}
                 <View style={styles.actionRow}>
                   <TouchableOpacity
                     style={styles.actionBtn}
@@ -747,6 +679,7 @@ export function HistoryDetailModal({
                     <Text
                       style={[
                         styles.actionBtnText,
+                        styles.audioBtnText,
                         isSocialActive && styles.actionBtnTextActive
                       ]}
                       numberOfLines={1}
@@ -769,6 +702,7 @@ export function HistoryDetailModal({
                   ) : null}
                 </View>
 
+                {/* Row 2: full-width [ Tải MP4 ] */}
                 <View style={styles.actionRow}>
                   <TouchableOpacity
                     style={[
@@ -807,6 +741,7 @@ export function HistoryDetailModal({
                     <Text
                       style={[
                         styles.actionBtnText,
+                        styles.saveBtnText,
                         savedKey === socialPhotoKey && styles.saveBtnTextSuccess
                       ]}
                       numberOfLines={1}
@@ -818,38 +753,6 @@ export function HistoryDetailModal({
                         : savedKey === socialPhotoKey
                           ? t.result.savedToPhotosBtn
                           : t.history.saveMp4Btn}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.mp3Btn}
-                    onPress={() =>
-                      void handleExportMp3(
-                        socialMp3Key,
-                        'social',
-                        item.socialPost,
-                        item.outputLanguage
-                      )
-                    }
-                    disabled={isBusyExporting}
-                    accessibilityRole="button"
-                  >
-                    {exportingMp3Key === socialMp3Key ? (
-                      <ActivityIndicator size="small" color={THEME.textSecondary} />
-                    ) : (
-                      <Ionicons
-                        name="download-outline"
-                        size={15}
-                        color={THEME.textPrimary}
-                      />
-                    )}
-                    <Text
-                      style={styles.mp3BtnText}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.85}
-                    >
-                      {t.result.mp3SecondaryBtn}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1071,7 +974,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     paddingHorizontal: 10,
     paddingVertical: 10,
-    minHeight: 40
+    minHeight: 42
   },
   actionBtnText: {
     color: THEME.textPrimary,
@@ -1085,6 +988,9 @@ const styles = StyleSheet.create({
   audioBtn: {
     borderColor: THEME.primarySoftBorder,
     backgroundColor: THEME.primarySoft
+  },
+  audioBtnText: {
+    color: THEME.primaryText
   },
   audioBtnActive: {
     backgroundColor: THEME.primary,
@@ -1104,8 +1010,8 @@ const styles = StyleSheet.create({
     flexShrink: 1
   },
   stopBtn: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     borderRadius: 11,
     backgroundColor: THEME.dangerSoft,
     borderWidth: 1,
@@ -1117,32 +1023,15 @@ const styles = StyleSheet.create({
     borderColor: THEME.primarySoftBorder,
     backgroundColor: THEME.primarySoft
   },
+  saveBtnText: {
+    color: THEME.primaryText
+  },
   saveBtnSuccess: {
     borderColor: THEME.successSoftBorder,
     backgroundColor: THEME.successSoft
   },
   saveBtnTextSuccess: {
     color: THEME.successText
-  },
-  mp3Btn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: THEME.surfaceElevated,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 11,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    minHeight: 40
-  },
-  mp3BtnText: {
-    color: THEME.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-    flexShrink: 1
   },
   deleteBtn: {
     flexDirection: 'row',
