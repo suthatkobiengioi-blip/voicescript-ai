@@ -64,6 +64,7 @@ export const STRINGS = {
       modeAudio: 'Ghi âm',
       modeText: 'Văn bản',
       modeImage: 'Hình ảnh',
+      modeVideo: 'Video',
       outputLanguageLabel: 'Ngôn ngữ kết quả đầu ra',
       viLabel: 'Tiếng Việt',
       enLabel: 'English',
@@ -73,6 +74,7 @@ export const STRINGS = {
       processingSubtitle: 'Đang xử lý kịch bản & bài đăng',
       processingTextSubtitle: 'Đang xử lý kịch bản & bài đăng',
       processingImageSubtitle: 'Đang xử lý kịch bản & bài đăng',
+      processingVideoSubtitle: 'Đang phân tích video & tạo kịch bản',
       maxDurationHint: (mins: number) => `Tối đa ${mins} phút / bản ghi`,
       rateLimitNotice: (sec: number) =>
         `Chống spam: vui lòng đợi ${sec}s trước khi gửi yêu cầu AI tiếp theo.`,
@@ -93,6 +95,26 @@ export const STRINGS = {
       imageRequired: 'Vui lòng chọn hoặc chụp một hình ảnh có chữ trước.',
       imageTooLarge:
         'Hình ảnh vượt quá giới hạn 5 MB. Vui lòng chọn ảnh có dung lượng nhỏ hơn.',
+      videoCardTitle: 'Tải video lên từ thiết bị',
+      videoCardHint: (maxMins: number) =>
+        `Hỗ trợ MP4, MOV, WebM (tối đa 25 MB, ${maxMins} phút). AI sẽ trích xuất nội dung và tạo kịch bản + bài đăng.`,
+      pickVideoBtn: 'Chọn video từ thư viện',
+      changeVideoBtn: 'Đổi video',
+      removeVideoBtn: 'Xóa',
+      generateFromVideoBtn: 'Phân tích video & Tạo kịch bản',
+      videoRequired: 'Vui lòng chọn một video từ thiết bị trước.',
+      videoTooLarge:
+        'Tệp video vượt quá giới hạn 25 MB. Vui lòng chọn video ngắn hơn hoặc dung lượng nhỏ hơn.',
+      videoTooLong: (maxMins: number) =>
+        `Video vượt quá thời lượng tối đa ${maxMins} phút cho gói hiện tại. Vui lòng chọn video ngắn hơn.`,
+      videoUnsupportedFormat:
+        'Định dạng video không được hỗ trợ. Vui lòng chọn tệp MP4, MOV, M4V hoặc WebM.',
+      videoPermissionTitle: 'Chưa có quyền Thư viện ảnh & video',
+      videoPermissionBody:
+        'Vui lòng cho phép Toorex truy cập Thư viện ảnh trong Cài đặt để chọn và tải video lên.',
+      videoFileFallbackName: 'Video đã chọn',
+      videoDurationLabel: 'Thời lượng',
+      videoSizeLabel: 'Dung lượng',
       photoPermissionTitle: 'Chưa có quyền Thư viện ảnh',
       photoPermissionBody:
         'Vui lòng cho phép Toorex truy cập Thư viện ảnh trong Cài đặt để chọn hình ảnh.',
@@ -130,8 +152,10 @@ export const STRINGS = {
       transcriptTitle: 'Bản gỡ băng giọng nói',
       transcriptTitleText: 'Nội dung văn bản đầu vào',
       transcriptTitleImage: 'Nội dung đọc từ ảnh (OCR)',
+      transcriptTitleVideo: 'Nội dung trích xuất từ video',
       badgeText: 'VĂN BẢN',
       badgeImage: 'HÌNH ẢNH',
+      badgeVideo: 'VIDEO',
       copyBtn: 'Sao chép',
       copiedBtn: 'Đã sao chép!',
       listenBtn: 'Nghe audio',
@@ -173,6 +197,7 @@ export const STRINGS = {
       typeAudio: 'Ghi âm',
       typeText: 'Văn bản',
       typeImage: 'Hình ảnh',
+      typeVideo: 'Video',
       copyScript: 'Copy Kịch bản',
       copyPost: 'Copy Bài đăng',
       listenAudio: 'Nghe Audio',
@@ -437,6 +462,7 @@ export const STRINGS = {
       modeAudio: 'Record',
       modeText: 'Text',
       modeImage: 'Image',
+      modeVideo: 'Video',
       outputLanguageLabel: 'Output Language',
       viLabel: 'Tiếng Việt',
       enLabel: 'English',
@@ -446,6 +472,7 @@ export const STRINGS = {
       processingSubtitle: 'Please wait a moment',
       processingTextSubtitle: 'Please wait a moment',
       processingImageSubtitle: 'Please wait a moment',
+      processingVideoSubtitle: 'Analyzing video & creating content',
       maxDurationHint: (mins: number) => `Max ${mins} mins / recording`,
       rateLimitNotice: (sec: number) =>
         `Rate limit: please wait ${sec}s before your next AI request.`,
@@ -466,6 +493,26 @@ export const STRINGS = {
       imageRequired: 'Please pick or capture an image with text first.',
       imageTooLarge:
         'Image exceeds the 5 MB limit. Please choose a smaller image.',
+      videoCardTitle: 'Upload Video from Device',
+      videoCardHint: (maxMins: number) =>
+        `Supports MP4, MOV, WebM (up to 25 MB, ${maxMins} mins). AI extracts the content and writes both outputs.`,
+      pickVideoBtn: 'Choose Video from Library',
+      changeVideoBtn: 'Change Video',
+      removeVideoBtn: 'Remove',
+      generateFromVideoBtn: 'Analyze Video & Generate',
+      videoRequired: 'Please choose a video from your device first.',
+      videoTooLarge:
+        'Video exceeds the 25 MB limit. Please choose a shorter or smaller clip.',
+      videoTooLong: (maxMins: number) =>
+        `Video exceeds the ${maxMins}-minute limit for your current plan. Please choose a shorter clip.`,
+      videoUnsupportedFormat:
+        'Unsupported video format. Please upload an MP4, MOV, M4V, or WebM video.',
+      videoPermissionTitle: 'Photo & Video Library Access Denied',
+      videoPermissionBody:
+        'Please allow Toorex to access your Photo Library in Device Settings to select and upload a video.',
+      videoFileFallbackName: 'Selected video',
+      videoDurationLabel: 'Duration',
+      videoSizeLabel: 'Size',
       photoPermissionTitle: 'Photo Library Access Denied',
       photoPermissionBody:
         'Please allow Toorex to access your Photo Library in Device Settings to select an image.',
@@ -503,8 +550,10 @@ export const STRINGS = {
       transcriptTitle: 'Voice Transcript',
       transcriptTitleText: 'Source Text Input',
       transcriptTitleImage: 'Extracted Image Text (OCR)',
+      transcriptTitleVideo: 'Extracted Video Content',
       badgeText: 'TEXT',
       badgeImage: 'IMAGE',
+      badgeVideo: 'VIDEO',
       copyBtn: 'Copy',
       copiedBtn: 'Copied!',
       listenBtn: 'Listen',
@@ -546,6 +595,7 @@ export const STRINGS = {
       typeAudio: 'Audio',
       typeText: 'Text',
       typeImage: 'Image',
+      typeVideo: 'Video',
       copyScript: 'Copy Script',
       copyPost: 'Copy Post',
       listenAudio: 'Listen Audio',

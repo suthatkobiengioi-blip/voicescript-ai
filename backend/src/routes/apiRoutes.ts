@@ -4,11 +4,13 @@ import multer from 'multer';
 import { z } from 'zod';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  ALLOWED_VIDEO_MIME_TYPES,
   AppConfig,
   MAX_AUDIO_FILE_BYTES,
   MAX_IMAGE_FILE_BYTES,
   MAX_TEXT_INPUT_CHARS,
   MAX_TTS_TEXT_CHARS,
+  MAX_VIDEO_FILE_BYTES,
   PLAN_POLICIES
 } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
@@ -64,6 +66,36 @@ const imageUpload = multer({
   }
 });
 
+const videoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_VIDEO_FILE_BYTES,
+    files: 1
+  }
+});
+
+function resolveUploadedVideoMimeType(
+  rawMimeType?: string,
+  originalName?: string
+): string | null {
+  const cleanMime = (rawMimeType || '').split(';')[0].trim().toLowerCase();
+  if (ALLOWED_VIDEO_MIME_TYPES.has(cleanMime)) {
+    return cleanMime === 'video/x-m4v' ? 'video/mp4' : cleanMime;
+  }
+
+  // Only sniff extension when the client sends generic octet-stream
+  if (!cleanMime || cleanMime === 'application/octet-stream') {
+    const ext = (originalName || '').split('.').pop()?.trim().toLowerCase();
+    if (ext === 'mp4' || ext === 'm4v') return 'video/mp4';
+    if (ext === 'mov') return 'video/quicktime';
+    if (ext === 'webm') return 'video/webm';
+    if (ext === '3gp' || ext === '3gpp') return 'video/3gpp';
+    if (ext === 'mpeg' || ext === 'mpg') return 'video/mpeg';
+  }
+
+  return null;
+}
+
 const localSessionSchema = z.object({
   email: z.string().email(),
   displayName: z.string().min(1).max(80).optional()
@@ -80,6 +112,12 @@ const contentBodySchema = z.object({
   outputLanguage: z.enum(['vi', 'en']).default('vi'),
   writingStyle: z.enum(WRITING_STYLES).default(DEFAULT_WRITING_STYLE),
   text: z.string().optional()
+});
+
+const videoBodySchema = z.object({
+  outputLanguage: z.enum(['vi', 'en']).default('vi'),
+  writingStyle: z.enum(WRITING_STYLES).default(DEFAULT_WRITING_STYLE),
+  durationSeconds: z.coerce.number().min(0).optional()
 });
 
 const ttsBodySchema = z.object({
@@ -681,6 +719,169 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
               'Không thể xử lý nội dung bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
             messageEn:
               'AI processing failed. Your monthly quota was not charged; please try again.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * Video upload-to-script endpoint:
+   * - Accepts multipart/form-data (`video` file: MP4, MOV, WebM, M4V, 3GP, MPEG; max 25 MB)
+   * - Returns explicit HTTP 413 (FILE_TOO_LARGE), 415 (UNSUPPORTED_MEDIA_TYPE), 400 (INVALID_INPUT / DURATION_EXCEEDED)
+   * - Enforces the same Rate Limit, monthly Free/Pro quotas, plan duration limits, and ADMIN_TEST_EMAILS bypass
+   * - Extracts dialogue & visual context via Vertex AI Gemini Flash and saves with `inputType: 'video'`
+   */
+  router.post(
+    '/video/process',
+    rateLimiter.middleware(),
+    (req: Request, res: Response, next) => {
+      videoUpload.single('video')(req, res, (err: unknown) => {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message:
+                'Tệp video vượt quá giới hạn 25 MB. Vui lòng chọn video ngắn hơn hoặc dung lượng nhỏ hơn.',
+              messageEn:
+                'Video file exceeds the 25 MB limit. Please choose a shorter or smaller video.'
+            }
+          });
+          return;
+        }
+        if (err) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'Không thể đọc tệp video tải lên.',
+              messageEn: 'Failed to read uploaded video file.'
+            }
+          });
+          return;
+        }
+        next();
+      });
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = videoBodySchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Ngôn ngữ đầu ra (vi/en), phong cách viết hoặc thời lượng video không hợp lệ.',
+            messageEn:
+              'Invalid outputLanguage (vi or en), writingStyle, or durationSeconds.'
+          }
+        });
+        return;
+      }
+
+      const videoFile = req.file;
+      if (!videoFile || videoFile.buffer.length === 0) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Vui lòng chọn một tệp video để tải lên.',
+            messageEn: 'Please upload a video file.'
+          }
+        });
+        return;
+      }
+
+      const resolvedVideoMime = resolveUploadedVideoMimeType(
+        videoFile.mimetype,
+        videoFile.originalname
+      );
+      if (!resolvedVideoMime) {
+        res.status(415).json({
+          error: {
+            code: 'UNSUPPORTED_MEDIA_TYPE',
+            message:
+              'Định dạng video không được hỗ trợ. Vui lòng chọn tệp MP4, MOV, M4V hoặc WebM.',
+            messageEn:
+              'Unsupported video format. Please upload an MP4, MOV, M4V, or WebM video.'
+          }
+        });
+        return;
+      }
+
+      const outputLanguage: OutputLanguage = parsed.data.outputLanguage;
+      const writingStyle: WritingStyle = parsed.data.writingStyle;
+      const durationSeconds = Math.max(
+        0,
+        Math.round(parsed.data.durationSeconds ?? 0)
+      );
+
+      let reservedMonthKey: string | null = null;
+
+      try {
+        const reservation =
+          durationSeconds > 0
+            ? await quotaService.reserveQuota(user, durationSeconds)
+            : await quotaService.reserveContentQuota(user);
+        reservedMonthKey = reservation.monthKey;
+
+        if (!geminiService.generateFromVideo) {
+          throw new Error('Gemini video processing service is not configured.');
+        }
+
+        const aiResult = await geminiService.generateFromVideo({
+          videoBuffer: videoFile.buffer,
+          mimeType: resolvedVideoMime,
+          fileName: videoFile.originalname,
+          outputLanguage,
+          writingStyle,
+          durationSeconds
+        });
+
+        const item: GeneratedScriptItem = {
+          id: `scr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          uid: user.uid,
+          inputType: 'video',
+          outputLanguage,
+          writingStyle,
+          durationSeconds,
+          transcript: aiResult.transcript,
+          videoScript60s: aiResult.videoScript60s,
+          socialPost: aiResult.socialPost,
+          modelUsed: aiResult.modelUsed,
+          createdAt: new Date().toISOString()
+        };
+
+        await storage.saveScript(item);
+
+        res.status(200).json({
+          script: item,
+          quota: reservation.snapshot
+        });
+      } catch (err: unknown) {
+        if (err instanceof QuotaError) {
+          res.status(err.statusCode).json({
+            error: {
+              code: err.code,
+              message: err.messageVi,
+              messageEn: err.messageEn,
+              details: err.details
+            }
+          });
+          return;
+        }
+
+        console.error('[VoiceScript AI Backend] /video/process error:', err);
+
+        if (reservedMonthKey) {
+          await quotaService.releaseQuota(user.uid, reservedMonthKey);
+        }
+
+        res.status(502).json({
+          error: {
+            code: 'AI_PROCESSING_FAILED',
+            message:
+              'Không thể xử lý video bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
+            messageEn:
+              'AI video processing failed. Your monthly quota was not charged; please try again.'
           }
         });
       }

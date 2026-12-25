@@ -227,12 +227,13 @@ export class VoiceScriptApiClient {
   private uploadMultipartViaXhr<T>(
     url: string,
     formData: FormData,
-    onUploadProgress?: (loaded: number, total: number) => void
+    onUploadProgress?: (loaded: number, total: number) => void,
+    timeoutMs = 90_000
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url);
-      xhr.timeout = 90_000;
+      xhr.timeout = timeoutMs;
       xhr.setRequestHeader('Accept', 'application/json');
       if (this.token) {
         xhr.setRequestHeader('Authorization', `Bearer ${this.token}`);
@@ -470,6 +471,107 @@ export class VoiceScriptApiClient {
         endpoint,
         formData,
         params.onUploadProgress
+      );
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: this.authHeaders(),
+      body: formData
+    });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async processVideoContent(params: {
+    videoUri: string;
+    mimeType?: string | null;
+    fileName?: string | null;
+    durationSeconds?: number;
+    outputLanguage: OutputLanguage;
+    writingStyle?: WritingStyle;
+    onUploadProgress?: (loaded: number, total: number) => void;
+  }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+    const endpoint = `${this.baseUrl}/api/video/process`;
+    const formData = new FormData();
+    formData.append('outputLanguage', params.outputLanguage);
+    if (params.writingStyle) {
+      formData.append('writingStyle', params.writingStyle);
+    }
+    if (
+      typeof params.durationSeconds === 'number' &&
+      params.durationSeconds > 0
+    ) {
+      formData.append(
+        'durationSeconds',
+        String(Math.max(1, Math.round(params.durationSeconds)))
+      );
+    }
+
+    const cleanUri = params.videoUri.trim();
+    const withoutQuery = cleanUri.split('?')[0];
+    const extCandidate = withoutQuery.includes('.')
+      ? withoutQuery.split('.').pop()?.toLowerCase()
+      : undefined;
+
+    const rawMime = (params.mimeType || '').split(';')[0].trim().toLowerCase();
+    let resolvedMime = 'video/mp4';
+    if (
+      rawMime === 'video/mp4' ||
+      rawMime === 'video/quicktime' ||
+      rawMime === 'video/webm' ||
+      rawMime === 'video/3gpp' ||
+      rawMime === 'video/mpeg'
+    ) {
+      resolvedMime = rawMime;
+    } else if (rawMime === 'video/x-m4v') {
+      resolvedMime = 'video/mp4';
+    } else if (extCandidate === 'mov') {
+      resolvedMime = 'video/quicktime';
+    } else if (extCandidate === 'webm') {
+      resolvedMime = 'video/webm';
+    } else if (extCandidate === '3gp' || extCandidate === '3gpp') {
+      resolvedMime = 'video/3gpp';
+    }
+
+    const extension =
+      resolvedMime === 'video/quicktime'
+        ? 'mov'
+        : resolvedMime === 'video/webm'
+          ? 'webm'
+          : 'mp4';
+    const fileName = params.fileName?.trim() || `video.${extension}`;
+
+    // Web browsers return blob: or data: URIs from expo-image-picker
+    if (cleanUri.startsWith('blob:') || cleanUri.startsWith('data:')) {
+      const blobRes = await fetch(cleanUri);
+      const videoBlob = await blobRes.blob();
+      formData.append('video', videoBlob, fileName);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: this.authHeaders(),
+        body: formData
+      });
+      return this.parseJsonOrThrow(res);
+    }
+
+    const normalizedUri = cleanUri.startsWith('/')
+      ? `file://${cleanUri}`
+      : cleanUri;
+
+    formData.append('video', {
+      uri: normalizedUri,
+      name: fileName,
+      type: resolvedMime
+    } as unknown as Blob);
+
+    // Must use XMLHttpRequest on Expo SDK 58 native to stream local file:// videos
+    // and report live upload progress cleanly on iOS and Android.
+    if (typeof XMLHttpRequest !== 'undefined') {
+      return this.uploadMultipartViaXhr(
+        endpoint,
+        formData,
+        params.onUploadProgress,
+        180_000
       );
     }
 

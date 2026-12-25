@@ -37,6 +37,12 @@ import {
   shouldAutoStopRecording,
   shouldShowHomeQuotaBanner
 } from '../services/quotaHelpers';
+import {
+  formatVideoFileSize,
+  normalizeVideoDurationSeconds,
+  resolveVideoDisplayName,
+  validateSelectedVideo
+} from '../services/videoUploadHelpers';
 import { WRITING_STYLE_OPTIONS } from '../services/writingStyleHelpers';
 import {
   ContentInputType,
@@ -57,6 +63,14 @@ interface SelectedImageAsset {
   mimeType?: string | null;
   fileName?: string | null;
   fileSize?: number | null;
+}
+
+interface SelectedVideoAsset {
+  uri: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  durationSeconds: number;
 }
 
 interface HomeScreenProps {
@@ -94,6 +108,9 @@ export function HomeScreen({
 
   const [rawText, setRawText] = useState('');
   const [selectedImage, setSelectedImage] = useState<SelectedImageAsset | null>(
+    null
+  );
+  const [selectedVideo, setSelectedVideo] = useState<SelectedVideoAsset | null>(
     null
   );
 
@@ -530,13 +547,139 @@ export function HomeScreen({
     }
   };
 
+  const handlePickVideoFromLibrary = async () => {
+    if (isProcessing) return;
+    setErrorBanner(null);
+
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showPermissionAlert(
+          t.home.videoPermissionTitle,
+          t.home.videoPermissionBody
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        allowsEditing: false,
+        videoExportPreset: ImagePicker.VideoExportPreset.MediumQuality
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      const durationSeconds = normalizeVideoDurationSeconds(asset.duration);
+      const validation = validateSelectedVideo({
+        fileSize: asset.fileSize,
+        durationSeconds,
+        maxDurationSeconds: quota.maxDurationSeconds,
+        mimeType: asset.mimeType,
+        fileName: asset.fileName,
+        uri: asset.uri
+      });
+
+      if (!validation.valid) {
+        if (validation.reason === 'too_large') {
+          setErrorBanner(t.home.videoTooLarge);
+        } else if (validation.reason === 'too_long') {
+          setErrorBanner(
+            t.home.videoTooLong(Math.round(quota.maxDurationSeconds / 60))
+          );
+        } else {
+          setErrorBanner(t.home.videoUnsupportedFormat);
+        }
+        return;
+      }
+
+      setErrorBanner(null);
+      setSelectedVideo({
+        uri: asset.uri,
+        mimeType: asset.mimeType,
+        fileName: asset.fileName,
+        fileSize: asset.fileSize,
+        durationSeconds
+      });
+    } catch (err: unknown) {
+      handleApiError(
+        err,
+        'Không thể mở thư viện video',
+        'Could not open Video Library'
+      );
+    }
+  };
+
+  const handleSubmitVideo = async () => {
+    if (!checkPreSubmitGuards()) return;
+
+    if (!selectedVideo) {
+      setErrorBanner(t.home.videoRequired);
+      return;
+    }
+
+    const validation = validateSelectedVideo({
+      fileSize: selectedVideo.fileSize,
+      durationSeconds: selectedVideo.durationSeconds,
+      maxDurationSeconds: quota.maxDurationSeconds,
+      mimeType: selectedVideo.mimeType,
+      fileName: selectedVideo.fileName,
+      uri: selectedVideo.uri
+    });
+    if (!validation.valid) {
+      if (validation.reason === 'too_large') {
+        setErrorBanner(t.home.videoTooLarge);
+      } else if (validation.reason === 'too_long') {
+        setErrorBanner(
+          t.home.videoTooLong(Math.round(quota.maxDurationSeconds / 60))
+        );
+      } else {
+        setErrorBanner(t.home.videoUnsupportedFormat);
+      }
+      return;
+    }
+
+    setIsProcessing(true);
+    setErrorBanner(null);
+    startProcessingProgress();
+
+    try {
+      const response = await api.processVideoContent({
+        videoUri: selectedVideo.uri,
+        mimeType: selectedVideo.mimeType,
+        fileName: selectedVideo.fileName,
+        durationSeconds: selectedVideo.durationSeconds,
+        outputLanguage,
+        writingStyle,
+        onUploadProgress: handleUploadProgress
+      });
+      await completeProcessingProgress();
+      setSelectedVideo(null);
+      onResultReady(response.script, response.quota);
+    } catch (err: unknown) {
+      resetProcessingProgress();
+      handleApiError(
+        err,
+        'Không thể phân tích video hoặc kết nối máy chủ AI. Vui lòng thử lại',
+        'Could not process video or reach AI server. Please try again'
+      );
+    } finally {
+      resetProcessingProgress();
+      setIsProcessing(false);
+    }
+  };
+
   const maxMinutes = Math.round(quota.maxDurationSeconds / 60);
   const processingSubtitle =
-    inputMode === 'text'
-      ? t.home.processingTextSubtitle
-      : inputMode === 'image'
-        ? t.home.processingImageSubtitle
-        : t.home.processingSubtitle;
+    inputMode === 'video'
+      ? t.home.processingVideoSubtitle
+      : inputMode === 'text'
+        ? t.home.processingTextSubtitle
+        : inputMode === 'image'
+          ? t.home.processingImageSubtitle
+          : t.home.processingSubtitle;
 
   const isFreeExhausted = quota.isExhausted && quota.plan === 'free';
 
@@ -581,7 +724,7 @@ export function HomeScreen({
           />
         ) : null}
 
-        {/* 3-mode input switcher: Record | Text | Image */}
+        {/* 4-mode input switcher: Record | Text | Image | Video */}
         <View style={styles.modeBar}>
           {(
             [
@@ -599,6 +742,11 @@ export function HomeScreen({
                 key: 'image' as ContentInputType,
                 label: t.home.modeImage,
                 icon: 'image-outline' as const
+              },
+              {
+                key: 'video' as ContentInputType,
+                label: t.home.modeVideo,
+                icon: 'videocam-outline' as const
               }
             ] as const
           ).map((tab) => {
@@ -614,7 +762,7 @@ export function HomeScreen({
               >
                 <Ionicons
                   name={tab.icon}
-                  size={16}
+                  size={14}
                   color={active ? THEME.white : THEME.textSecondary}
                 />
                 <Text
@@ -623,6 +771,9 @@ export function HomeScreen({
                     active && styles.modeTabTextActive
                   ]}
                   numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  ellipsizeMode="clip"
                 >
                   {tab.label}
                 </Text>
@@ -932,6 +1083,153 @@ export function HomeScreen({
           </View>
         ) : null}
 
+        {inputMode === 'video' ? (
+          <View style={styles.inputCard}>
+            <Text style={styles.inputCardTitle}>{t.home.videoCardTitle}</Text>
+            <Text style={styles.inputCardHint}>
+              {t.home.videoCardHint(maxMinutes)}
+            </Text>
+
+            {selectedVideo ? (
+              <View style={styles.videoPreviewCard}>
+                <View style={styles.videoPreviewHeader}>
+                  <View style={styles.videoIconBox}>
+                    <Ionicons
+                      name="videocam"
+                      size={22}
+                      color={THEME.primary}
+                    />
+                  </View>
+                  <View style={styles.videoMetaCol}>
+                    <Text
+                      style={styles.videoFileName}
+                      numberOfLines={1}
+                      ellipsizeMode="middle"
+                    >
+                      {resolveVideoDisplayName(
+                        selectedVideo.fileName,
+                        selectedVideo.uri,
+                        t.home.videoFileFallbackName
+                      )}
+                    </Text>
+                    <View style={styles.videoMetaPills}>
+                      {selectedVideo.durationSeconds > 0 ? (
+                        <View style={styles.videoMetaPill}>
+                          <Ionicons
+                            name="time-outline"
+                            size={12}
+                            color={THEME.primaryText}
+                          />
+                          <Text style={styles.videoMetaPillText}>
+                            {t.home.videoDurationLabel}:{' '}
+                            {formatSeconds(selectedVideo.durationSeconds)}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {formatVideoFileSize(selectedVideo.fileSize) ? (
+                        <View style={styles.videoMetaPill}>
+                          <Ionicons
+                            name="cloud-upload-outline"
+                            size={12}
+                            color={THEME.primaryText}
+                          />
+                          <Text style={styles.videoMetaPillText}>
+                            {t.home.videoSizeLabel}:{' '}
+                            {formatVideoFileSize(selectedVideo.fileSize)}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.videoActionsRow}>
+                  <TouchableOpacity
+                    style={styles.videoSecondaryBtn}
+                    onPress={handlePickVideoFromLibrary}
+                    disabled={isProcessing}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons
+                      name="swap-horizontal-outline"
+                      size={15}
+                      color={THEME.primary}
+                    />
+                    <Text
+                      style={styles.videoSecondaryBtnText}
+                      numberOfLines={1}
+                    >
+                      {t.home.changeVideoBtn}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.videoRemoveBtn}
+                    onPress={() => {
+                      setSelectedVideo(null);
+                      setErrorBanner(null);
+                    }}
+                    disabled={isProcessing}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={15}
+                      color={THEME.danger}
+                    />
+                    <Text style={styles.videoRemoveBtnText} numberOfLines={1}>
+                      {t.home.removeVideoBtn}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.videoUploadDropzone}
+                onPress={handlePickVideoFromLibrary}
+                disabled={isProcessing}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+              >
+                <View style={styles.videoUploadCircle}>
+                  <Ionicons
+                    name="cloud-upload-outline"
+                    size={26}
+                    color={THEME.primary}
+                  />
+                </View>
+                <Text style={styles.videoUploadTitle}>
+                  {t.home.pickVideoBtn}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {isProcessing ? (
+              renderInlineProgressCard()
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.primaryActionBtn,
+                  !selectedVideo &&
+                    !isFreeExhausted &&
+                    styles.primaryActionBtnMuted,
+                  rateLimitCountdown > 0 && styles.primaryActionBtnDisabled
+                ]}
+                onPress={handleSubmitVideo}
+                disabled={isProcessing}
+                accessibilityRole="button"
+              >
+                <Ionicons name="sparkles" size={18} color={THEME.white} />
+                <Text style={styles.primaryActionText}>
+                  {isFreeExhausted
+                    ? t.home.quotaExhaustedCta
+                    : t.home.generateFromVideoBtn}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : null}
+
         {rateLimitCountdown > 0 && (
           <View style={styles.rateLimitBox}>
             <Ionicons name="time-outline" size={16} color={THEME.warning} />
@@ -977,17 +1275,17 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: THEME.border,
-    padding: 4,
-    gap: 4
+    padding: 3,
+    gap: 3
   },
   modeTab: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 3,
     paddingVertical: 8,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     borderRadius: 10
   },
   modeTabActive: {
@@ -995,12 +1293,135 @@ const styles = StyleSheet.create({
   },
   modeTabText: {
     color: THEME.textSecondary,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     flexShrink: 1
   },
   modeTabTextActive: {
     color: THEME.white
+  },
+  videoUploadDropzone: {
+    backgroundColor: THEME.primarySoft,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: THEME.primarySoftBorder,
+    borderRadius: 14,
+    paddingVertical: 22,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10
+  },
+  videoUploadCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.primarySoftBorder,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  videoUploadTitle: {
+    color: THEME.primaryText,
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center'
+  },
+  videoPreviewCard: {
+    backgroundColor: THEME.surfaceElevated,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    padding: 12,
+    gap: 10
+  },
+  videoPreviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10
+  },
+  videoIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: THEME.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.primarySoftBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  videoMetaCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 5
+  },
+  videoFileName: {
+    color: THEME.textPrimary,
+    fontSize: 14,
+    fontWeight: '700'
+  },
+  videoMetaPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6
+  },
+  videoMetaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: THEME.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.primarySoftBorder,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3
+  },
+  videoMetaPillText: {
+    color: THEME.primaryText,
+    fontSize: 11,
+    fontWeight: '600'
+  },
+  videoActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  videoSecondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.primarySoftBorder,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10
+  },
+  videoSecondaryBtnText: {
+    color: THEME.primaryText,
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  videoRemoveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: THEME.dangerSoft,
+    borderWidth: 1,
+    borderColor: THEME.dangerSoftBorder,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12
+  },
+  videoRemoveBtnText: {
+    color: THEME.dangerText,
+    fontSize: 12,
+    fontWeight: '700'
   },
   langCard: {
     backgroundColor: THEME.surface,

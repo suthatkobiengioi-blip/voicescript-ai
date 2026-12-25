@@ -1,7 +1,7 @@
 export type PlanTier = 'free' | 'pro' | 'unlimited';
 export type OutputLanguage = 'vi' | 'en';
 export type UiLanguage = 'vi' | 'en';
-export type ContentInputType = 'audio' | 'text' | 'image';
+export type ContentInputType = 'audio' | 'text' | 'image' | 'video';
 export type WritingStyle =
   | 'natural'
   | 'professional'

@@ -333,16 +333,25 @@ export function ResultScreen({
       ? t.result.badgeText
       : script.inputType === 'image'
         ? t.result.badgeImage
-        : formatSeconds(script.durationSeconds);
+        : script.inputType === 'video'
+          ? script.durationSeconds > 0
+            ? `${t.result.badgeVideo} • ${formatSeconds(script.durationSeconds)}`
+            : t.result.badgeVideo
+          : formatSeconds(script.durationSeconds);
 
   const transcriptHeading =
-    script.inputType === 'image'
-      ? t.result.transcriptTitleImage
-      : script.inputType === 'text'
-        ? t.result.transcriptTitleText
-        : t.result.transcriptTitle;
+    script.inputType === 'video'
+      ? t.result.transcriptTitleVideo
+      : script.inputType === 'image'
+        ? t.result.transcriptTitleImage
+        : script.inputType === 'text'
+          ? t.result.transcriptTitleText
+          : t.result.transcriptTitle;
 
-  const isNonAudio = script.inputType === 'text' || script.inputType === 'image';
+  const isNonAudio =
+    script.inputType === 'text' ||
+    script.inputType === 'image' ||
+    script.inputType === 'video';
 
   return (
     <View style={styles.container}>

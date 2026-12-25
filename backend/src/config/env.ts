@@ -7,6 +7,8 @@ export const FALLBACK_GEMINI_TTS_MODEL = 'gemini-2.5-flash-lite-preview-tts';
 export const RATE_LIMIT_WINDOW_MS = 60_000; // 1 AI request per minute per account
 export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB hard upload ceiling
 export const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024; // 5 MB hard image upload ceiling
+export const MAX_VIDEO_FILE_BYTES = 25 * 1024 * 1024; // 25 MB hard video upload ceiling (safe under Cloud Run 32 MiB)
+export const MAX_VIDEO_INLINE_BYTES = 14 * 1024 * 1024; // 14 MB direct inline multimodal ceiling for Vertex AI
 export const MAX_TEXT_INPUT_CHARS = 8000;
 export const MAX_TTS_TEXT_CHARS = 3000; // Safe ceiling per Cloud TTS synthesis request
 export const TTS_RATE_LIMIT_WINDOW_MS = 60_000; // 1-minute sliding window for uncached TTS calls
@@ -18,6 +20,14 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp'
+]);
+export const ALLOWED_VIDEO_MIME_TYPES = new Set([
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+  'video/x-m4v',
+  'video/3gpp',
+  'video/mpeg'
 ]);
 export const UNLIMITED_QUOTA_LIMIT = 999_999;
 export const UNLIMITED_MAX_DURATION_SECONDS = 600; // 10 minutes for admin/test accounts

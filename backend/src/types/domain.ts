@@ -1,7 +1,7 @@
 export type PlanTier = 'free' | 'pro' | 'unlimited';
 
 export type OutputLanguage = 'vi' | 'en';
-export type ContentInputType = 'audio' | 'text' | 'image';
+export type ContentInputType = 'audio' | 'text' | 'image' | 'video';
 
 export const WRITING_STYLES = [
   'natural',
@@ -148,6 +148,7 @@ export type ApiErrorCode =
   | 'EMAIL_OTP_LOCKED'
   | 'EMAIL_OTP_RATE_LIMITED'
   | 'FILE_TOO_LARGE'
+  | 'UNSUPPORTED_MEDIA_TYPE'
   | 'DURATION_EXCEEDED'
   | 'QUOTA_EXCEEDED'
   | 'RATE_LIMITED'

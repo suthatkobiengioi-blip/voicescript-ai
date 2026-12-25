@@ -268,10 +268,18 @@ export function HistoryDetailModal({
       ? { icon: 'document-text-outline' as const, label: t.history.typeText }
       : item.inputType === 'image'
         ? { icon: 'image-outline' as const, label: t.history.typeImage }
-        : {
-            icon: 'mic-outline' as const,
-            label: `${t.history.typeAudio} ${formatSeconds(item.durationSeconds)}`
-          };
+        : item.inputType === 'video'
+          ? {
+              icon: 'videocam-outline' as const,
+              label:
+                item.durationSeconds > 0
+                  ? `${t.history.typeVideo} ${formatSeconds(item.durationSeconds)}`
+                  : t.history.typeVideo
+            }
+          : {
+              icon: 'mic-outline' as const,
+              label: `${t.history.typeAudio} ${formatSeconds(item.durationSeconds)}`
+            };
 
   const activeGenderLabel =
     voicePreference.gender === 'male'

@@ -1,5 +1,10 @@
+import { execFile } from 'node:child_process';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import { GoogleGenAI, Type } from '@google/genai';
-import { AppConfig } from '../config/env';
+import { AppConfig, MAX_VIDEO_INLINE_BYTES } from '../config/env';
 import {
   AiGenerationResult,
   DEFAULT_WRITING_STYLE,
@@ -7,6 +12,9 @@ import {
   WRITING_STYLES,
   WritingStyle
 } from '../types/domain';
+import { resolveFfmpegBinaryPath } from './ttsVideoService';
+
+const execFileAsync = promisify(execFile);
 
 export interface ProcessAudioInput {
   audioBuffer?: Buffer;
@@ -30,10 +38,20 @@ export interface ProcessImageInput {
   writingStyle?: WritingStyle;
 }
 
+export interface ProcessVideoInput {
+  videoBuffer: Buffer;
+  mimeType: string;
+  fileName?: string;
+  outputLanguage: OutputLanguage;
+  writingStyle?: WritingStyle;
+  durationSeconds?: number;
+}
+
 export interface GeminiGenerator {
   generateFromAudio(input: ProcessAudioInput): Promise<AiGenerationResult>;
   generateFromText?(input: ProcessTextInput): Promise<AiGenerationResult>;
   generateFromImage?(input: ProcessImageInput): Promise<AiGenerationResult>;
+  generateFromVideo?(input: ProcessVideoInput): Promise<AiGenerationResult>;
 }
 
 export const META_POLICY_SYSTEM_INSTRUCTION = [
@@ -228,7 +246,7 @@ export function buildWritingStyleInstruction(
 
 export function buildContentSystemPrompt(
   outputLanguage: OutputLanguage,
-  sourceKind: 'audio' | 'text' | 'image',
+  sourceKind: 'audio' | 'text' | 'image' | 'video',
   writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
 ): string {
   const safeStyle = resolveWritingStyle(writingStyle);
@@ -248,18 +266,22 @@ export function buildContentSystemPrompt(
       : 'Apply the tone, vocabulary, and sentence rhythm of the selected writing style consistently across BOTH "videoScript60s" (Hook | Main Body | Soft Closing) and "socialPost" (2 distinct paragraphs).';
 
   const sourceInstruction =
-    sourceKind === 'image'
-      ? 'Carefully read and extract (OCR) all visible text and key ideas from the provided image.'
-      : sourceKind === 'text'
-        ? 'Read the user raw notes/text carefully and preserve all key facts and core ideas.'
-        : 'Listen carefully to the user voice recording and transcribe the core message accurately.';
+    sourceKind === 'video'
+      ? 'Watch and listen carefully to the uploaded video (both spoken dialogue/audio and any visible on-screen text or key visual moments) and extract the core message accurately.'
+      : sourceKind === 'image'
+        ? 'Carefully read and extract (OCR) all visible text and key ideas from the provided image.'
+        : sourceKind === 'text'
+          ? 'Read the user raw notes/text carefully and preserve all key facts and core ideas.'
+          : 'Listen carefully to the user voice recording and transcribe the core message accurately.';
 
   const transcriptDesc =
-    sourceKind === 'image'
-      ? '1. "transcript": accurate OCR text extracted from the image (cleaned into readable sentences).'
-      : sourceKind === 'text'
-        ? '1. "transcript": faithful cleaned summary of the user text input.'
-        : '1. "transcript": faithful cleaned transcript of what the speaker said.';
+    sourceKind === 'video'
+      ? '1. "transcript": faithful cleaned transcript and key on-screen highlights extracted from the uploaded video.'
+      : sourceKind === 'image'
+        ? '1. "transcript": accurate OCR text extracted from the image (cleaned into readable sentences).'
+        : sourceKind === 'text'
+          ? '1. "transcript": faithful cleaned summary of the user text input.'
+          : '1. "transcript": faithful cleaned transcript of what the speaker said.';
 
   const scriptClosingInstruction =
     outputLanguage === 'vi'
@@ -286,7 +308,7 @@ export function buildContentSystemPrompt(
 
 /**
  * Gemini Flash service running exclusively on the Google Cloud backend.
- * Uses Gemini Flash for low latency, OCR + multimodal audio/image understanding, and high margin.
+ * Uses Gemini Flash for low latency, OCR + multimodal audio/image/video understanding, and high margin.
  * NEVER exposes GEMINI_API_KEY to mobile clients.
  */
 export class GeminiFlashService implements GeminiGenerator {
@@ -310,7 +332,7 @@ export class GeminiFlashService implements GeminiGenerator {
 
   private buildPrompt(
     outputLanguage: OutputLanguage,
-    sourceKind: 'audio' | 'text' | 'image',
+    sourceKind: 'audio' | 'text' | 'image' | 'video',
     writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
   ): string {
     return buildContentSystemPrompt(outputLanguage, sourceKind, writingStyle);
@@ -626,6 +648,154 @@ export class GeminiFlashService implements GeminiGenerator {
           inlineData: {
             mimeType: input.mimeType,
             data: input.imageBuffer.toString('base64')
+          }
+        }
+      ],
+      input.outputLanguage,
+      writingStyle
+    );
+  }
+
+  private normalizeVideoMimeType(mimeType?: string): string {
+    const raw = (mimeType || '').split(';')[0].trim().toLowerCase();
+    if (!raw || raw === 'video/x-m4v' || raw === 'application/octet-stream') {
+      return 'video/mp4';
+    }
+    return raw;
+  }
+
+  /**
+   * When an uploaded video exceeds Vertex AI's direct inline size ceiling (14 MB),
+   * extracts a compact mono MP3 audio track via bundled ffmpeg (or a compact 360p 1fps
+   * silent MP4 fallback if the video has no audio stream) so processing succeeds reliably.
+   */
+  private async extractCompactMediaForLargeVideo(
+    videoBuffer: Buffer,
+    mimeType: string
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
+    const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'toorex-video-'));
+    const ext =
+      mimeType === 'video/quicktime'
+        ? 'mov'
+        : mimeType === 'video/webm'
+          ? 'webm'
+          : 'mp4';
+    const inputPath = path.join(tempDir, `input.${ext}`);
+    const audioOutPath = path.join(tempDir, 'extracted.mp3');
+    const compactVideoPath = path.join(tempDir, 'compact.mp4');
+    const ffmpegBin = resolveFfmpegBinaryPath();
+
+    try {
+      await fsp.writeFile(inputPath, videoBuffer);
+
+      // 1. Try fast audio extraction first (handles talking videos up to 25 MB in <1s)
+      try {
+        await execFileAsync(
+          ffmpegBin,
+          [
+            '-y',
+            '-i',
+            inputPath,
+            '-vn',
+            '-ac',
+            '1',
+            '-ar',
+            '16000',
+            '-b:a',
+            '48k',
+            '-f',
+            'mp3',
+            audioOutPath
+          ],
+          { timeout: 35_000, maxBuffer: 4 * 1024 * 1024 }
+        );
+        const audioBuf = await fsp.readFile(audioOutPath);
+        if (audioBuf.length > 256) {
+          return { buffer: audioBuf, mimeType: 'audio/mpeg' };
+        }
+      } catch {
+        // Video may have no audio track (e.g., silent screen recording); fall back to compact visual video
+      }
+
+      // 2. Fallback: compact 360p 1fps H.264 MP4 so Gemini can read on-screen text/visuals
+      await execFileAsync(
+        ffmpegBin,
+        [
+          '-y',
+          '-i',
+          inputPath,
+          '-an',
+          '-vf',
+          'scale=-2:360',
+          '-r',
+          '1',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-crf',
+          '32',
+          '-movflags',
+          '+faststart',
+          compactVideoPath
+        ],
+        { timeout: 45_000, maxBuffer: 4 * 1024 * 1024 }
+      );
+      const compactBuf = await fsp.readFile(compactVideoPath);
+      if (compactBuf.length > 0 && compactBuf.length <= MAX_VIDEO_INLINE_BYTES) {
+        return { buffer: compactBuf, mimeType: 'video/mp4' };
+      }
+      throw new Error('Could not compact large video within AI payload limits.');
+    } finally {
+      await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  async generateFromVideo(
+    input: ProcessVideoInput
+  ): Promise<AiGenerationResult> {
+    if (!input.videoBuffer || input.videoBuffer.length === 0) {
+      throw new Error('No video content provided for Gemini processing.');
+    }
+    const writingStyle = resolveWritingStyle(input.writingStyle);
+
+    if (this.config.aiMode === 'mock' || !this.client) {
+      const durationNote =
+        input.durationSeconds && input.durationSeconds > 0
+          ? `${Math.round(input.durationSeconds)}s`
+          : '';
+      const seedText =
+        input.outputLanguage === 'vi'
+          ? `Nội dung trích xuất từ video tải lên${durationNote ? ` (${durationNote})` : ''} với điểm nhấn chính sẵn sàng dựng thành kịch bản ngắn.`
+          : `Key dialogue and visual takeaways extracted from the uploaded video${durationNote ? ` (${durationNote})` : ''}.`;
+      return this.generateMockResult({
+        seedText,
+        outputLanguage: input.outputLanguage,
+        writingStyle
+      });
+    }
+
+    const normalizedMime = this.normalizeVideoMimeType(input.mimeType);
+    let mediaBuffer = input.videoBuffer;
+    let mediaMime = normalizedMime;
+
+    if (mediaBuffer.length > MAX_VIDEO_INLINE_BYTES) {
+      const compacted = await this.extractCompactMediaForLargeVideo(
+        mediaBuffer,
+        normalizedMime
+      );
+      mediaBuffer = compacted.buffer;
+      mediaMime = compacted.mimeType;
+    }
+
+    const prompt = this.buildPrompt(input.outputLanguage, 'video', writingStyle);
+    return this.runStructuredGeneration(
+      [
+        { text: prompt },
+        {
+          inlineData: {
+            mimeType: mediaMime,
+            data: mediaBuffer.toString('base64')
           }
         }
       ],

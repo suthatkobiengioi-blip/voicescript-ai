@@ -209,6 +209,12 @@ export function HistoryScreen({
         label: t.history.typeImage
       };
     }
+    if (item.inputType === 'video') {
+      return {
+        icon: 'videocam-outline' as const,
+        label: t.history.typeVideo
+      };
+    }
     return {
       icon: 'mic-outline' as const,
       label: t.history.typeAudio
@@ -222,7 +228,8 @@ export function HistoryScreen({
     { key: 'all', label: t.history.filterAll },
     { key: 'audio', label: t.history.typeAudio },
     { key: 'text', label: t.history.typeText },
-    { key: 'image', label: t.history.typeImage }
+    { key: 'image', label: t.history.typeImage },
+    { key: 'video', label: t.history.typeVideo }
   ];
 
   const langOptions: ReadonlyArray<{
