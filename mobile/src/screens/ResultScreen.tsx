@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
+import { DubbedVideoStatusCard } from '../components/DubbedVideoStatusCard';
 import { ProVoiceSelector } from '../components/ProVoiceSelector';
 import { SocialPostView } from '../components/SocialPostView';
 import { VideoScriptView } from '../components/VideoScriptView';
@@ -25,6 +26,7 @@ import {
 } from '../services/audioExportService';
 import { formatSeconds } from '../services/quotaHelpers';
 import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
+import { useDubbedVideoCreator } from '../services/useDubbedVideoCreator';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { getWritingStyleLabel } from '../services/writingStyleHelpers';
 import {
@@ -69,6 +71,15 @@ export function ResultScreen({
   >(null);
   const [savedToastVisible, setSavedToastVisible] = useState(false);
   const speech = useSpeechPlayer(api, { onProRequired: onOpenUpgrade });
+  const dubbedVideo = useDubbedVideoCreator({
+    api,
+    scriptId: script.id,
+    scriptText: script.videoScript60s,
+    outputLanguage: script.outputLanguage,
+    voicePreference,
+    uiLang,
+    onOpenUpgrade
+  });
 
   const isBusyExporting =
     savingPhotoSection !== null || exportingMp3Section !== null;
@@ -252,6 +263,40 @@ export function ResultScreen({
             <Ionicons name="stop" size={14} color={THEME.danger} />
             <Text style={styles.stopBtnText} numberOfLines={1}>
               {t.result.stopBtn}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {/* Create Video (merge original uploaded video + AI voiceover) right next to Listen Audio */}
+        {section === 'video' && script.inputType === 'video' ? (
+          <TouchableOpacity
+            style={[
+              styles.createVideoBtn,
+              dubbedVideo.isCreating && styles.downloadBtnLoading
+            ]}
+            onPress={() => void dubbedVideo.handleCreateVideo(false)}
+            disabled={dubbedVideo.isCreating}
+            accessibilityRole="button"
+            accessibilityLabel={t.result.createVideoBtn}
+          >
+            {dubbedVideo.isCreating ? (
+              <ActivityIndicator size="small" color={THEME.secondaryText} />
+            ) : (
+              <Ionicons
+                name="film-outline"
+                size={15}
+                color={THEME.secondaryText}
+              />
+            )}
+            <Text
+              style={styles.createVideoBtnText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              {dubbedVideo.isCreating
+                ? t.result.creatingVideoBtn
+                : t.result.createVideoBtn}
             </Text>
           </TouchableOpacity>
         ) : null}
@@ -442,6 +487,22 @@ export function ResultScreen({
             </TouchableOpacity>
           </View>
           {renderAudioControls('video', script.videoScript60s)}
+          {script.inputType === 'video' ? (
+            <DubbedVideoStatusCard
+              uiLang={uiLang}
+              stage={dubbedVideo.stage}
+              isCreating={dubbedVideo.isCreating}
+              dubbedVideo={dubbedVideo.dubbedVideo}
+              savingToPhotos={dubbedVideo.savingToPhotos}
+              savedToPhotos={dubbedVideo.savedToPhotos}
+              sharingVideo={dubbedVideo.sharingVideo}
+              onSaveToPhotos={() => void dubbedVideo.handleSaveToPhotos()}
+              onShareVideo={() => void dubbedVideo.handleShareVideo()}
+              onRecreateWithOtherVideo={() =>
+                void dubbedVideo.handleCreateVideo(true)
+              }
+            />
+          ) : null}
           <VideoScriptView
             scriptText={script.videoScript60s}
             outputLanguage={script.outputLanguage}
@@ -696,6 +757,22 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     flex: 1
+  },
+  createVideoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: THEME.secondarySoftStrong,
+    borderWidth: 1,
+    borderColor: THEME.secondaryBright,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10
+  },
+  createVideoBtnText: {
+    color: THEME.secondaryText,
+    fontSize: 12,
+    fontWeight: '700'
   },
   downloadBtn: {
     flexDirection: 'row',

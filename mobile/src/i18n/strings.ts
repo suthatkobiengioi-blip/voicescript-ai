@@ -183,6 +183,22 @@ export const STRINGS = {
         'Không thể chuẩn bị tệp audio lúc này (mất mạng hoặc máy chủ đang bận). Vui lòng thử lại sau.',
       downloadUnavailableBody:
         'Thiết bị này hiện không hỗ trợ bảng lưu hoặc chia sẻ tệp.',
+      createVideoBtn: 'Tạo Video',
+      creatingVideoBtn: 'Đang tạo Video...',
+      videoStagePicking: 'Chọn video gốc từ thư viện...',
+      videoStageTts: 'Bước 1/2: Đang tạo giọng đọc AI & tải video...',
+      videoStageMerging: 'Bước 2/2: Đang ghép giọng đọc vào video...',
+      videoReadyTitle: 'Video lồng tiếng AI đã sẵn sàng!',
+      videoReadySub: (sizeLabel: string) =>
+        `Tệp MP4 chuẩn iPhone (${sizeLabel}) — lưu thẳng vào Ảnh hoặc chia sẻ ngay.`,
+      saveDubbedToPhotosBtn: 'Lưu vào Ảnh',
+      savedDubbedBtn: 'Đã lưu Ảnh!',
+      shareDubbedVideoBtn: 'Chia sẻ',
+      recreateDubbedBtn: 'Đổi video gốc',
+      shareDubbedDialogTitle: 'Lưu hoặc chia sẻ Video lồng tiếng AI',
+      createVideoErrorTitle: 'Không thể tạo Video',
+      createVideoErrorBody:
+        'Không thể ghép giọng đọc AI vào video lúc này. Vui lòng kiểm tra mạng và thử lại sau.',
       recordNewBtn: 'Ghi âm bản mới',
       createNewBtn: 'Tạo nội dung mới'
     },
@@ -581,6 +597,22 @@ export const STRINGS = {
         'Unable to prepare the audio file right now (offline or server busy). Please try again shortly.',
       downloadUnavailableBody:
         'File saving and sharing is not available on this device.',
+      createVideoBtn: 'Create Video',
+      creatingVideoBtn: 'Creating Video...',
+      videoStagePicking: 'Choose source video from library...',
+      videoStageTts: 'Step 1/2: Generating AI voiceover & uploading video...',
+      videoStageMerging: 'Step 2/2: Merging AI voiceover into video...',
+      videoReadyTitle: 'AI voiceover video is ready!',
+      videoReadySub: (sizeLabel: string) =>
+        `iPhone-ready MP4 (${sizeLabel}) — save straight to Photos or share now.`,
+      saveDubbedToPhotosBtn: 'Save to Photos',
+      savedDubbedBtn: 'Saved!',
+      shareDubbedVideoBtn: 'Share',
+      recreateDubbedBtn: 'Use another video',
+      shareDubbedDialogTitle: 'Save or share AI voiceover video',
+      createVideoErrorTitle: 'Could not create Video',
+      createVideoErrorBody:
+        'Could not merge AI voiceover into the video right now. Please check your connection and try again.',
       recordNewBtn: 'Record Another',
       createNewBtn: 'Create Another'
     },

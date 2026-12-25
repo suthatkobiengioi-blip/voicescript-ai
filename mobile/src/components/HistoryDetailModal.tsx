@@ -25,6 +25,7 @@ import { formatLocalDateTime } from '../services/historyGrouping';
 import { formatSeconds } from '../services/quotaHelpers';
 import { formatSocialPostForCopy } from '../services/scriptFormatHelpers';
 import { TtsAudioSection } from '../services/speechHelpers';
+import { useDubbedVideoCreator } from '../services/useDubbedVideoCreator';
 import { useSpeechPlayer } from '../services/useSpeechPlayer';
 import { getWritingStyleLabel } from '../services/writingStyleHelpers';
 import {
@@ -33,6 +34,7 @@ import {
   UiLanguage,
   VoicePreference
 } from '../types/models';
+import { DubbedVideoStatusCard } from './DubbedVideoStatusCard';
 import { ProVoiceSelector } from './ProVoiceSelector';
 import { SocialPostView } from './SocialPostView';
 import { VideoScriptView } from './VideoScriptView';
@@ -53,8 +55,8 @@ interface HistoryDetailModalProps {
 /**
  * Full-detail slide-up sheet for a selected History record (Master–Detail pattern):
  * - Displays complete HOOK, NỘI DUNG CHÍNH, KẾT MỞ / SOFT CLOSING, and BÀI ĐĂNG MẠNG XÃ HỘI
- * - Full non-truncating action buttons: Copy Kịch bản, Copy Bài đăng, Nghe Audio,
- *   Lưu Ảnh (MP4) -> toorex-*.mp4 via MediaLibrary.Asset.create + LRU cache, MP3, Xóa
+ * - Full non-truncating action buttons: Copy Kịch bản, Copy Bài đăng, Nghe Audio, Tạo Video (for video records),
+ *   Tải MP4, Tải MP3, Xóa
  */
 export function HistoryDetailModal({
   visible,
@@ -77,16 +79,27 @@ export function HistoryDetailModal({
   const [voiceExpanded, setVoiceExpanded] = useState(false);
 
   const speech = useSpeechPlayer(api, { onProRequired: onOpenUpgrade });
+  const dubbedVideo = useDubbedVideoCreator({
+    api,
+    scriptId: item?.id ?? '',
+    scriptText: item?.videoScript60s ?? '',
+    outputLanguage: item?.outputLanguage ?? 'vi',
+    voicePreference,
+    uiLang,
+    onOpenUpgrade
+  });
   const isBusyExporting = savingKey !== null || exportingMp3Key !== null;
 
   const stopSpeech = speech.stop;
+  const resetDubbedVideo = dubbedVideo.reset;
 
   useEffect(() => {
     if (!visible) {
       void stopSpeech();
       setVoiceExpanded(false);
+      resetDubbedVideo();
     }
-  }, [visible, item?.id, stopSpeech]);
+  }, [visible, item?.id, stopSpeech, resetDubbedVideo]);
 
   if (!item) {
     return null;
@@ -515,6 +528,43 @@ export function HistoryDetailModal({
                       <Ionicons name="stop" size={14} color={THEME.danger} />
                     </TouchableOpacity>
                   ) : null}
+
+                  {item.inputType === 'video' ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.actionBtn,
+                        styles.createVideoBtn,
+                        dubbedVideo.isCreating && styles.createVideoBtnBusy
+                      ]}
+                      onPress={() => void dubbedVideo.handleCreateVideo(false)}
+                      disabled={dubbedVideo.isCreating}
+                      accessibilityRole="button"
+                      accessibilityLabel={t.result.createVideoBtn}
+                    >
+                      {dubbedVideo.isCreating ? (
+                        <ActivityIndicator
+                          size="small"
+                          color={THEME.secondaryText}
+                        />
+                      ) : (
+                        <Ionicons
+                          name="film-outline"
+                          size={15}
+                          color={THEME.secondaryText}
+                        />
+                      )}
+                      <Text
+                        style={styles.createVideoBtnText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                      >
+                        {dubbedVideo.isCreating
+                          ? t.result.creatingVideoBtn
+                          : t.result.createVideoBtn}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
 
                 <View style={styles.actionRow}>
@@ -602,6 +652,23 @@ export function HistoryDetailModal({
                   </TouchableOpacity>
                 </View>
               </View>
+
+              {item.inputType === 'video' ? (
+                <DubbedVideoStatusCard
+                  uiLang={uiLang}
+                  stage={dubbedVideo.stage}
+                  isCreating={dubbedVideo.isCreating}
+                  dubbedVideo={dubbedVideo.dubbedVideo}
+                  savingToPhotos={dubbedVideo.savingToPhotos}
+                  savedToPhotos={dubbedVideo.savedToPhotos}
+                  sharingVideo={dubbedVideo.sharingVideo}
+                  onSaveToPhotos={() => void dubbedVideo.handleSaveToPhotos()}
+                  onShareVideo={() => void dubbedVideo.handleShareVideo()}
+                  onRecreateWithOtherVideo={() =>
+                    void dubbedVideo.handleCreateVideo(true)
+                  }
+                />
+              ) : null}
             </View>
 
             {/* Section 2: Social Media Post */}
@@ -1022,6 +1089,19 @@ const styles = StyleSheet.create({
   audioBtnActive: {
     backgroundColor: THEME.primary,
     borderColor: THEME.primary
+  },
+  createVideoBtn: {
+    borderColor: THEME.secondaryBright,
+    backgroundColor: THEME.secondarySoftStrong
+  },
+  createVideoBtnBusy: {
+    opacity: 0.75
+  },
+  createVideoBtnText: {
+    color: THEME.secondaryText,
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1
   },
   stopBtn: {
     width: 40,

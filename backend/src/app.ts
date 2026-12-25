@@ -29,6 +29,10 @@ import {
   TtsVideoGenerator
 } from './services/ttsVideoService';
 import { TwoFactorService } from './services/twoFactorService';
+import {
+  FfmpegVideoVoiceoverService,
+  VideoVoiceoverRenderer
+} from './services/videoVoiceoverService';
 import { FirestoreStorageRepository } from './storage/firestoreStorage';
 import { MemoryStorageRepository } from './storage/memoryStorage';
 import { StorageRepository } from './storage/storageRepository';
@@ -39,6 +43,7 @@ export interface CreateAppOptions {
   geminiService?: GeminiGenerator;
   ttsService?: TtsGenerator;
   ttsVideoService?: TtsVideoGenerator;
+  videoVoiceoverService?: VideoVoiceoverRenderer;
   emailSender?: EmailOtpSender;
   nowFn?: () => Date;
   nowMsFn?: () => number;
@@ -56,6 +61,7 @@ export interface VoiceScriptAppBundle {
   ttsRateLimiter: TtsRateLimiter;
   ttsService: TtsGenerator;
   ttsVideoService: TtsVideoGenerator;
+  videoVoiceoverService: VideoVoiceoverRenderer;
   twoFactorService: TwoFactorService;
   emailVerificationService: EmailVerificationService;
 }
@@ -94,6 +100,8 @@ export function createVoiceScriptApp(
   const ttsVideoService =
     options.ttsVideoService ??
     new FfmpegTtsVideoService(config, options.nowMsFn);
+  const videoVoiceoverService =
+    options.videoVoiceoverService ?? new FfmpegVideoVoiceoverService(config);
   const twoFactorService = new TwoFactorService(
     config,
     storage,
@@ -172,6 +180,7 @@ export function createVoiceScriptApp(
       geminiService,
       ttsService,
       ttsVideoService,
+      videoVoiceoverService,
       accountService,
       twoFactorService,
       emailVerificationService
@@ -210,6 +219,7 @@ export function createVoiceScriptApp(
     ttsRateLimiter,
     ttsService,
     ttsVideoService,
+    videoVoiceoverService,
     twoFactorService,
     emailVerificationService
   };

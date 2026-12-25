@@ -37,6 +37,7 @@ import {
   shouldAutoStopRecording,
   shouldShowHomeQuotaBanner
 } from '../services/quotaHelpers';
+import { saveSourceVideoForScript } from '../services/sourceVideoStore';
 import {
   formatVideoFileSize,
   normalizeVideoDurationSeconds,
@@ -654,6 +655,11 @@ export function HomeScreen({
         outputLanguage,
         writingStyle,
         onUploadProgress: handleUploadProgress
+      });
+      await saveSourceVideoForScript(response.script.id, {
+        uri: selectedVideo.uri,
+        mimeType: selectedVideo.mimeType,
+        fileName: selectedVideo.fileName
       });
       await completeProcessingProgress();
       setSelectedVideo(null);

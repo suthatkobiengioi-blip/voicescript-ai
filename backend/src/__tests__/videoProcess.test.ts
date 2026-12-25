@@ -162,3 +162,140 @@ describe('POST /api/video/process — Video Upload & Multimodal Script Generatio
     expect(enPrompt).toContain('TWO distinct short paragraphs');
   });
 });
+
+describe('POST /api/video/render-with-voiceover — Dubbed MP4 Voiceover Merging', () => {
+  const sampleMp4 = Buffer.from([
+    0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+    0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31
+  ]);
+
+  it('synthesizes TTS audio, merges with source MP4, returns video/mp4, and reuses TTS cache', async () => {
+    const { app } = createVideoHarness();
+    const authRes = await request(app)
+      .post('/api/auth/session')
+      .send({ email: 'dub-creator@example.com' });
+    const token = authRes.body.token as string;
+
+    const firstRes = await request(app)
+      .post('/api/video/render-with-voiceover')
+      .set('Authorization', `Bearer ${token}`)
+      .field('text', 'Xin chào, đây là kịch bản lồng tiếng tự động bằng AI.')
+      .field('language', 'vi')
+      .field('voiceGender', 'female')
+      .attach('video', sampleMp4, {
+        filename: 'source.mp4',
+        contentType: 'video/mp4'
+      });
+
+    expect(firstRes.status).toBe(200);
+    expect(firstRes.headers['content-type']).toContain('video/mp4');
+    expect(firstRes.headers['x-tts-cache']).toBe('MISS');
+    expect(Buffer.isBuffer(firstRes.body)).toBe(true);
+    expect(firstRes.body.subarray(4, 8).toString('ascii')).toBe('ftyp');
+
+    const secondRes = await request(app)
+      .post('/api/video/render-with-voiceover')
+      .set('Authorization', `Bearer ${token}`)
+      .field('text', 'Xin chào, đây là kịch bản lồng tiếng tự động bằng AI.')
+      .field('language', 'vi')
+      .field('voiceGender', 'female')
+      .attach('video', sampleMp4, {
+        filename: 'source.mp4',
+        contentType: 'video/mp4'
+      });
+
+    expect(secondRes.status).toBe(200);
+    expect(secondRes.headers['x-tts-cache']).toBe('HIT');
+  });
+
+  it('resolves script text automatically when scriptId is provided', async () => {
+    const { app } = createVideoHarness();
+    const authRes = await request(app)
+      .post('/api/auth/session')
+      .send({ email: 'dub-scriptid@example.com' });
+    const token = authRes.body.token as string;
+
+    const createdRes = await request(app)
+      .post('/api/video/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'en')
+      .field('durationSeconds', '15')
+      .attach('video', sampleMp4, {
+        filename: 'clip.mp4',
+        contentType: 'video/mp4'
+      });
+    expect(createdRes.status).toBe(200);
+    const scriptId = createdRes.body.script.id as string;
+
+    const dubRes = await request(app)
+      .post('/api/video/render-with-voiceover')
+      .set('Authorization', `Bearer ${token}`)
+      .field('scriptId', scriptId)
+      .attach('video', sampleMp4, {
+        filename: 'clip.mp4',
+        contentType: 'video/mp4'
+      });
+
+    expect(dubRes.status).toBe(200);
+    expect(dubRes.headers['content-type']).toContain('video/mp4');
+  });
+
+  it('enforces HTTP 403 PRO_REQUIRED when a Free user requests a Pro voice', async () => {
+    const { app } = createVideoHarness();
+    const authRes = await request(app)
+      .post('/api/auth/session')
+      .send({ email: 'free-dub@example.com' });
+    const token = authRes.body.token as string;
+
+    const res = await request(app)
+      .post('/api/video/render-with-voiceover')
+      .set('Authorization', `Bearer ${token}`)
+      .field('text', 'Thử giọng đọc cao cấp trên tài khoản miễn phí.')
+      .field('language', 'vi')
+      .field('voiceTier', 'pro')
+      .field('voiceRegion', 'south')
+      .attach('video', sampleMp4, {
+        filename: 'source.mp4',
+        contentType: 'video/mp4'
+      });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('PRO_REQUIRED');
+  });
+
+  it('rejects missing video (400), unsupported format (415), and oversized video (413)', async () => {
+    const { app } = createVideoHarness();
+    const authRes = await request(app)
+      .post('/api/auth/session')
+      .send({ email: 'validate-dub@example.com' });
+    const token = authRes.body.token as string;
+
+    const missingRes = await request(app)
+      .post('/api/video/render-with-voiceover')
+      .set('Authorization', `Bearer ${token}`)
+      .field('text', 'Hello world');
+    expect(missingRes.status).toBe(400);
+
+    const badMimeRes = await request(app)
+      .post('/api/video/render-with-voiceover')
+      .set('Authorization', `Bearer ${token}`)
+      .field('text', 'Hello world')
+      .attach('video', Buffer.from('not a video'), {
+        filename: 'notes.txt',
+        contentType: 'text/plain'
+      });
+    expect(badMimeRes.status).toBe(415);
+    expect(badMimeRes.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+
+    const tooLargeRes = await request(app)
+      .post('/api/video/render-with-voiceover')
+      .set('Authorization', `Bearer ${token}`)
+      .field('text', 'Hello world')
+      .attach('video', Buffer.alloc(MAX_VIDEO_FILE_BYTES + 512, 0x01), {
+        filename: 'huge.mp4',
+        contentType: 'video/mp4'
+      });
+    expect(tooLargeRes.status).toBe(413);
+    expect(tooLargeRes.body.error.code).toBe('FILE_TOO_LARGE');
+  });
+});

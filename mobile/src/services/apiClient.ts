@@ -287,6 +287,89 @@ export class VoiceScriptApiClient {
     });
   }
 
+  private uploadMultipartBinaryViaXhr(
+    url: string,
+    formData: FormData,
+    onUploadProgress?: (loaded: number, total: number) => void,
+    timeoutMs = 210_000
+  ): Promise<{ bytes: Uint8Array; headers: Record<string, string> }> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.timeout = timeoutMs;
+      xhr.responseType = 'arraybuffer';
+      xhr.setRequestHeader('Accept', 'video/mp4, application/json');
+      if (this.token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${this.token}`);
+      }
+
+      if (onUploadProgress && xhr.upload) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            onUploadProgress(event.loaded, event.total);
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        const rawBuf = xhr.response as ArrayBuffer | null;
+        const bytes = rawBuf ? new Uint8Array(rawBuf) : new Uint8Array(0);
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const headers: Record<string, string> = {};
+          const keys = [
+            'X-TTS-Voice',
+            'X-TTS-Cache',
+            'X-TTS-Tier',
+            'X-TTS-Model',
+            'X-TTS-Region'
+          ];
+          for (const key of keys) {
+            const val = xhr.getResponseHeader(key);
+            if (val) headers[key] = val;
+          }
+          resolve({ bytes, headers });
+          return;
+        }
+
+        let parsedError: { error?: ApiErrorInfo };
+        try {
+          const decoded =
+            typeof TextDecoder !== 'undefined'
+              ? new TextDecoder('utf-8').decode(bytes)
+              : String.fromCharCode(...bytes);
+          parsedError = decoded
+            ? (JSON.parse(decoded) as { error?: ApiErrorInfo })
+            : {};
+        } catch {
+          parsedError = {};
+        }
+
+        reject(
+          new ApiClientError(xhr.status, {
+            code: parsedError.error?.code || 'AI_PROCESSING_FAILED',
+            message:
+              parsedError.error?.message ||
+              `Lỗi kết nối máy chủ (HTTP ${xhr.status}).`,
+            messageEn: parsedError.error?.messageEn,
+            retryAfterSeconds: parsedError.error?.retryAfterSeconds,
+            details: parsedError.error?.details
+          })
+        );
+      };
+
+      xhr.onerror = () => {
+        reject(new Error('Network error while creating voiceover video.'));
+      };
+
+      xhr.ontimeout = () => {
+        reject(new Error('Video rendering timed out. Please try again.'));
+      };
+
+      xhr.send(formData);
+    });
+  }
+
   async processVoiceRecording(params: {
     audioUri?: string | null;
     durationSeconds: number;
@@ -581,6 +664,141 @@ export class VoiceScriptApiClient {
       body: formData
     });
     return this.parseJsonOrThrow(res);
+  }
+
+  async renderVideoWithVoiceover(params: {
+    videoUri: string;
+    mimeType?: string | null;
+    fileName?: string | null;
+    scriptId?: string;
+    text: string;
+    language: OutputLanguage;
+    voiceGender?: VoiceGender;
+    voiceTier?: VoiceTier;
+    voiceRegion?: VoiceRegion;
+    onUploadProgress?: (loaded: number, total: number) => void;
+  }): Promise<{
+    videoBytes: Uint8Array;
+    voiceName?: string;
+    cacheStatus?: string;
+  }> {
+    const endpoint = `${this.baseUrl}/api/video/render-with-voiceover`;
+    const formData = new FormData();
+    formData.append('text', params.text);
+    formData.append('language', params.language);
+    formData.append('voiceGender', params.voiceGender ?? 'female');
+    if (params.scriptId) {
+      formData.append('scriptId', params.scriptId);
+    }
+    if (params.voiceTier) {
+      formData.append('voiceTier', params.voiceTier);
+    }
+    if (params.voiceTier === 'pro' && params.voiceRegion) {
+      formData.append('voiceRegion', params.voiceRegion);
+    }
+
+    const cleanUri = params.videoUri.trim();
+    const withoutQuery = cleanUri.split('?')[0];
+    const extCandidate = withoutQuery.includes('.')
+      ? withoutQuery.split('.').pop()?.toLowerCase()
+      : undefined;
+
+    const rawMime = (params.mimeType || '').split(';')[0].trim().toLowerCase();
+    let resolvedMime = 'video/mp4';
+    if (
+      rawMime === 'video/mp4' ||
+      rawMime === 'video/quicktime' ||
+      rawMime === 'video/webm' ||
+      rawMime === 'video/3gpp' ||
+      rawMime === 'video/mpeg'
+    ) {
+      resolvedMime = rawMime;
+    } else if (rawMime === 'video/x-m4v') {
+      resolvedMime = 'video/mp4';
+    } else if (extCandidate === 'mov') {
+      resolvedMime = 'video/quicktime';
+    } else if (extCandidate === 'webm') {
+      resolvedMime = 'video/webm';
+    }
+
+    const extension =
+      resolvedMime === 'video/quicktime'
+        ? 'mov'
+        : resolvedMime === 'video/webm'
+          ? 'webm'
+          : 'mp4';
+    const fileName = params.fileName?.trim() || `source.${extension}`;
+
+    if (cleanUri.startsWith('blob:') || cleanUri.startsWith('data:')) {
+      const blobRes = await fetch(cleanUri);
+      const videoBlob = await blobRes.blob();
+      formData.append('video', videoBlob, fileName);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Accept: 'video/mp4, application/json',
+          ...this.authHeaders()
+        },
+        body: formData
+      });
+      if (!res.ok) {
+        await this.parseJsonOrThrow(res);
+      }
+      const videoBytes = new Uint8Array(await res.arrayBuffer());
+      if (videoBytes.byteLength === 0) {
+        throw new Error('Empty MP4 video received from server.');
+      }
+      return {
+        videoBytes,
+        voiceName: res.headers?.get?.('X-TTS-Voice') || undefined,
+        cacheStatus: res.headers?.get?.('X-TTS-Cache') || undefined
+      };
+    }
+
+    const normalizedUri = cleanUri.startsWith('/')
+      ? `file://${cleanUri}`
+      : cleanUri;
+
+    formData.append('video', {
+      uri: normalizedUri,
+      name: fileName,
+      type: resolvedMime
+    } as unknown as Blob);
+
+    if (typeof XMLHttpRequest !== 'undefined') {
+      const result = await this.uploadMultipartBinaryViaXhr(
+        endpoint,
+        formData,
+        params.onUploadProgress,
+        210_000
+      );
+      if (result.bytes.byteLength === 0) {
+        throw new Error('Empty MP4 video received from server.');
+      }
+      return {
+        videoBytes: result.bytes,
+        voiceName: result.headers['X-TTS-Voice'],
+        cacheStatus: result.headers['X-TTS-Cache']
+      };
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Accept: 'video/mp4, application/json',
+        ...this.authHeaders()
+      },
+      body: formData
+    });
+    if (!res.ok) {
+      await this.parseJsonOrThrow(res);
+    }
+    const videoBytes = new Uint8Array(await res.arrayBuffer());
+    return {
+      videoBytes,
+      voiceName: res.headers?.get?.('X-TTS-Voice') || undefined,
+      cacheStatus: res.headers?.get?.('X-TTS-Cache') || undefined
+    };
   }
 
   async synthesizeSpeech(params: {

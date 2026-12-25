@@ -30,6 +30,7 @@ import { QuotaError, QuotaService } from '../services/quotaService';
 import { normalizeTtsText, TtsGenerator } from '../services/ttsService';
 import { TtsVideoGenerator } from '../services/ttsVideoService';
 import { TwoFactorService } from '../services/twoFactorService';
+import { VideoVoiceoverRenderer } from '../services/videoVoiceoverService';
 import { StorageRepository } from '../storage/storageRepository';
 import {
   ContentInputType,
@@ -120,6 +121,15 @@ const videoBodySchema = z.object({
   durationSeconds: z.coerce.number().min(0).optional()
 });
 
+const videoVoiceoverBodySchema = z.object({
+  text: z.string().optional(),
+  scriptId: z.string().min(1).max(120).optional(),
+  language: z.enum(['vi', 'vi-VN', 'en', 'en-AU', 'en-US']).default('vi'),
+  voiceGender: z.enum(['female', 'male', 'neutral']).default('female'),
+  voiceTier: z.enum(['standard', 'pro']).optional(),
+  voiceRegion: z.enum(['north', 'south']).optional()
+});
+
 const ttsBodySchema = z.object({
   text: z.string(),
   language: z.enum(['vi', 'vi-VN', 'en', 'en-AU', 'en-US']).default('vi'),
@@ -145,6 +155,7 @@ export interface ApiRouterDeps {
   geminiService: GeminiGenerator;
   ttsService: TtsGenerator;
   ttsVideoService: TtsVideoGenerator;
+  videoVoiceoverService: VideoVoiceoverRenderer;
   accountService: AccountService;
   twoFactorService: TwoFactorService;
   emailVerificationService: EmailVerificationService;
@@ -162,6 +173,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     geminiService,
     ttsService,
     ttsVideoService,
+    videoVoiceoverService,
     accountService,
     twoFactorService,
     emailVerificationService
@@ -882,6 +894,250 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
               'Không thể xử lý video bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
             messageEn:
               'AI video processing failed. Your monthly quota was not charged; please try again.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * Render a new MP4 video by combining a user's source video with AI-synthesized
+   * voiceover audio (replacing/muting original audio track):
+   * - Accepts multipart/form-data (`video` file <= 25 MB, `text` or `scriptId`, voice options)
+   * - Returns explicit HTTP 413 (FILE_TOO_LARGE), 415 (UNSUPPORTED_MEDIA_TYPE), 400 (INVALID_INPUT),
+   *   403 (PRO_REQUIRED), 429 (TTS_RATE_LIMITED)
+   * - Reuses cached Cloud TTS MP3 when available (zero extra TTS cost!)
+   * - Encodes Photos-compatible H.264 (`libx264`, `yuv420p`) + `aac` + `faststart` MP4 via bundled ffmpeg
+   *   and cleans up all `/tmp` files immediately.
+   */
+  router.post(
+    '/video/render-with-voiceover',
+    (req: Request, res: Response, next) => {
+      videoUpload.single('video')(req, res, (err: unknown) => {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({
+            error: {
+              code: 'FILE_TOO_LARGE',
+              message:
+                'Tệp video gốc vượt quá giới hạn 25 MB. Vui lòng chọn video ngắn hơn hoặc dung lượng nhỏ hơn.',
+              messageEn:
+                'Source video exceeds the 25 MB limit. Please choose a shorter or smaller video.'
+            }
+          });
+          return;
+        }
+        if (err) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'Không thể đọc tệp video gốc tải lên.',
+              messageEn: 'Failed to read uploaded source video file.'
+            }
+          });
+          return;
+        }
+        next();
+      });
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = videoVoiceoverBodySchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Tham số tạo video lồng tiếng không hợp lệ (kiểm tra kịch bản, ngôn ngữ và tùy chọn giọng đọc).',
+            messageEn:
+              'Invalid video voiceover request parameters (check text/scriptId, language, and voice options).'
+          }
+        });
+        return;
+      }
+
+      const videoFile = req.file;
+      if (!videoFile || videoFile.buffer.length === 0) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Vui lòng gửi kèm video gốc để ghép giọng đọc AI.',
+            messageEn: 'Please attach the source video to merge with AI voiceover.'
+          }
+        });
+        return;
+      }
+
+      const resolvedVideoMime = resolveUploadedVideoMimeType(
+        videoFile.mimetype,
+        videoFile.originalname
+      );
+      if (!resolvedVideoMime) {
+        res.status(415).json({
+          error: {
+            code: 'UNSUPPORTED_MEDIA_TYPE',
+            message:
+              'Định dạng video không được hỗ trợ. Vui lòng chọn tệp MP4, MOV, M4V hoặc WebM.',
+            messageEn:
+              'Unsupported video format. Please upload an MP4, MOV, M4V, or WebM video.'
+          }
+        });
+        return;
+      }
+
+      let rawScriptText = (parsed.data.text ?? '').trim();
+      let effectiveLanguage = parsed.data.language;
+
+      if (!rawScriptText && parsed.data.scriptId) {
+        const storedScript = await storage.getScript(
+          user.uid,
+          parsed.data.scriptId
+        );
+        if (!storedScript) {
+          res.status(404).json({
+            error: {
+              code: 'NOT_FOUND',
+              message: 'Không tìm thấy kịch bản tương ứng để tạo giọng đọc.',
+              messageEn: 'Referenced script was not found.'
+            }
+          });
+          return;
+        }
+        rawScriptText = storedScript.videoScript60s;
+        if (!req.body?.language) {
+          effectiveLanguage = storedScript.outputLanguage;
+        }
+      }
+
+      // Strip structural bracket labels like [HOOK 0-3s] when raw script text is passed directly
+      const strippedScript = rawScriptText
+        .replace(/\[[^\]\n]{1,60}\]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const normalizedText = normalizeTtsText(strippedScript);
+
+      if (normalizedText.length === 0) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Vui lòng cung cấp nội dung kịch bản để tạo giọng đọc AI.',
+            messageEn: 'Please provide script text for AI voiceover synthesis.'
+          }
+        });
+        return;
+      }
+
+      if (normalizedText.length > MAX_TTS_TEXT_CHARS) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: `Nội dung kịch bản vượt quá giới hạn an toàn ${MAX_TTS_TEXT_CHARS} ký tự.`,
+            messageEn: `Script text exceeds the ${MAX_TTS_TEXT_CHARS}-character safety limit.`
+          }
+        });
+        return;
+      }
+
+      const requestedProVoice =
+        parsed.data.voiceTier === 'pro' ||
+        parsed.data.voiceRegion !== undefined;
+
+      if (requestedProVoice) {
+        const quota = await quotaService.getQuotaSnapshot(user);
+        const hasProAccess =
+          quota.plan === 'pro' ||
+          quota.plan === 'unlimited' ||
+          Boolean(quota.isUnlimited);
+
+        if (!hasProAccess) {
+          res.status(403).json({
+            error: {
+              code: 'PRO_REQUIRED',
+              message:
+                'Giọng đọc AI cao cấp (Nam/Nữ Miền Bắc & Miền Nam) chỉ dành riêng cho tài khoản Pro. Hãy nâng cấp để mở khóa.',
+              messageEn:
+                'Premium AI voices (regional Male/Female studio voices) require an active Pro subscription.',
+              details: {
+                upgradeRequired: true,
+                currentPlan: quota.plan
+              }
+            }
+          });
+          return;
+        }
+      }
+
+      const effectiveTier = requestedProVoice ? 'pro' : 'standard';
+      const ttsInput = {
+        text: normalizedText,
+        language: effectiveLanguage,
+        voiceGender: parsed.data.voiceGender,
+        voiceTier: effectiveTier as 'standard' | 'pro',
+        voiceRegion: requestedProVoice
+          ? (parsed.data.voiceRegion ?? 'north')
+          : undefined
+      };
+
+      try {
+        // 1. Reuse cached TTS MP3 if available; otherwise enforce TTS rate limit & synthesize
+        let ttsResult = ttsService.getCached(ttsInput);
+        let ttsCacheStatus: 'HIT' | 'MISS' = 'HIT';
+
+        if (!ttsResult) {
+          ttsCacheStatus = 'MISS';
+          if (!ttsRateLimiter.isBypassed(user.email)) {
+            const rateCheck = ttsRateLimiter.consume(user.uid);
+            if (!rateCheck.allowed) {
+              res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+              res.status(429).json({
+                error: {
+                  code: 'TTS_RATE_LIMITED',
+                  retryAfterSeconds: rateCheck.retryAfterSeconds,
+                  message: `Bạn đang tạo video quá nhanh. Vui lòng đợi ${rateCheck.retryAfterSeconds} giây.`,
+                  messageEn: `Too many video voiceover requests. Please wait ${rateCheck.retryAfterSeconds} seconds.`
+                }
+              });
+              return;
+            }
+          }
+          ttsResult = await ttsService.synthesize(ttsInput);
+        }
+
+        // 2. Merge synthesized AI voiceover MP3 with source video via ffmpeg
+        const rendered = await videoVoiceoverService.renderVideoWithVoiceover({
+          videoBuffer: videoFile.buffer,
+          videoMimeType: resolvedVideoMime,
+          audioBuffer: ttsResult.audioBuffer
+        });
+
+        res.status(200);
+        res.setHeader('Content-Type', rendered.contentType);
+        res.setHeader('Content-Length', String(rendered.videoBuffer.length));
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="toorex-voiceover-video.mp4"'
+        );
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-TTS-Cache', ttsCacheStatus);
+        res.setHeader('X-TTS-Voice', ttsResult.voiceName);
+        res.setHeader('X-TTS-Language', ttsResult.languageCode);
+        res.setHeader('X-TTS-Tier', ttsResult.voiceTier);
+        res.setHeader('X-TTS-Model', ttsResult.modelUsed);
+        if (ttsResult.voiceRegion) {
+          res.setHeader('X-TTS-Region', ttsResult.voiceRegion);
+        }
+        res.send(rendered.videoBuffer);
+      } catch (err: unknown) {
+        console.error(
+          '[VoiceScript AI Backend] /video/render-with-voiceover error:',
+          err
+        );
+        res.status(502).json({
+          error: {
+            code: 'AI_PROCESSING_FAILED',
+            message:
+              'Không thể ghép giọng đọc AI vào video lúc này. Vui lòng thử lại sau.',
+            messageEn:
+              'Could not merge AI voiceover into the video right now. Please try again shortly.'
           }
         });
       }
