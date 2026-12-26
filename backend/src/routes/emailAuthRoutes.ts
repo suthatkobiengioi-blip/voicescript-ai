@@ -2,6 +2,7 @@ import { NextFunction, Request, RequestHandler, Response, Router } from 'express
 import { z } from 'zod';
 import { AppConfig, PLAN_POLICIES } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
+import { createMaintenanceGuard } from '../middleware/maintenanceMiddleware';
 import { CreditService } from '../services/creditService';
 import {
   EmailAuthError,
@@ -87,9 +88,11 @@ export function createEmailAuthRouter(deps: EmailAuthRouterDeps): Router {
     twoFactorService,
     emailVerificationService
   } = deps;
+  const maintenanceGuard = createMaintenanceGuard(config);
 
   router.post(
     '/register',
+    maintenanceGuard,
     asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
       const parsed = registerSchema.safeParse(req.body);
       if (!parsed.success) {

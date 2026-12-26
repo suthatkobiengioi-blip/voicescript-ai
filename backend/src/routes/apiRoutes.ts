@@ -6,6 +6,7 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
   AppConfig,
+  isAdminTestEmail,
   MAX_AUDIO_FILE_BYTES,
   MAX_IMAGE_FILE_BYTES,
   MAX_TEXT_INPUT_CHARS,
@@ -14,6 +15,10 @@ import {
   PLAN_POLICIES
 } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
+import {
+  createMaintenanceGuard,
+  sendMaintenanceResponse
+} from '../middleware/maintenanceMiddleware';
 import {
   AiRateLimiter,
   TtsRateLimiter
@@ -187,6 +192,19 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     emailVerificationService
   } = deps;
 
+  const maintenanceGuard = createMaintenanceGuard(config);
+  router.post(
+    [
+      '/content/process',
+      '/voice/process',
+      '/video/process',
+      '/video/render-with-voiceover',
+      '/tts',
+      '/tts/video'
+    ],
+    maintenanceGuard
+  );
+
   function respondIfCreditError(err: unknown, res: Response): boolean {
     if (err instanceof CreditError) {
       res.status(err.statusCode).json({
@@ -291,6 +309,17 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           }
         });
         return;
+      }
+
+      if (
+        config.maintenanceMode === true &&
+        !isAdminTestEmail(parsed.data.email, config.adminTestEmails)
+      ) {
+        const existingUser = await storage.getUserByEmail(parsed.data.email);
+        if (!existingUser) {
+          sendMaintenanceResponse(res);
+          return;
+        }
       }
 
       const { user, token } = await authService.createOrSignInLocalUser(

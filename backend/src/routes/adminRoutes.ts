@@ -827,6 +827,19 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
   router.post(
     '/assistant',
     asyncHandler(async (req: Request, res: Response) => {
+      if (config.adminAiAssistantEnabled === false) {
+        res.status(503).json({
+          error: {
+            code: 'ADMIN_AI_DISABLED',
+            message:
+              'Trợ lý Admin AI hiện đang tạm tắt (ADMIN_AI_ASSISTANT_ENABLED=false). Các chức năng quản trị khác trên /admin vẫn hoạt động bình thường.',
+            messageEn:
+              'Admin AI Assistant is currently disabled (ADMIN_AI_ASSISTANT_ENABLED=false). All other /admin controls remain fully operational.'
+          }
+        });
+        return;
+      }
+
       const adminUser = req.authUser!;
       const rateCheck = adminAssistantRateLimiter.consume(adminUser.uid);
       if (!rateCheck.allowed) {

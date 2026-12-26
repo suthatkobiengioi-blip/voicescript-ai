@@ -123,6 +123,8 @@ export interface AppConfig {
   revenueCatWebhookSecret: string;
   adminTestEmails: string[];
   costBudget?: CostBudgetConfig;
+  maintenanceMode?: boolean;
+  adminAiAssistantEnabled?: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -176,6 +178,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       env.TERMS_OF_USE_URL || 'https://voicescript-ai.example.com/terms',
     revenueCatWebhookSecret: env.REVENUECAT_WEBHOOK_SECRET || '',
     adminTestEmails: parseAdminTestEmails(env.ADMIN_TEST_EMAILS),
-    costBudget: loadCostBudgetConfig(env)
+    costBudget: loadCostBudgetConfig(env),
+    maintenanceMode: env.MAINTENANCE_MODE === 'true',
+    adminAiAssistantEnabled: env.ADMIN_AI_ASSISTANT_ENABLED !== 'false'
   };
 }

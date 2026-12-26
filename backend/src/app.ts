@@ -205,7 +205,9 @@ export function createVoiceScriptApp(
       appleSignInReady: config.appleSignInEnabled,
       googleSignInReady: config.googleSignInEnabled,
       emailVerificationDeliveryMode:
-        emailVerificationService.getDefaultDeliveryMode()
+        emailVerificationService.getDefaultDeliveryMode(),
+      maintenanceMode: Boolean(config.maintenanceMode),
+      adminAiAssistantEnabled: config.adminAiAssistantEnabled !== false
     });
   });
 
