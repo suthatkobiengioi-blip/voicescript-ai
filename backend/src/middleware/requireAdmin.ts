@@ -28,6 +28,17 @@ export function requireAdmin(
       return;
     }
 
+    if (user.disabled) {
+      res.status(403).json({
+        error: {
+          code: 'ACCOUNT_DISABLED',
+          message: 'Tài khoản quản trị này đang bị khóa.',
+          messageEn: 'This administrator account has been disabled.'
+        }
+      });
+      return;
+    }
+
     if (!isAdminTestEmail(user.email, config.adminTestEmails)) {
       res.status(403).json({
         error: {

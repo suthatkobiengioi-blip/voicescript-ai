@@ -46,7 +46,10 @@
     activeTab: 'users',
     users: [],
     auditLogs: [],
-    modalAction: null
+    modalAction: null,
+    aiOpen: false,
+    aiBusy: false,
+    aiMessages: []
   };
 
   const COPY = {
@@ -192,6 +195,12 @@
       if (ph) searchInput.placeholder = ph;
     }
 
+    const aiInput = $('admin-ai-input');
+    if (aiInput) {
+      const ph = aiInput.getAttribute(`data-placeholder-${state.lang}`);
+      if (ph) aiInput.placeholder = ph;
+    }
+
     document.querySelectorAll('.lang-btn[data-set-lang]').forEach((btn) => {
       const active = btn.getAttribute('data-set-lang') === state.lang;
       btn.classList.toggle('is-active', active);
@@ -208,6 +217,7 @@
     if (state.token) {
       renderUsersTable();
       renderAuditTable();
+      renderAiMessages();
     }
   }
 
@@ -316,6 +326,7 @@
     if (!isAuthenticated) {
       showDashError('');
       showDashToast('');
+      setAiDrawerOpen(false);
     }
   }
 
@@ -325,6 +336,8 @@
     state.pendingOtpEmail = '';
     state.pending2faToken = '';
     state.pending2faEmail = '';
+    state.aiMessages = [];
+    setAiDrawerOpen(false);
     try {
       window.sessionStorage.removeItem(TOKEN_SESSION_KEY);
       window.sessionStorage.removeItem(EMAIL_SESSION_KEY);
@@ -677,7 +690,12 @@
       tdTime.textContent = formatDate(log.createdAt);
 
       const tdAdmin = document.createElement('td');
-      tdAdmin.textContent = log.adminEmail || '—';
+      const adminDiv = document.createElement('div');
+      adminDiv.textContent = log.adminEmail || '—';
+      tdAdmin.appendChild(adminDiv);
+      if (log.source === 'admin_ai_assistant') {
+        tdAdmin.appendChild(makePill('Admin AI', 'is-amber'));
+      }
 
       const tdTarget = document.createElement('td');
       const targetEmail = document.createElement('div');
@@ -1029,6 +1047,285 @@
     $('modal-confirm-btn').addEventListener('click', () => {
       void submitActionModal();
     });
+
+    // Admin AI Assistant Drawer controls
+    $('admin-ai-toggle-btn').addEventListener('click', () => {
+      setAiDrawerOpen(true);
+    });
+    $('admin-ai-close-btn').addEventListener('click', () => {
+      setAiDrawerOpen(false);
+    });
+    $('admin-ai-drawer').addEventListener('click', (e) => {
+      if (e.target === $('admin-ai-drawer')) {
+        setAiDrawerOpen(false);
+      }
+    });
+    $('admin-ai-clear-btn').addEventListener('click', () => {
+      state.aiMessages = [];
+      renderAiMessages();
+    });
+    document.querySelectorAll('.ai-chip-btn').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const sendPrompt = chip.getAttribute(`data-ai-prompt-${state.lang}`);
+        const prefill = chip.getAttribute(`data-ai-prefill-${state.lang}`);
+        if (sendPrompt) {
+          void sendAiMessage(sendPrompt);
+        } else if (prefill) {
+          const input = $('admin-ai-input');
+          if (input) {
+            input.value = prefill;
+            input.focus();
+          }
+        }
+      });
+    });
+    $('admin-ai-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = $('admin-ai-input');
+      const text = (input?.value || '').trim();
+      if (!text || state.aiBusy) return;
+      input.value = '';
+      void sendAiMessage(text);
+    });
+  }
+
+  /* ==========================================================================
+     Admin AI Assistant (Vertex AI Function Calling + Human-in-the-Loop)
+     ========================================================================== */
+
+  function setAiDrawerOpen(open) {
+    const canOpen = Boolean(open) && state.step === 'authenticated' && Boolean(state.token);
+    state.aiOpen = canOpen;
+    setVisible($('admin-ai-drawer'), canOpen);
+    if (canOpen) {
+      renderAiMessages();
+      const input = $('admin-ai-input');
+      if (input) input.focus();
+    }
+  }
+
+  function renderAiMessages() {
+    const feed = $('admin-ai-messages');
+    if (!feed) return;
+    feed.replaceChildren();
+
+    const isEn = state.lang === 'en';
+    if (!state.aiMessages.length) {
+      const welcome = document.createElement('div');
+      welcome.className = 'ai-msg is-assistant';
+      const bubble = document.createElement('div');
+      bubble.className = 'ai-bubble';
+      bubble.textContent = isEn
+        ? 'Hello Admin! Ask me for live platform stats, user credit ledgers, PRO accounts ≥80% of their hard cost cap, or recent audit logs.\n\nFor any write action (changing plan, adding/subtracting credits, locking accounts, adjusting cost caps), I will always show an Approval Card for you to confirm first.'
+        : 'Xin chào Quản trị viên! Bạn có thể hỏi thống kê tổng quan, tra cứu số dư credit / sổ cái, liệt kê tài khoản PRO chạm ≥80% trần chi phí, hoặc xem nhật ký kiểm soát.\n\nMọi lệnh Ghi (đổi gói, cộng/trừ credit, khóa tài khoản, đổi trần chi phí) sẽ luôn hiển thị thẻ Xác nhận để bạn duyệt trước khi thực thi.';
+      welcome.appendChild(bubble);
+      feed.appendChild(welcome);
+      return;
+    }
+
+    for (const msg of state.aiMessages) {
+      const wrap = document.createElement('div');
+      wrap.className = `ai-msg ${msg.role === 'user' ? 'is-user' : 'is-assistant'}`;
+
+      const bubble = document.createElement('div');
+      bubble.className = 'ai-bubble';
+      bubble.textContent = msg.content;
+      wrap.appendChild(bubble);
+
+      if (Array.isArray(msg.toolsUsed) && msg.toolsUsed.length > 0) {
+        const toolsRow = document.createElement('div');
+        toolsRow.className = 'ai-tools-row';
+        for (const toolName of msg.toolsUsed) {
+          toolsRow.appendChild(makePill(toolName, 'is-blue'));
+        }
+        wrap.appendChild(toolsRow);
+      }
+
+      if (msg.pendingAction) {
+        const act = msg.pendingAction;
+        const card = document.createElement('div');
+        card.className = `ai-confirm-card${act.riskLevel === 'high' ? ' is-high' : ''}`;
+
+        const head = document.createElement('div');
+        head.className = 'ai-confirm-head';
+        const title = document.createElement('span');
+        title.className = 'ai-confirm-title';
+        title.textContent = isEn
+          ? 'Pending Write Confirmation'
+          : 'Xác nhận thực thi lệnh Ghi';
+        const riskTone =
+          act.riskLevel === 'high'
+            ? 'is-red'
+            : act.riskLevel === 'medium'
+              ? 'is-amber'
+              : 'is-blue';
+        head.append(
+          title,
+          makePill(
+            `${act.targetEmail} • ${String(act.riskLevel || 'medium').toUpperCase()}`,
+            riskTone
+          )
+        );
+
+        const summary = document.createElement('div');
+        summary.className = 'ai-confirm-summary';
+        summary.textContent = isEn ? act.impactSummaryEn : act.impactSummaryVi;
+
+        card.append(head, summary);
+
+        const warnings = isEn ? act.riskWarningsEn || [] : act.riskWarningsVi || [];
+        for (const w of warnings) {
+          const warnEl = document.createElement('div');
+          warnEl.className = 'ai-confirm-warn';
+          warnEl.textContent = `⚠ ${w}`;
+          card.appendChild(warnEl);
+        }
+
+        const actionsRow = document.createElement('div');
+        actionsRow.className = 'ai-confirm-actions';
+
+        if (msg.actionStatus === 'executed') {
+          actionsRow.appendChild(
+            makePill(
+              isEn
+                ? `✓ Executed (${msg.auditId || 'logged'})`
+                : `✓ Đã thực thi (${msg.auditId || 'đã ghi log'})`,
+              'is-green'
+            )
+          );
+        } else if (msg.actionStatus === 'cancelled') {
+          actionsRow.appendChild(
+            makePill(isEn ? 'Cancelled' : 'Đã hủy', '')
+          );
+        } else {
+          const confirmBtn = document.createElement('button');
+          confirmBtn.type = 'button';
+          confirmBtn.className =
+            act.riskLevel === 'high' ? 'btn-danger-soft' : 'btn-primary btn-sm';
+          confirmBtn.disabled = Boolean(msg.actionStatus === 'executing' || state.aiBusy);
+          confirmBtn.textContent =
+            msg.actionStatus === 'executing'
+              ? isEn
+                ? 'Executing...'
+                : 'Đang thực thi...'
+              : isEn
+                ? 'Confirm & Execute'
+                : 'Xác nhận thực thi';
+          confirmBtn.addEventListener('click', () => {
+            void confirmPendingAiAction(msg);
+          });
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'btn-outline btn-sm';
+          cancelBtn.disabled = Boolean(msg.actionStatus === 'executing');
+          cancelBtn.textContent = isEn ? 'Cancel' : 'Hủy';
+          cancelBtn.addEventListener('click', () => {
+            msg.actionStatus = 'cancelled';
+            renderAiMessages();
+          });
+
+          actionsRow.append(confirmBtn, cancelBtn);
+        }
+
+        card.appendChild(actionsRow);
+        wrap.appendChild(card);
+      }
+
+      feed.appendChild(wrap);
+    }
+
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  async function sendAiMessage(text) {
+    if (!state.token || state.aiBusy) return;
+    const isEn = state.lang === 'en';
+    const history = state.aiMessages
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: String(m.content || '').slice(0, 1000) }));
+
+    state.aiMessages.push({ role: 'user', content: text });
+    const thinkingMsg = {
+      role: 'assistant',
+      content: isEn ? 'Analyzing with Vertex AI...' : 'Đang tra cứu với Vertex AI...'
+    };
+    state.aiMessages.push(thinkingMsg);
+    state.aiBusy = true;
+    const sendBtn = $('admin-ai-send-btn');
+    if (sendBtn) sendBtn.disabled = true;
+    renderAiMessages();
+
+    try {
+      const resp = await apiRequest('/api/admin/assistant', {
+        method: 'POST',
+        body: {
+          mode: 'plan',
+          message: text,
+          lang: state.lang,
+          history
+        }
+      });
+
+      thinkingMsg.content = resp.reply || (isEn ? 'Done.' : 'Đã hoàn tất.');
+      thinkingMsg.toolsUsed = Array.isArray(resp.toolsUsed) ? resp.toolsUsed : [];
+      if (resp.pendingAction) {
+        thinkingMsg.pendingAction = resp.pendingAction;
+        thinkingMsg.actionStatus = 'pending';
+      }
+    } catch (err) {
+      thinkingMsg.content =
+        err.message || (isEn ? 'Assistant request failed.' : 'Không thể gọi Trợ lý Admin AI.');
+    } finally {
+      state.aiBusy = false;
+      if (sendBtn) sendBtn.disabled = false;
+      renderAiMessages();
+    }
+  }
+
+  async function confirmPendingAiAction(msg) {
+    if (!msg?.pendingAction || state.aiBusy) return;
+    const isEn = state.lang === 'en';
+    msg.actionStatus = 'executing';
+    state.aiBusy = true;
+    renderAiMessages();
+
+    try {
+      const resp = await apiRequest('/api/admin/assistant', {
+        method: 'POST',
+        body: {
+          mode: 'execute',
+          actionId: msg.pendingAction.actionId,
+          confirm: true,
+          lang: state.lang
+        }
+      });
+      msg.actionStatus = 'executed';
+      msg.auditId = resp.auditLog?.id || '';
+      state.aiMessages.push({
+        role: 'assistant',
+        content:
+          resp.reply ||
+          (isEn ? 'Action executed and logged.' : 'Đã thực thi và ghi nhật ký kiểm soát.')
+      });
+      showDashToast(
+        isEn
+          ? `Admin AI executed action (${msg.auditId || resp.actionId}).`
+          : `Trợ lý Admin AI đã thực thi thành công (${msg.auditId || resp.actionId}).`
+      );
+      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+    } catch (err) {
+      msg.actionStatus = 'pending';
+      state.aiMessages.push({
+        role: 'assistant',
+        content: err.message || t().networkError
+      });
+      showDashError(err.message || t().networkError);
+    } finally {
+      state.aiBusy = false;
+      renderAiMessages();
+    }
   }
 
   async function restoreSessionIfPresent() {

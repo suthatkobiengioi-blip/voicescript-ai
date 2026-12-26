@@ -4,6 +4,11 @@ import { z } from 'zod';
 import { AppConfig, PLAN_POLICIES } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
 import { requireAdmin } from '../middleware/requireAdmin';
+import {
+  AdminAssistantError,
+  AdminAssistantRateLimiter,
+  AdminAssistantService
+} from '../services/adminAssistantService';
 import { CreditError, CreditService } from '../services/creditService';
 import { getMonthKey, QuotaService } from '../services/quotaService';
 import { TwoFactorService } from '../services/twoFactorService';
@@ -25,6 +30,23 @@ function asyncHandler(
 
 const normalizePlanInput = (val: unknown): unknown =>
   typeof val === 'string' ? val.trim().toLowerCase() : val;
+
+const adminAssistantRequestSchema = z.object({
+  mode: z.enum(['plan', 'execute']).default('plan'),
+  message: z.string().trim().min(1).max(1500).optional(),
+  lang: z.enum(['vi', 'en']).default('vi'),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(1000)
+      })
+    )
+    .max(12)
+    .optional(),
+  actionId: z.string().trim().min(1).max(80).optional(),
+  confirm: z.boolean().optional()
+});
 
 const patchAdminUserSchema = z
   .object({
@@ -84,6 +106,8 @@ export interface AdminRouterDeps {
   quotaService: QuotaService;
   creditService: CreditService;
   twoFactorService: TwoFactorService;
+  adminAssistantService?: AdminAssistantService;
+  adminAssistantRateLimiter?: AdminAssistantRateLimiter;
   nowFn?: () => Date;
 }
 
@@ -105,6 +129,18 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     twoFactorService,
     nowFn = () => new Date()
   } = deps;
+  const adminAssistantService =
+    deps.adminAssistantService ??
+    new AdminAssistantService({
+      config,
+      storage,
+      quotaService,
+      creditService,
+      twoFactorService,
+      nowFn
+    });
+  const adminAssistantRateLimiter =
+    deps.adminAssistantRateLimiter ?? new AdminAssistantRateLimiter();
 
   router.use(...requireAdmin(authService, config));
 
@@ -486,6 +522,110 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         items,
         count: items.length
       });
+    })
+  );
+
+  /**
+   * POST /api/admin/assistant
+   * Admin AI Assistant powered by Vertex AI Gemini Function Calling:
+   * - Protected by `requireAdmin` + disabled-account block + per-admin rate limiter (never deducts user credits)
+   * - mode: 'plan' -> runs READ tools immediately; intercepts WRITE tools as Human-in-the-Loop `pendingAction`
+   * - mode: 'execute' -> requires `actionId` + `confirm: true`, re-verifies safety rails, executes mutation,
+   *   and logs to `admin_audit_logs` with `source: 'admin_ai_assistant'`, `actionId`, and `promptSummary`.
+   */
+  router.post(
+    '/assistant',
+    asyncHandler(async (req: Request, res: Response) => {
+      const adminUser = req.authUser!;
+      const rateCheck = adminAssistantRateLimiter.consume(adminUser.uid);
+      if (!rateCheck.allowed) {
+        res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+        res.status(429).json({
+          error: {
+            code: 'RATE_LIMITED',
+            retryAfterSeconds: rateCheck.retryAfterSeconds,
+            message: `Bạn gửi yêu cầu tới Trợ lý Admin AI quá nhanh. Vui lòng đợi ${rateCheck.retryAfterSeconds} giây.`,
+            messageEn: `Too many Admin AI requests. Please wait ${rateCheck.retryAfterSeconds} seconds.`
+          }
+        });
+        return;
+      }
+
+      const parsed = adminAssistantRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Dữ liệu gửi tới Trợ lý Admin AI không hợp lệ.',
+            messageEn: 'Invalid Admin AI Assistant request payload.'
+          }
+        });
+        return;
+      }
+
+      try {
+        if (parsed.data.mode === 'execute') {
+          if (!parsed.data.actionId) {
+            res.status(400).json({
+              error: {
+                code: 'INVALID_INPUT',
+                message: 'Thiếu mã hành động (actionId) để thực thi.',
+                messageEn: 'Missing actionId for execute mode.'
+              }
+            });
+            return;
+          }
+          const result = await adminAssistantService.execute({
+            adminUser,
+            actionId: parsed.data.actionId,
+            confirm: parsed.data.confirm === true,
+            lang: parsed.data.lang
+          });
+          const refreshedTarget = await storage.getUser(result.targetUid);
+          const monthKey = getMonthKey(nowFn());
+          const updatedSummary = refreshedTarget
+            ? await buildAdminUserSummary(refreshedTarget, monthKey)
+            : null;
+
+          res.status(200).json({
+            ...result,
+            user: updatedSummary
+          });
+          return;
+        }
+
+        if (!parsed.data.message) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'Vui lòng nhập câu hỏi hoặc yêu cầu cho Trợ lý Admin AI.',
+              messageEn: 'Please provide a message for the Admin AI Assistant.'
+            }
+          });
+          return;
+        }
+
+        const planResult = await adminAssistantService.plan({
+          adminUser,
+          message: parsed.data.message,
+          lang: parsed.data.lang,
+          history: parsed.data.history
+        });
+        res.status(200).json(planResult);
+      } catch (err) {
+        if (err instanceof AdminAssistantError) {
+          res.status(err.statusCode).json({
+            error: {
+              code: err.code,
+              message: err.messageVi,
+              messageEn: err.messageEn,
+              details: err.details
+            }
+          });
+          return;
+        }
+        throw err;
+      }
     })
   );
 

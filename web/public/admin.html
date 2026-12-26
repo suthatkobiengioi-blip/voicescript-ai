@@ -19,7 +19,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/admin.css?v=5" />
+    <link rel="stylesheet" href="/assets/admin.css?v=6" />
   </head>
   <body class="admin-body">
     <header class="site-header">
@@ -240,15 +240,26 @@
               Dữ liệu thời gian thực từ Cloud Run &amp; Firestore.
             </p>
           </div>
-          <button
-            type="button"
-            id="admin-refresh-btn"
-            class="btn-outline btn-sm"
-            data-vi="Làm mới dữ liệu"
-            data-en="Refresh Data"
-          >
-            Làm mới dữ liệu
-          </button>
+          <div class="admin-page-actions">
+            <button
+              type="button"
+              id="admin-ai-toggle-btn"
+              class="ai-trigger-btn"
+              data-vi="✦ Trợ lý Admin AI"
+              data-en="✦ Admin AI Assistant"
+            >
+              ✦ Trợ lý Admin AI
+            </button>
+            <button
+              type="button"
+              id="admin-refresh-btn"
+              class="btn-outline btn-sm"
+              data-vi="Làm mới dữ liệu"
+              data-en="Refresh Data"
+            >
+              Làm mới dữ liệu
+            </button>
+          </div>
         </div>
 
         <div id="dash-toast" class="alert-banner alert-success" role="status" hidden></div>
@@ -500,6 +511,115 @@
       </div>
     </div>
 
-    <script src="/assets/admin.js?v=5" defer></script>
+    <!-- ADMIN AI ASSISTANT DRAWER (ONLY ACCESSIBLE AFTER ADMIN SIGN-IN) -->
+    <div id="admin-ai-drawer" class="ai-drawer-backdrop" hidden aria-hidden="true">
+      <aside class="ai-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="admin-ai-title">
+        <div class="ai-drawer-head">
+          <div>
+            <div class="ai-drawer-title-row">
+              <span class="ai-spark-badge" aria-hidden="true">✦</span>
+              <h2 id="admin-ai-title" data-vi="Trợ lý Admin AI (Gemini)" data-en="Admin AI Assistant (Gemini)">
+                Trợ lý Admin AI (Gemini)
+              </h2>
+            </div>
+            <p
+              class="ai-drawer-sub"
+              data-vi="Vertex AI Function Calling • Đọc ngay • Lệnh Ghi yêu cầu duyệt tay"
+              data-en="Vertex AI Function Calling • Instant Read • Write requires approval"
+            >
+              Vertex AI Function Calling • Đọc ngay • Lệnh Ghi yêu cầu duyệt tay
+            </p>
+          </div>
+          <div class="ai-drawer-head-actions">
+            <button
+              type="button"
+              id="admin-ai-clear-btn"
+              class="btn-outline btn-sm"
+              data-vi="Xóa"
+              data-en="Clear"
+            >
+              Xóa
+            </button>
+            <button
+              type="button"
+              id="admin-ai-close-btn"
+              class="ai-icon-btn"
+              aria-label="Close AI Assistant"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div class="ai-quick-prompts" role="group" aria-label="Quick Admin Prompts">
+          <button
+            type="button"
+            class="ai-chip-btn"
+            data-ai-prompt-vi="Cho tôi thống kê tổng quan người dùng mới và lượt tạo video"
+            data-ai-prompt-en="Give me platform overview stats including new users and video generations"
+            data-vi="Thống kê tổng quan"
+            data-en="Overview stats"
+          >
+            Thống kê tổng quan
+          </button>
+          <button
+            type="button"
+            class="ai-chip-btn"
+            data-ai-prompt-vi="Liệt kê các tài khoản dùng nhiều nhất hoặc chạm/vượt 80% trần chi phí kỳ này"
+            data-ai-prompt-en="List top active users and PRO accounts at or above 80% of their cycle cost cap"
+            data-vi="User ≥80% trần chi phí"
+            data-en="Users ≥80% cost cap"
+          >
+            User ≥80% trần chi phí
+          </button>
+          <button
+            type="button"
+            class="ai-chip-btn"
+            data-ai-prompt-vi="Hiển thị 10 mục nhật ký kiểm soát (audit logs) gần nhất"
+            data-ai-prompt-en="Show the 10 most recent admin audit log entries"
+            data-vi="Audit log gần nhất"
+            data-en="Recent audit logs"
+          >
+            Audit log gần nhất
+          </button>
+          <button
+            type="button"
+            class="ai-chip-btn"
+            data-ai-prefill-vi="Cộng 20 credits cho "
+            data-ai-prefill-en="Add 20 credits to "
+            data-vi="+20 credits cho user..."
+            data-en="+20 credits to user..."
+          >
+            +20 credits cho user...
+          </button>
+        </div>
+
+        <div id="admin-ai-messages" class="ai-messages-feed" aria-live="polite"></div>
+
+        <form id="admin-ai-form" class="ai-drawer-form">
+          <input
+            id="admin-ai-input"
+            type="text"
+            class="text-input"
+            maxlength="1500"
+            autocomplete="off"
+            placeholder="Hỏi số liệu hoặc yêu cầu thao tác (VD: Cộng 20 credits cho email...)"
+            data-placeholder-vi="Hỏi số liệu hoặc yêu cầu thao tác (VD: Cộng 20 credits cho email...)"
+            data-placeholder-en="Ask stats or request an action (e.g., Add 20 credits to email...)"
+          />
+          <button
+            type="submit"
+            id="admin-ai-send-btn"
+            class="btn-primary btn-sm"
+            data-vi="Gửi"
+            data-en="Send"
+          >
+            Gửi
+          </button>
+        </form>
+      </aside>
+    </div>
+
+    <script src="/assets/admin.js?v=6" defer></script>
   </body>
 </html>

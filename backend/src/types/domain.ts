@@ -100,6 +100,9 @@ export interface AdminAuditLogRecord {
   targetUid: string;
   targetEmail: string;
   changes: Record<string, unknown>;
+  source?: 'admin_ui' | 'admin_ai_assistant';
+  actionId?: string;
+  promptSummary?: string;
   createdAt: string;
 }
 
