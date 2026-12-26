@@ -26,8 +26,16 @@
 
   const API_BASE = resolveApiBaseUrl();
 
+  const AUTH_STEPS = new Set([
+    'credentials',
+    'email_otp',
+    'totp_2fa',
+    'authenticated'
+  ]);
+
   const state = {
     lang: 'vi',
+    step: 'credentials',
     token: null,
     adminEmail: '',
     pendingOtpEmail: '',
@@ -191,39 +199,47 @@
     }
   }
 
-  function showAuthAlert(msg) {
-    const el = $('auth-alert');
+  function setVisible(el, visible) {
     if (!el) return;
-    if (!msg) {
-      el.hidden = true;
-      el.textContent = '';
-      return;
-    }
-    el.textContent = msg;
-    el.hidden = false;
+    const isVisible = Boolean(visible);
+    el.hidden = !isVisible;
+    el.style.display = isVisible ? '' : 'none';
+    el.setAttribute('aria-hidden', String(!isVisible));
+  }
+
+  function setBannerMessage(el, msg) {
+    if (!el) return;
+    const text = typeof msg === 'string' ? msg.trim() : '';
+    el.textContent = text;
+    setVisible(el, text.length > 0);
+  }
+
+  function showAuthAlert(msg) {
+    setBannerMessage($('auth-alert'), msg);
+  }
+
+  function showOtpHint(msg) {
+    setBannerMessage($('otp-hint-banner'), msg);
   }
 
   function showDashError(msg) {
-    const el = $('dash-error');
-    if (!el) return;
-    if (!msg) {
-      el.hidden = true;
-      el.textContent = '';
-      return;
-    }
-    el.textContent = msg;
-    el.hidden = false;
+    setBannerMessage($('dash-error'), msg);
   }
 
   let toastTimer = null;
   function showDashToast(msg) {
     const el = $('dash-toast');
     if (!el) return;
-    el.textContent = msg;
-    el.hidden = false;
-    if (toastTimer) window.clearTimeout(toastTimer);
+    if (toastTimer) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    const text = typeof msg === 'string' ? msg.trim() : '';
+    setBannerMessage(el, text);
+    if (!text) return;
     toastTimer = window.setTimeout(() => {
-      el.hidden = true;
+      setBannerMessage(el, '');
+      toastTimer = null;
     }, 4000);
   }
 
@@ -264,11 +280,31 @@
     return data;
   }
 
-  function setAuthStep(step) {
-    $('admin-login-form').hidden = step !== 'login';
-    $('admin-otp-form').hidden = step !== 'otp';
-    $('admin-2fa-form').hidden = step !== '2fa';
+  function setAuthStep(nextStep) {
+    const step = AUTH_STEPS.has(nextStep) ? nextStep : 'credentials';
+    state.step = step;
+    if (document.body) {
+      document.body.dataset.authStep = step;
+    }
+
+    const isAuthenticated = step === 'authenticated';
+    setVisible($('admin-auth-view'), !isAuthenticated);
+    setVisible($('admin-dashboard-view'), isAuthenticated);
+    setVisible($('admin-user-pill'), isAuthenticated);
+    setVisible($('admin-signout-btn'), isAuthenticated);
+
+    setVisible($('admin-login-form'), step === 'credentials');
+    setVisible($('admin-otp-form'), step === 'email_otp');
+    setVisible($('admin-2fa-form'), step === 'totp_2fa');
+
     showAuthAlert('');
+    if (step !== 'email_otp') {
+      showOtpHint('');
+    }
+    if (!isAuthenticated) {
+      showDashError('');
+      showDashToast('');
+    }
   }
 
   function clearSession() {
@@ -283,11 +319,9 @@
     } catch {
       // Ignore storage errors
     }
-    $('admin-dashboard-view').hidden = true;
-    $('admin-auth-view').hidden = false;
-    $('admin-user-pill').hidden = true;
-    $('admin-signout-btn').hidden = true;
-    setAuthStep('login');
+    const emailEl = $('admin-user-email');
+    if (emailEl) emailEl.textContent = '';
+    setAuthStep('credentials');
   }
 
   async function enterAdminDashboard(token, email) {
@@ -304,10 +338,7 @@
     }
 
     $('admin-user-email').textContent = state.adminEmail;
-    $('admin-user-pill').hidden = false;
-    $('admin-signout-btn').hidden = false;
-    $('admin-auth-view').hidden = true;
-    $('admin-dashboard-view').hidden = false;
+    setAuthStep('authenticated');
 
     renderOverview(overview);
     await Promise.all([loadUsers(), loadAuditLogs()]);
@@ -542,8 +573,8 @@
 
   function openActionModal(kind, user) {
     state.modalAction = { kind, user };
-    $('modal-plan-wrap').hidden = kind !== 'plan';
-    $('modal-quota-wrap').hidden = kind !== 'quota';
+    setVisible($('modal-plan-wrap'), kind === 'plan');
+    setVisible($('modal-quota-wrap'), kind === 'quota');
 
     if (kind === 'plan') {
       $('modal-title').textContent = t().modalPlanTitle;
@@ -564,12 +595,12 @@
       $('modal-desc').textContent = t().modalUnlockDesc(user.email);
     }
 
-    $('admin-modal-backdrop').hidden = false;
+    setVisible($('admin-modal-backdrop'), true);
   }
 
   function closeActionModal() {
     state.modalAction = null;
-    $('admin-modal-backdrop').hidden = true;
+    setVisible($('admin-modal-backdrop'), false);
   }
 
   async function submitActionModal() {
@@ -623,7 +654,7 @@
         nextType === 'password' ? t().showPw : t().hidePw;
     });
 
-    // Step 1: Login form
+    // Step 1 (credentials): Email + Password
     $('admin-login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       showAuthAlert('');
@@ -641,12 +672,14 @@
 
         if (resp.verificationRequired) {
           state.pendingOtpEmail = resp.email || email;
-          $('otp-hint-banner').textContent = t().otpSentMsg(
-            resp.maskedEmail || state.pendingOtpEmail,
-            resp.sandboxOtpCode
-          );
           $('admin-otp-input').value = '';
-          setAuthStep('otp');
+          setAuthStep('email_otp');
+          showOtpHint(
+            t().otpSentMsg(
+              resp.maskedEmail || state.pendingOtpEmail,
+              resp.sandboxOtpCode
+            )
+          );
           return;
         }
 
@@ -654,7 +687,7 @@
           state.pending2faToken = resp.token;
           state.pending2faEmail = resp.user?.email || email;
           $('admin-2fa-input').value = '';
-          setAuthStep('2fa');
+          setAuthStep('totp_2fa');
           return;
         }
 
@@ -670,7 +703,7 @@
       }
     });
 
-    // Step 2a: Verify email OTP
+    // Step 2a (email_otp): Verify email OTP
     $('admin-otp-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       showAuthAlert('');
@@ -689,7 +722,7 @@
           state.pending2faToken = resp.token;
           state.pending2faEmail = resp.user?.email || state.pendingOtpEmail;
           $('admin-2fa-input').value = '';
-          setAuthStep('2fa');
+          setAuthStep('totp_2fa');
           return;
         }
 
@@ -708,9 +741,12 @@
       }
     });
 
-    $('admin-otp-back').addEventListener('click', () => setAuthStep('login'));
+    $('admin-otp-back').addEventListener('click', () => {
+      state.pendingOtpEmail = '';
+      setAuthStep('credentials');
+    });
 
-    // Step 2b: Verify 2FA TOTP / Recovery Code
+    // Step 2b (totp_2fa): Verify 2FA TOTP / Recovery Code
     $('admin-2fa-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       showAuthAlert('');
@@ -739,7 +775,8 @@
 
     $('admin-2fa-back').addEventListener('click', () => {
       state.pending2faToken = '';
-      setAuthStep('login');
+      state.pending2faEmail = '';
+      setAuthStep('credentials');
     });
 
     // Sign out
@@ -781,8 +818,8 @@
             b.classList.toggle('is-active', active);
             b.setAttribute('aria-selected', String(active));
           });
-        $('tab-users-panel').hidden = nextTab !== 'users';
-        $('tab-audit-panel').hidden = nextTab !== 'audit';
+        setVisible($('tab-users-panel'), nextTab === 'users');
+        setVisible($('tab-audit-panel'), nextTab === 'audit');
         if (nextTab === 'audit') {
           void loadAuditLogs().catch((err) => showDashError(err.message));
         }
@@ -840,6 +877,10 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    setAuthStep('credentials');
+    setVisible($('admin-modal-backdrop'), false);
+    setVisible($('tab-users-panel'), true);
+    setVisible($('tab-audit-panel'), false);
     bindEvents();
     applyLanguage(detectLang());
     void restoreSessionIfPresent();

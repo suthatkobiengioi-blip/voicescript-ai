@@ -9,6 +9,14 @@ body.admin-body {
   flex-direction: column;
 }
 
+body.admin-body [hidden] {
+  display: none !important;
+}
+
+.alert-banner:empty {
+  display: none !important;
+}
+
 .admin-badge {
   display: inline-flex;
   align-items: center;

@@ -19,7 +19,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/admin.css" />
+    <link rel="stylesheet" href="/assets/admin.css?v=2" />
   </head>
   <body class="admin-body">
     <header class="site-header">
@@ -92,7 +92,7 @@
         <div id="auth-alert" class="alert-banner alert-error" role="alert" hidden></div>
 
         <!-- Step 1: Email + Password -->
-        <form id="admin-login-form" class="admin-form">
+        <form id="admin-login-form" class="admin-form" data-auth-step="credentials">
           <div class="field-group">
             <label for="admin-email-input" class="field-label" data-vi="Email quản trị" data-en="Admin Email">
               Email quản trị
@@ -144,8 +144,8 @@
         </form>
 
         <!-- Step 2a: Email OTP Verification (if account requires OTP) -->
-        <form id="admin-otp-form" class="admin-form" hidden>
-          <div id="otp-hint-banner" class="alert-banner alert-info"></div>
+        <form id="admin-otp-form" class="admin-form" data-auth-step="email_otp" hidden aria-hidden="true">
+          <div id="otp-hint-banner" class="alert-banner alert-info" role="status" hidden></div>
           <div class="field-group">
             <label for="admin-otp-input" class="field-label" data-vi="Mã xác minh Email (6 số)" data-en="Email Verification Code (6 digits)">
               Mã xác minh Email (6 số)
@@ -181,7 +181,7 @@
         </form>
 
         <!-- Step 2b: TOTP 2FA / Recovery Code Challenge -->
-        <form id="admin-2fa-form" class="admin-form" hidden>
+        <form id="admin-2fa-form" class="admin-form" data-auth-step="totp_2fa" hidden aria-hidden="true">
           <div
             class="alert-banner alert-info"
             data-vi="Tài khoản quản trị đã bật 2FA. Nhập mã TOTP 6 số từ ứng dụng xác thực hoặc 1 Mã khôi phục (XXXX-XXXX)."
@@ -225,7 +225,7 @@
     </main>
 
     <!-- MAIN ADMIN DASHBOARD -->
-    <main id="admin-dashboard-view" class="admin-main" hidden>
+    <main id="admin-dashboard-view" class="admin-main" data-auth-step="authenticated" hidden aria-hidden="true">
       <div class="container admin-stack">
         <div class="admin-page-head">
           <div>
@@ -458,6 +458,6 @@
       </div>
     </div>
 
-    <script src="/assets/admin.js" defer></script>
+    <script src="/assets/admin.js?v=2" defer></script>
   </body>
 </html>

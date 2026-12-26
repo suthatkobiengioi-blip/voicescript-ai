@@ -103,7 +103,7 @@ for (const page of PUBLIC_PAGES) {
   }
 }
 
-// Validate admin.html: noindex meta tag, bilingual switcher, assets, and zero hardcoded tokens
+// Validate admin.html: noindex meta tag, bilingual switcher, assets, and auth step markers
 const adminHtml = fs.readFileSync(path.join(publicDir, 'admin.html'), 'utf8');
 if (!/<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/?>/i.test(adminHtml)) {
   errors.push('admin.html: missing <meta name="robots" content="noindex, nofollow" />');
@@ -113,6 +113,15 @@ if (!adminHtml.includes('/assets/admin.css') || !adminHtml.includes('/assets/adm
 }
 if (!adminHtml.includes('data-set-lang="vi"') || !adminHtml.includes('data-set-lang="en"')) {
   errors.push('admin.html: missing VI/EN switcher');
+}
+for (const step of ['credentials', 'email_otp', 'totp_2fa', 'authenticated']) {
+  if (!adminHtml.includes(`data-auth-step="${step}"`)) {
+    errors.push(`admin.html: missing data-auth-step="${step}" container`);
+  }
+}
+const adminCss = fs.readFileSync(path.join(publicDir, 'assets/admin.css'), 'utf8');
+if (!adminCss.includes('[hidden]') || !adminCss.includes('.alert-banner:empty')) {
+  errors.push('admin.css: must enforce [hidden] and .alert-banner:empty display:none guardrails');
 }
 
 // Validate privacy.html mandatory disclosures
