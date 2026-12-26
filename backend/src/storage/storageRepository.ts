@@ -1,5 +1,6 @@
 import {
   AdminAuditLogRecord,
+  CreditLedgerEntry,
   EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
@@ -14,6 +15,55 @@ export interface QuotaReservationResult {
   limit: number;
   plan: PlanTier;
   monthKey: string;
+}
+
+export type CreditAdjustMode = 'add' | 'subtract' | 'set' | 'reset';
+
+export interface CreditChargeInput {
+  uid: string;
+  amount: number;
+  reason: string;
+  monthKey: string;
+  defaultAllowance: number;
+  metadata?: Record<string, unknown>;
+  nowIso: string;
+}
+
+export interface CreditChargeResult {
+  allowed: boolean;
+  balanceBefore: number;
+  balanceAfter: number;
+  required: number;
+  ledgerEntry?: CreditLedgerEntry;
+}
+
+export interface CreditRefundInput {
+  uid: string;
+  amount: number;
+  reason: string;
+  monthKey: string;
+  defaultAllowance: number;
+  metadata?: Record<string, unknown>;
+  nowIso: string;
+}
+
+export interface CreditAdjustInput {
+  uid: string;
+  mode: CreditAdjustMode;
+  amount: number;
+  reason: string;
+  monthKey: string;
+  defaultAllowance: number;
+  metadata?: Record<string, unknown>;
+  nowIso: string;
+}
+
+export interface CreditAdjustResult {
+  allowed: boolean;
+  balanceBefore: number;
+  balanceAfter: number;
+  delta: number;
+  ledgerEntry?: CreditLedgerEntry;
 }
 
 export interface StorageRepository {
@@ -46,6 +96,19 @@ export interface StorageRepository {
     plan: PlanTier
   ): Promise<QuotaReservationResult>;
   releaseMonthlyQuota(uid: string, monthKey: string): Promise<void>;
+
+  ensureCreditBalance(
+    uid: string,
+    monthKey: string,
+    defaultAllowance: number,
+    nowIso: string
+  ): Promise<{ balance: number; monthKey: string }>;
+  chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult>;
+  refundCreditsTx(
+    input: CreditRefundInput
+  ): Promise<{ balanceAfter: number; ledgerEntry: CreditLedgerEntry }>;
+  adjustCreditsTx(input: CreditAdjustInput): Promise<CreditAdjustResult>;
+  listCreditLedger(uid: string, limit?: number): Promise<CreditLedgerEntry[]>;
 
   saveScript(item: GeneratedScriptItem): Promise<GeneratedScriptItem>;
   listScripts(uid: string, limit?: number): Promise<GeneratedScriptItem[]>;

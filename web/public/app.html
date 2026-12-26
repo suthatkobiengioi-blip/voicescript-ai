@@ -27,7 +27,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/app-client.css?v=1" />
+    <link rel="stylesheet" href="/assets/app-client.css?v=2" />
   </head>
   <body class="webapp-body" data-auth-step="login">
     <!-- TOP BAR (1 ROW) -->
@@ -82,6 +82,17 @@
             <button type="button" class="lang-btn is-active" data-set-lang="vi" aria-pressed="true">VI</button>
             <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
           </div>
+
+          <button
+            type="button"
+            id="header-credit-badge"
+            class="credit-pill"
+            hidden
+            aria-hidden="true"
+            title="Credit Wallet"
+          >
+            10 credits
+          </button>
 
           <span id="header-plan-badge" class="plan-pill" hidden aria-hidden="true">FREE</span>
 
@@ -840,6 +851,50 @@
               </div>
             </div>
 
+            <!-- Group 1B: Credit Wallet & Transaction Ledger -->
+            <div id="settings-credit-wallet" class="settings-group">
+              <div class="settings-group-title" data-vi="Ví Credit &amp; Lịch sử giao dịch" data-en="Credit Wallet &amp; Ledger">
+                Ví Credit &amp; Lịch sử giao dịch
+              </div>
+              <div class="settings-card">
+                <div class="settings-row">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Số dư hiện tại" data-en="Current Balance">
+                      Số dư hiện tại
+                    </div>
+                    <div id="settings-credit-sub" class="settings-row-sub">—</div>
+                  </div>
+                  <div class="settings-row-right">
+                    <span id="settings-credit-balance-pill" class="credit-pill">—</span>
+                    <button
+                      type="button"
+                      id="settings-ledger-refresh-btn"
+                      class="btn-outline btn-xs"
+                      data-vi="Làm mới"
+                      data-en="Refresh"
+                    >
+                      Làm mới
+                    </button>
+                  </div>
+                </div>
+
+                <div class="credit-rates-strip">
+                  <span class="mini-badge" data-vi="Văn bản: 1 cr" data-en="Text: 1 cr">Văn bản: 1 cr</span>
+                  <span class="mini-badge" data-vi="Hình ảnh: 2 cr" data-en="Image: 2 cr">Hình ảnh: 2 cr</span>
+                  <span class="mini-badge" data-vi="Ghi âm: 2 cr" data-en="Audio: 2 cr">Ghi âm: 2 cr</span>
+                  <span class="mini-badge is-blue" data-vi="Video script: 5 cr" data-en="Video script: 5 cr">Video script: 5 cr</span>
+                  <span class="mini-badge is-amber" data-vi="Tạo Video: 3 cr" data-en="Create Video: 3 cr">Tạo Video: 3 cr</span>
+                  <span class="mini-badge is-green" data-vi="TTS Pro mới: 1 cr (cache 0)" data-en="New Pro TTS: 1 cr (cache 0)">TTS Pro mới: 1 cr (cache 0)</span>
+                </div>
+
+                <div id="credit-ledger-list" class="credit-ledger-list">
+                  <div class="ledger-empty" data-vi="Đang tải lịch sử giao dịch credit..." data-en="Loading credit history...">
+                    Đang tải lịch sử giao dịch credit...
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- Group 2: Language -->
             <div class="settings-group">
               <div class="settings-group-title" data-vi="Ngôn ngữ giao diện" data-en="Interface Language">
@@ -1094,6 +1149,6 @@
       </div>
     </div>
 
-    <script src="/assets/app-client.js?v=1" defer></script>
+    <script src="/assets/app-client.js?v=2" defer></script>
   </body>
 </html>

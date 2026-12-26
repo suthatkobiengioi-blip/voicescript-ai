@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import {
   AdminAuditLogRecord,
+  CreditLedgerEntry,
   EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
@@ -8,6 +10,11 @@ import {
   UserTwoFactorRecord
 } from '../types/domain';
 import {
+  CreditAdjustInput,
+  CreditAdjustResult,
+  CreditChargeInput,
+  CreditChargeResult,
+  CreditRefundInput,
   QuotaReservationResult,
   StorageRepository
 } from './storageRepository';
@@ -27,9 +34,41 @@ export class MemoryStorageRepository implements StorageRepository {
     EmailVerificationRecord
   >();
   private readonly adminAuditLogs: AdminAuditLogRecord[] = [];
+  private readonly creditLedger: CreditLedgerEntry[] = [];
 
   private quotaKey(uid: string, monthKey: string): string {
     return `${uid}::${monthKey}`;
+  }
+
+  private resolveStartingCreditBalance(
+    user: UserAccount | undefined,
+    monthKey: string,
+    defaultAllowance: number
+  ): { balance: number; needsGrant: boolean; grantDelta: number } {
+    if (
+      !user ||
+      typeof user.creditBalance !== 'number' ||
+      !Number.isFinite(user.creditBalance)
+    ) {
+      return {
+        balance: defaultAllowance,
+        needsGrant: true,
+        grantDelta: defaultAllowance
+      };
+    }
+    if (user.creditMonthKey !== monthKey) {
+      const next = Math.max(user.creditBalance, defaultAllowance);
+      return {
+        balance: next,
+        needsGrant: true,
+        grantDelta: next - user.creditBalance
+      };
+    }
+    return {
+      balance: Math.max(0, user.creditBalance),
+      needsGrant: false,
+      grantDelta: 0
+    };
   }
 
   async getUser(uid: string): Promise<UserAccount | null> {
@@ -55,8 +94,21 @@ export class MemoryStorageRepository implements StorageRepository {
 
   async upsertUser(user: UserAccount): Promise<UserAccount> {
     this.deletedUsers.delete(user.uid);
-    this.users.set(user.uid, { ...user });
-    return { ...user };
+    const existing = this.users.get(user.uid);
+    const merged: UserAccount = {
+      ...existing,
+      ...user,
+      creditBalance:
+        user.creditBalance !== undefined
+          ? user.creditBalance
+          : existing?.creditBalance,
+      creditMonthKey:
+        user.creditMonthKey !== undefined
+          ? user.creditMonthKey
+          : existing?.creditMonthKey
+    };
+    this.users.set(user.uid, merged);
+    return { ...merged };
   }
 
   async updateUserPlan(
@@ -174,6 +226,217 @@ export class MemoryStorageRepository implements StorageRepository {
       usedCount: current.usedCount - 1,
       updatedAt: new Date().toISOString()
     });
+  }
+
+  async ensureCreditBalance(
+    uid: string,
+    monthKey: string,
+    defaultAllowance: number,
+    nowIso: string
+  ): Promise<{ balance: number; monthKey: string }> {
+    const existing = this.users.get(uid);
+    const { balance, needsGrant, grantDelta } =
+      this.resolveStartingCreditBalance(existing, monthKey, defaultAllowance);
+
+    if (existing && needsGrant) {
+      this.users.set(uid, {
+        ...existing,
+        creditBalance: balance,
+        creditMonthKey: monthKey,
+        updatedAt: nowIso
+      });
+      if (grantDelta > 0) {
+        this.creditLedger.unshift({
+          id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          uid,
+          delta: grantDelta,
+          reason: 'monthly_grant',
+          balanceAfter: balance,
+          metadata: { monthKey },
+          createdAt: nowIso
+        });
+      }
+    }
+
+    return { balance, monthKey };
+  }
+
+  async chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult> {
+    const amount = Math.max(0, Math.floor(input.amount));
+    const existing = this.users.get(input.uid);
+    const { balance: startBalance, needsGrant, grantDelta } =
+      this.resolveStartingCreditBalance(
+        existing,
+        input.monthKey,
+        input.defaultAllowance
+      );
+
+    if (existing && needsGrant) {
+      this.users.set(input.uid, {
+        ...existing,
+        creditBalance: startBalance,
+        creditMonthKey: input.monthKey,
+        updatedAt: input.nowIso
+      });
+      if (grantDelta > 0) {
+        this.creditLedger.unshift({
+          id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          uid: input.uid,
+          delta: grantDelta,
+          reason: 'monthly_grant',
+          balanceAfter: startBalance,
+          metadata: { monthKey: input.monthKey },
+          createdAt: input.nowIso
+        });
+      }
+    }
+
+    if (startBalance < amount) {
+      return {
+        allowed: false,
+        balanceBefore: startBalance,
+        balanceAfter: startBalance,
+        required: amount
+      };
+    }
+
+    const nextBalance = startBalance - amount;
+    if (existing) {
+      this.users.set(input.uid, {
+        ...existing,
+        creditBalance: nextBalance,
+        creditMonthKey: input.monthKey,
+        updatedAt: input.nowIso
+      });
+    }
+
+    const ledgerEntry: CreditLedgerEntry = {
+      id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      uid: input.uid,
+      delta: -amount,
+      reason: input.reason,
+      balanceAfter: nextBalance,
+      ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
+      createdAt: input.nowIso
+    };
+    this.creditLedger.unshift(ledgerEntry);
+
+    return {
+      allowed: true,
+      balanceBefore: startBalance,
+      balanceAfter: nextBalance,
+      required: amount,
+      ledgerEntry: { ...ledgerEntry }
+    };
+  }
+
+  async refundCreditsTx(
+    input: CreditRefundInput
+  ): Promise<{ balanceAfter: number; ledgerEntry: CreditLedgerEntry }> {
+    const amount = Math.max(0, Math.floor(input.amount));
+    const existing = this.users.get(input.uid);
+    const { balance: startBalance } = this.resolveStartingCreditBalance(
+      existing,
+      input.monthKey,
+      input.defaultAllowance
+    );
+
+    const nextBalance = startBalance + amount;
+    if (existing) {
+      this.users.set(input.uid, {
+        ...existing,
+        creditBalance: nextBalance,
+        creditMonthKey: input.monthKey,
+        updatedAt: input.nowIso
+      });
+    }
+
+    const ledgerEntry: CreditLedgerEntry = {
+      id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      uid: input.uid,
+      delta: amount,
+      reason: input.reason,
+      balanceAfter: nextBalance,
+      ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
+      createdAt: input.nowIso
+    };
+    this.creditLedger.unshift(ledgerEntry);
+
+    return {
+      balanceAfter: nextBalance,
+      ledgerEntry: { ...ledgerEntry }
+    };
+  }
+
+  async adjustCreditsTx(input: CreditAdjustInput): Promise<CreditAdjustResult> {
+    const amount = Math.max(0, Math.floor(input.amount));
+    const existing = this.users.get(input.uid);
+    const { balance: startBalance } = this.resolveStartingCreditBalance(
+      existing,
+      input.monthKey,
+      input.defaultAllowance
+    );
+
+    let nextBalance = startBalance;
+    if (input.mode === 'add') {
+      nextBalance = startBalance + amount;
+    } else if (input.mode === 'subtract') {
+      if (amount > startBalance) {
+        return {
+          allowed: false,
+          balanceBefore: startBalance,
+          balanceAfter: startBalance,
+          delta: 0
+        };
+      }
+      nextBalance = startBalance - amount;
+    } else if (input.mode === 'set') {
+      nextBalance = amount;
+    } else if (input.mode === 'reset') {
+      nextBalance = input.defaultAllowance;
+    }
+
+    const delta = nextBalance - startBalance;
+    if (existing) {
+      this.users.set(input.uid, {
+        ...existing,
+        creditBalance: nextBalance,
+        creditMonthKey: input.monthKey,
+        updatedAt: input.nowIso
+      });
+    }
+
+    const ledgerEntry: CreditLedgerEntry = {
+      id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      uid: input.uid,
+      delta,
+      reason: input.reason,
+      balanceAfter: nextBalance,
+      ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
+      createdAt: input.nowIso
+    };
+    this.creditLedger.unshift(ledgerEntry);
+
+    return {
+      allowed: true,
+      balanceBefore: startBalance,
+      balanceAfter: nextBalance,
+      delta,
+      ledgerEntry: { ...ledgerEntry }
+    };
+  }
+
+  async listCreditLedger(uid: string, limit = 50): Promise<CreditLedgerEntry[]> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    return this.creditLedger
+      .filter((entry) => entry.uid === uid)
+      .slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, safeLimit)
+      .map((entry) => ({
+        ...entry,
+        ...(entry.metadata ? { metadata: { ...entry.metadata } } : {})
+      }));
   }
 
   async saveScript(item: GeneratedScriptItem): Promise<GeneratedScriptItem> {
@@ -296,6 +559,11 @@ export class MemoryStorageRepository implements StorageRepository {
     this.scripts.delete(uid);
     this.twoFactorRecords.delete(uid);
     this.emailVerificationRecords.delete(uid);
+    for (let i = this.creditLedger.length - 1; i >= 0; i -= 1) {
+      if (this.creditLedger[i].uid === uid) {
+        this.creditLedger.splice(i, 1);
+      }
+    }
     for (const key of Array.from(this.quotas.keys())) {
       if (key.startsWith(`${uid}::`)) {
         this.quotas.delete(key);

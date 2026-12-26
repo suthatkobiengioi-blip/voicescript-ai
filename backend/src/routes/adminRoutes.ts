@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AppConfig, PLAN_POLICIES } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
 import { requireAdmin } from '../middleware/requireAdmin';
+import { CreditError, CreditService } from '../services/creditService';
 import { getMonthKey, QuotaService } from '../services/quotaService';
 import { TwoFactorService } from '../services/twoFactorService';
 import { StorageRepository } from '../storage/storageRepository';
@@ -33,14 +34,20 @@ const patchAdminUserSchema = z
     ),
     resetQuota: z.boolean().optional(),
     quotaUsedCount: z.number().int().min(0).max(999_999).optional(),
-    disabled: z.boolean().optional()
+    disabled: z.boolean().optional(),
+    creditAction: z.enum(['add', 'subtract', 'set', 'reset']).optional(),
+    creditAmount: z.number().int().min(0).max(1_000_000).optional(),
+    creditBalance: z.number().int().min(0).max(1_000_000).optional(),
+    creditNote: z.string().trim().max(240).optional()
   })
   .refine(
     (data) =>
       data.plan !== undefined ||
       data.resetQuota !== undefined ||
       data.quotaUsedCount !== undefined ||
-      data.disabled !== undefined,
+      data.disabled !== undefined ||
+      data.creditAction !== undefined ||
+      data.creditBalance !== undefined,
     { message: 'At least one change field must be provided.' }
   );
 
@@ -55,6 +62,9 @@ export interface AdminUserSummary {
   disabled: boolean;
   usageCount: number;
   quotaLimit: number;
+  creditBalance: number;
+  creditMonthlyAllowance: number;
+  isUnlimited: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -64,6 +74,7 @@ export interface AdminRouterDeps {
   storage: StorageRepository;
   authService: AuthService;
   quotaService: QuotaService;
+  creditService: CreditService;
   twoFactorService: TwoFactorService;
   nowFn?: () => Date;
 }
@@ -82,6 +93,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     storage,
     authService,
     quotaService,
+    creditService,
     twoFactorService,
     nowFn = () => new Date()
   } = deps;
@@ -92,9 +104,10 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     user: UserAccount,
     monthKey: string
   ): Promise<AdminUserSummary> {
-    const [quotaRec, twoFactor] = await Promise.all([
+    const [quotaRec, twoFactor, creditSnap] = await Promise.all([
       storage.getMonthlyQuota(user.uid, monthKey),
-      twoFactorService.getPublicStatus(user.uid)
+      twoFactorService.getPublicStatus(user.uid),
+      creditService.getCreditSnapshot(user)
     ]);
     const effectivePlan = quotaService.resolveEffectivePlan(user);
     return {
@@ -108,6 +121,9 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       disabled: Boolean(user.disabled),
       usageCount: quotaRec.usedCount,
       quotaLimit: PLAN_POLICIES[effectivePlan].monthlyLimit,
+      creditBalance: creditSnap.balance,
+      creditMonthlyAllowance: creditSnap.monthlyAllowance,
+      isUnlimited: creditSnap.isUnlimited,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt
     };
@@ -216,7 +232,8 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
 
   /**
    * PATCH /api/admin/users/:uid
-   * Updates user plan (FREE/PRO/UNLIMITED), resets/updates monthly quota, or enables/disables account.
+   * Updates user plan (FREE/PRO/UNLIMITED), resets/updates monthly quota,
+   * adjusts creditBalance (add/subtract/set/reset -> credit_ledger), or enables/disables account.
    * Blocks admin from disabling their own account and logs every mutation to `admin_audit_logs`.
    */
   router.patch(
@@ -241,9 +258,9 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
           error: {
             code: 'INVALID_INPUT',
             message:
-              'Dữ liệu cập nhật không hợp lệ (plan: free/pro/unlimited, resetQuota, quotaUsedCount, hoặc disabled).',
+              'Dữ liệu cập nhật không hợp lệ (plan, resetQuota, quotaUsedCount, disabled, creditAction/creditAmount/creditBalance).',
             messageEn:
-              'Invalid update payload (provide valid plan, resetQuota, quotaUsedCount, or disabled).'
+              'Invalid update payload (provide valid plan, resetQuota, quotaUsedCount, disabled, or credit fields).'
           }
         });
         return;
@@ -280,6 +297,9 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       const monthKey = getMonthKey(nowFn());
       const changes: Record<string, unknown> = {};
       let updatedUser = targetUser;
+      const hasExplicitCreditChange =
+        parsed.data.creditAction !== undefined ||
+        parsed.data.creditBalance !== undefined;
 
       if (parsed.data.plan !== undefined && parsed.data.plan !== targetUser.plan) {
         const nextPlan = parsed.data.plan;
@@ -292,6 +312,11 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         if (saved) {
           updatedUser = saved;
           changes.plan = { from: targetUser.plan, to: nextPlan };
+          if (!hasExplicitCreditChange && nextPlan === 'pro') {
+            await creditService.grantOnPlanUpgrade(targetUser, nextPlan);
+            const refreshed = await storage.getUser(targetUser.uid);
+            if (refreshed) updatedUser = refreshed;
+          }
         }
       }
 
@@ -327,6 +352,59 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
           from: beforeQuota.usedCount,
           to: nextUsed
         };
+      }
+
+      if (hasExplicitCreditChange) {
+        const mode =
+          parsed.data.creditAction ??
+          (parsed.data.creditBalance !== undefined ? 'set' : 'reset');
+        const amount =
+          mode === 'reset'
+            ? 0
+            : (parsed.data.creditAmount ?? parsed.data.creditBalance ?? 0);
+
+        if ((mode === 'add' || mode === 'subtract') && amount <= 0) {
+          res.status(400).json({
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'Số lượng credit cộng/trừ phải lớn hơn 0.',
+              messageEn: 'Credit add/subtract amount must be greater than 0.'
+            }
+          });
+          return;
+        }
+
+        try {
+          const adj = await creditService.adminAdjustCredits({
+            targetUser: updatedUser,
+            mode,
+            amount,
+            adminEmail: adminUser.email,
+            note: parsed.data.creditNote
+          });
+          const refreshed = await storage.getUser(updatedUser.uid);
+          if (refreshed) updatedUser = refreshed;
+          changes.creditBalance = {
+            mode,
+            from: adj.balanceBefore,
+            to: adj.balanceAfter,
+            delta: adj.delta,
+            ...(parsed.data.creditNote ? { note: parsed.data.creditNote } : {})
+          };
+        } catch (err) {
+          if (err instanceof CreditError) {
+            res.status(err.statusCode).json({
+              error: {
+                code: err.code,
+                message: err.messageVi,
+                messageEn: err.messageEn,
+                details: err.details
+              }
+            });
+            return;
+          }
+          throw err;
+        }
       }
 
       const auditEntry: AdminAuditLogRecord = {

@@ -18,6 +18,7 @@ import { createApiRouter } from './routes/apiRoutes';
 import { createEmailAuthRouter } from './routes/emailAuthRoutes';
 import { createTwoFactorRouter } from './routes/twoFactorRoutes';
 import { AccountService } from './services/accountService';
+import { CreditService } from './services/creditService';
 import {
   EmailOtpSender,
   EmailVerificationService
@@ -87,6 +88,7 @@ export interface VoiceScriptAppBundle {
   storage: StorageRepository;
   authService: AuthService;
   quotaService: QuotaService;
+  creditService: CreditService;
   rateLimiter: AiRateLimiter;
   ttsRateLimiter: TtsRateLimiter;
   ttsService: TtsGenerator;
@@ -111,6 +113,11 @@ export function createVoiceScriptApp(
     storage,
     options.nowFn,
     config.adminTestEmails
+  );
+  const creditService = new CreditService(
+    storage,
+    quotaService,
+    options.nowFn
   );
   const rateLimiter = new AiRateLimiter(
     options.rateLimitWindowMs ?? RATE_LIMIT_WINDOW_MS,
@@ -171,7 +178,9 @@ export function createVoiceScriptApp(
         'X-TTS-Key',
         'X-TTS-Tier',
         'X-TTS-Model',
-        'X-TTS-Region'
+        'X-TTS-Region',
+        'X-Credits-Balance',
+        'X-Credits-Charged'
       ]
     })
   );
@@ -202,6 +211,7 @@ export function createVoiceScriptApp(
       config,
       authService,
       quotaService,
+      creditService,
       twoFactorService,
       emailVerificationService
     })
@@ -214,6 +224,7 @@ export function createVoiceScriptApp(
       storage,
       authService,
       quotaService,
+      creditService,
       twoFactorService,
       nowFn: options.nowFn
     })
@@ -226,6 +237,7 @@ export function createVoiceScriptApp(
       storage,
       authService,
       quotaService,
+      creditService,
       rateLimiter,
       ttsRateLimiter,
       geminiService,
@@ -266,6 +278,7 @@ export function createVoiceScriptApp(
     storage,
     authService,
     quotaService,
+    creditService,
     rateLimiter,
     ttsRateLimiter,
     ttsService,

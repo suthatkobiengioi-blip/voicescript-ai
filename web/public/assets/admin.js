@@ -58,6 +58,7 @@
       active: 'Hoạt động',
       disabled: 'Đã khóa',
       changePlan: 'Đổi gói',
+      adjustCredit: 'Credit',
       resetQuota: 'Quota',
       lock: 'Khóa',
       unlock: 'Mở khóa',
@@ -72,6 +73,11 @@
       modalPlanTitle: 'Đổi gói dịch vụ',
       modalPlanDesc: (email) =>
         `Chọn gói mới cho tài khoản ${email}. Thao tác sẽ được ghi vào Nhật ký kiểm soát.`,
+      modalCreditTitle: 'Điều chỉnh Ví Credit',
+      modalCreditDesc: (email, bal, unlimited) =>
+        unlimited
+          ? `Tài khoản ${email} đang thuộc gói UNLIMITED (miễn trừ trừ credit). Bạn vẫn có thể điều chỉnh số dư lưu trữ nếu cần.`
+          : `Tài khoản ${email} hiện còn ${bal} credits. Mọi thay đổi sẽ ghi đồng thời vào credit_ledger và admin_audit_logs.`,
       modalQuotaTitle: 'Cập nhật / Reset Quota tháng',
       modalQuotaDesc: (email, current) =>
         `Tài khoản ${email} hiện đã dùng ${current} lượt trong tháng này. Nhập 0 để reset về 0 hoặc nhập số mới.`,
@@ -99,6 +105,7 @@
       active: 'Active',
       disabled: 'Disabled',
       changePlan: 'Change Plan',
+      adjustCredit: 'Credits',
       resetQuota: 'Quota',
       lock: 'Lock',
       unlock: 'Unlock',
@@ -113,6 +120,11 @@
       modalPlanTitle: 'Change User Plan',
       modalPlanDesc: (email) =>
         `Select a new plan for ${email}. This action will be logged in Audit Logs.`,
+      modalCreditTitle: 'Adjust Credit Wallet',
+      modalCreditDesc: (email, bal, unlimited) =>
+        unlimited
+          ? `${email} is on UNLIMITED (exempt from credit deduction). You can still adjust stored balance if needed.`
+          : `${email} currently has ${bal} credits. Every change is written to both credit_ledger and admin_audit_logs.`,
       modalQuotaTitle: 'Reset / Update Monthly Quota',
       modalQuotaDesc: (email, current) =>
         `${email} currently has ${current} uses this month. Enter 0 to reset or enter a custom count.`,
@@ -419,7 +431,7 @@
     if (!state.users.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 7;
+      td.colSpan = 8;
       td.className = 'empty-state';
       td.textContent = t().noUsers;
       tr.appendChild(td);
@@ -451,6 +463,17 @@
             ? 'is-blue'
             : '';
       tdPlan.appendChild(makePill(String(user.plan || 'free').toUpperCase(), planTone));
+
+      // Credit Balance col
+      const tdCredit = document.createElement('td');
+      if (user.isUnlimited || user.plan === 'unlimited') {
+        tdCredit.appendChild(makePill('∞', 'is-amber'));
+      } else {
+        const bal = Number(user.creditBalance ?? 0);
+        const allow = Number(user.creditMonthlyAllowance ?? (user.plan === 'pro' ? 150 : 10));
+        const tone = bal <= 0 ? 'is-red' : bal <= 3 ? 'is-amber' : 'is-blue';
+        tdCredit.appendChild(makePill(`${bal} / ${allow}`, tone));
+      }
 
       // Security col
       const tdSec = document.createElement('td');
@@ -500,9 +523,15 @@
       planBtn.textContent = t().changePlan;
       planBtn.addEventListener('click', () => openActionModal('plan', user));
 
+      const creditBtn = document.createElement('button');
+      creditBtn.type = 'button';
+      creditBtn.className = 'btn-amber-soft';
+      creditBtn.textContent = t().adjustCredit;
+      creditBtn.addEventListener('click', () => openActionModal('credit', user));
+
       const quotaBtn = document.createElement('button');
       quotaBtn.type = 'button';
-      quotaBtn.className = 'btn-amber-soft';
+      quotaBtn.className = 'btn-primary-soft';
       quotaBtn.textContent = t().resetQuota;
       quotaBtn.addEventListener('click', () => openActionModal('quota', user));
 
@@ -518,10 +547,19 @@
         );
       }
 
-      actWrap.append(planBtn, quotaBtn, lockBtn);
+      actWrap.append(planBtn, creditBtn, quotaBtn, lockBtn);
       tdActions.appendChild(actWrap);
 
-      tr.append(tdUser, tdPlan, tdSec, tdUsage, tdStatus, tdCreated, tdActions);
+      tr.append(
+        tdUser,
+        tdPlan,
+        tdCredit,
+        tdSec,
+        tdUsage,
+        tdStatus,
+        tdCreated,
+        tdActions
+      );
       tbody.appendChild(tr);
     }
   }
@@ -571,15 +609,32 @@
     }
   }
 
+  function syncCreditModalAmountVisibility() {
+    const action = $('modal-credit-action')?.value || 'add';
+    setVisible($('modal-credit-amount-wrap'), action !== 'reset');
+  }
+
   function openActionModal(kind, user) {
     state.modalAction = { kind, user };
     setVisible($('modal-plan-wrap'), kind === 'plan');
     setVisible($('modal-quota-wrap'), kind === 'quota');
+    setVisible($('modal-credit-wrap'), kind === 'credit');
 
     if (kind === 'plan') {
       $('modal-title').textContent = t().modalPlanTitle;
       $('modal-desc').textContent = t().modalPlanDesc(user.email);
       $('modal-plan-select').value = user.storedPlan || user.plan || 'free';
+    } else if (kind === 'credit') {
+      $('modal-title').textContent = t().modalCreditTitle;
+      $('modal-desc').textContent = t().modalCreditDesc(
+        user.email,
+        Number(user.creditBalance ?? 0),
+        Boolean(user.isUnlimited || user.plan === 'unlimited')
+      );
+      $('modal-credit-action').value = 'add';
+      $('modal-credit-amount').value = '10';
+      $('modal-credit-note').value = '';
+      syncCreditModalAmountVisibility();
     } else if (kind === 'quota') {
       $('modal-title').textContent = t().modalQuotaTitle;
       $('modal-desc').textContent = t().modalQuotaDesc(
@@ -614,6 +669,18 @@
       let payload = {};
       if (kind === 'plan') {
         payload = { plan: $('modal-plan-select').value };
+      } else if (kind === 'credit') {
+        const creditAction = $('modal-credit-action').value;
+        const creditAmount = Math.max(
+          0,
+          Math.floor(Number($('modal-credit-amount').value) || 0)
+        );
+        const creditNote = ($('modal-credit-note').value || '').trim();
+        payload = {
+          creditAction,
+          ...(creditAction !== 'reset' ? { creditAmount } : {}),
+          ...(creditNote ? { creditNote } : {})
+        };
       } else if (kind === 'quota') {
         const val = Math.max(0, Math.floor(Number($('modal-quota-input').value) || 0));
         payload = val === 0 ? { resetQuota: true, quotaUsedCount: 0 } : { quotaUsedCount: val };
@@ -848,6 +915,7 @@
     });
 
     // Modal controls
+    $('modal-credit-action').addEventListener('change', syncCreditModalAmountVisibility);
     $('modal-cancel-btn').addEventListener('click', closeActionModal);
     $('admin-modal-backdrop').addEventListener('click', (e) => {
       if (e.target === $('admin-modal-backdrop')) {

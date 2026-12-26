@@ -19,7 +19,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/admin.css?v=2" />
+    <link rel="stylesheet" href="/assets/admin.css?v=3" />
   </head>
   <body class="admin-body">
     <header class="site-header">
@@ -347,6 +347,7 @@
                 <tr>
                   <th data-vi="Người dùng" data-en="User">Người dùng</th>
                   <th data-vi="Gói" data-en="Plan">Gói</th>
+                  <th data-vi="Số dư Credit" data-en="Credits">Số dư Credit</th>
                   <th data-vi="Bảo mật" data-en="Security">Bảo mật</th>
                   <th data-vi="Hạn mức tháng" data-en="Monthly Usage">Hạn mức tháng</th>
                   <th data-vi="Trạng thái" data-en="Status">Trạng thái</th>
@@ -356,7 +357,7 @@
               </thead>
               <tbody id="users-table-body">
                 <tr>
-                  <td colspan="7" class="empty-state" data-vi="Đang tải danh sách người dùng..." data-en="Loading users...">
+                  <td colspan="8" class="empty-state" data-vi="Đang tải danh sách người dùng..." data-en="Loading users...">
                     Đang tải danh sách người dùng...
                   </td>
                 </tr>
@@ -435,6 +436,45 @@
           />
         </div>
 
+        <div id="modal-credit-wrap" class="app-credit-fields" hidden>
+          <div class="field-group">
+            <label for="modal-credit-action" class="field-label" data-vi="Loại thao tác Credit" data-en="Credit Action">
+              Loại thao tác Credit
+            </label>
+            <select id="modal-credit-action" class="select-input">
+              <option value="add" data-vi="Cộng thêm Credit (+)" data-en="Add Credits (+)">Cộng thêm Credit (+)</option>
+              <option value="subtract" data-vi="Trừ Credit (-)" data-en="Subtract Credits (-)">Trừ Credit (-)</option>
+              <option value="set" data-vi="Đặt số dư cụ thể" data-en="Set Exact Balance">Đặt số dư cụ thể</option>
+              <option value="reset" data-vi="Đặt lại mặc định theo gói (FREE: 10 / PRO: 150)" data-en="Reset to Plan Default (FREE: 10 / PRO: 150)">Đặt lại mặc định theo gói (FREE: 10 / PRO: 150)</option>
+            </select>
+          </div>
+          <div id="modal-credit-amount-wrap" class="field-group" style="margin-top: 10px;">
+            <label for="modal-credit-amount" class="field-label" data-vi="Số lượng Credit" data-en="Credit Amount">
+              Số lượng Credit
+            </label>
+            <input
+              id="modal-credit-amount"
+              type="number"
+              min="0"
+              max="1000000"
+              value="10"
+              class="text-input"
+            />
+          </div>
+          <div class="field-group" style="margin-top: 10px;">
+            <label for="modal-credit-note" class="field-label" data-vi="Ghi chú (tùy chọn — lưu vào sổ cái &amp; audit log)" data-en="Note (optional — saved to ledger &amp; audit log)">
+              Ghi chú (tùy chọn — lưu vào sổ cái &amp; audit log)
+            </label>
+            <input
+              id="modal-credit-note"
+              type="text"
+              maxlength="240"
+              placeholder="Ví dụ: Tặng trải nghiệm / Hỗ trợ khách hàng"
+              class="text-input"
+            />
+          </div>
+        </div>
+
         <div class="modal-footer">
           <button
             type="button"
@@ -458,6 +498,6 @@
       </div>
     </div>
 
-    <script src="/assets/admin.js?v=2" defer></script>
+    <script src="/assets/admin.js?v=3" defer></script>
   </body>
 </html>

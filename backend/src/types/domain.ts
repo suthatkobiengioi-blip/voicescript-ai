@@ -36,6 +36,8 @@ export interface UserAccount {
   displayName: string;
   plan: PlanTier;
   disabled?: boolean;
+  creditBalance?: number;
+  creditMonthKey?: string;
   emailVerified?: boolean;
   authProvider?: 'email' | 'google' | 'apple' | 'local';
   passwordSalt?: string | null;
@@ -44,6 +46,31 @@ export interface UserAccount {
   subscriptionExpiresAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CreditLedgerEntry {
+  id: string;
+  uid: string;
+  delta: number;
+  reason: string;
+  balanceAfter: number;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CreditSnapshot {
+  balance: number;
+  monthlyAllowance: number;
+  monthKey: string;
+  isUnlimited: boolean;
+  costs: {
+    text: number;
+    image: number;
+    audio: number;
+    video_script: number;
+    video_voiceover: number;
+    tts_pro: number;
+  };
 }
 
 export interface AdminAuditLogRecord {
@@ -84,6 +111,8 @@ export interface QuotaSnapshot {
   used: number;
   limit: number;
   remaining: number;
+  creditBalance?: number;
+  creditMonthlyAllowance?: number;
   maxDurationSeconds: number;
   rateLimitWindowSeconds: number;
   isExhausted: boolean;
@@ -167,6 +196,7 @@ export type ApiErrorCode =
   | 'UNSUPPORTED_MEDIA_TYPE'
   | 'DURATION_EXCEEDED'
   | 'QUOTA_EXCEEDED'
+  | 'INSUFFICIENT_CREDITS'
   | 'RATE_LIMITED'
   | 'AI_PROCESSING_FAILED'
   | 'TWO_FACTOR_REQUIRED'

@@ -19,6 +19,7 @@ import {
   TtsRateLimiter
 } from '../middleware/rateLimitMiddleware';
 import { AccountService } from '../services/accountService';
+import { CreditError, CreditService } from '../services/creditService';
 import {
   EMAIL_OTP_RESEND_COOLDOWN_MS,
   EMAIL_OTP_TTL_MS,
@@ -155,6 +156,7 @@ export interface ApiRouterDeps {
   storage: StorageRepository;
   authService: AuthService;
   quotaService: QuotaService;
+  creditService: CreditService;
   rateLimiter: AiRateLimiter;
   ttsRateLimiter: TtsRateLimiter;
   geminiService: GeminiGenerator;
@@ -173,6 +175,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     storage,
     authService,
     quotaService,
+    creditService,
     rateLimiter,
     ttsRateLimiter,
     geminiService,
@@ -183,6 +186,21 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     twoFactorService,
     emailVerificationService
   } = deps;
+
+  function respondIfCreditError(err: unknown, res: Response): boolean {
+    if (err instanceof CreditError) {
+      res.status(err.statusCode).json({
+        error: {
+          code: err.code,
+          message: err.messageVi,
+          messageEn: err.messageEn,
+          details: err.details
+        }
+      });
+      return true;
+    }
+    return false;
+  }
 
   /**
    * Public auth capabilities endpoint preparing Sign in with Apple & Google (Milestone 2)
@@ -279,19 +297,26 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         parsed.data.email,
         parsed.data.displayName
       );
-      const [quota, twoFactor] = await Promise.all([
+      const [quota, twoFactor, credits] = await Promise.all([
         quotaService.getQuotaSnapshot(user),
-        twoFactorService.getPublicStatus(user.uid)
+        twoFactorService.getPublicStatus(user.uid),
+        creditService.getCreditSnapshot(user)
       ]);
       const effectiveUser = sanitizeUserForClient({
         ...user,
-        plan: quota.plan
+        plan: quota.plan,
+        creditBalance: credits.balance
       });
 
       res.status(200).json({
         token,
         user: effectiveUser,
-        quota,
+        quota: {
+          ...quota,
+          creditBalance: credits.balance,
+          creditMonthlyAllowance: credits.monthlyAllowance
+        },
+        credits,
         twoFactor,
         requiresTwoFactor: twoFactor.enabled,
         policies: PLAN_POLICIES,
@@ -310,6 +335,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       config,
       authService,
       quotaService,
+      creditService,
       twoFactorService,
       emailVerificationService
     })
@@ -370,12 +396,15 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const expiresAt = event.expiration_at_ms
           ? new Date(event.expiration_at_ms).toISOString()
           : null;
-        await storage.updateUserPlan(
+        const upgraded = await storage.updateUserPlan(
           event.app_user_id,
           'pro',
           'revenuecat',
           expiresAt
         );
+        if (upgraded) {
+          await creditService.grantOnPlanUpgrade(upgraded, 'pro');
+        }
       } else if (expiredTypes.has(event.type)) {
         await storage.updateUserPlan(event.app_user_id, 'free', 'revenuecat', null);
       }
@@ -391,24 +420,57 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     '/me',
     asyncHandler(async (req: Request, res: Response) => {
       const user = req.authUser!;
-      const [quota, twoFactor] = await Promise.all([
+      const [quota, twoFactor, credits] = await Promise.all([
         quotaService.getQuotaSnapshot(user),
-        twoFactorService.getPublicStatus(user.uid)
+        twoFactorService.getPublicStatus(user.uid),
+        creditService.getCreditSnapshot(user)
       ]);
       const effectiveUser = sanitizeUserForClient({
         ...user,
-        plan: quota.plan
+        plan: quota.plan,
+        creditBalance: credits.balance
       });
 
       res.status(200).json({
         user: effectiveUser,
-        quota,
+        quota: {
+          ...quota,
+          creditBalance: credits.balance,
+          creditMonthlyAllowance: credits.monthlyAllowance
+        },
+        credits,
         twoFactor,
         policies: PLAN_POLICIES,
         legal: {
           privacyPolicyUrl: config.privacyPolicyUrl,
           termsOfUseUrl: config.termsOfUseUrl
         }
+      });
+    })
+  );
+
+  /**
+   * GET /api/credits/ledger?limit=50
+   * Returns current Credit Wallet snapshot and transaction history from `credit_ledger`.
+   */
+  router.get(
+    '/credits/ledger',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsedLimit = Number(req.query.limit ?? 50);
+      const safeLimit = Number.isFinite(parsedLimit)
+        ? Math.min(200, Math.max(1, Math.floor(parsedLimit)))
+        : 50;
+
+      const [credits, items] = await Promise.all([
+        creditService.getCreditSnapshot(user),
+        creditService.listLedger(user.uid, safeLimit)
+      ]);
+
+      res.status(200).json({
+        credits,
+        items,
+        count: items.length
       });
     })
   );
@@ -485,8 +547,19 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       }
 
       let reservedMonthKey: string | null = null;
+      let chargedCredits = 0;
 
       try {
+        const effectivePlan = quotaService.resolveEffectivePlan(user);
+        quotaService.validateDuration(effectivePlan, durationSeconds);
+
+        const creditCharge = await creditService.chargeCredits(user, 'audio', {
+          outputLanguage,
+          writingStyle,
+          durationSeconds
+        });
+        chargedCredits = creditCharge.amount;
+
         const reservation = await quotaService.reserveQuota(
           user,
           durationSeconds
@@ -520,10 +593,23 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         res.status(200).json({
           script: item,
-          quota: reservation.snapshot
+          quota: {
+            ...reservation.snapshot,
+            creditBalance: creditCharge.snapshot.balance,
+            creditMonthlyAllowance: creditCharge.snapshot.monthlyAllowance
+          },
+          credits: creditCharge.snapshot
         });
       } catch (err: unknown) {
+        if (respondIfCreditError(err, res)) {
+          return;
+        }
         if (err instanceof QuotaError) {
+          if (chargedCredits > 0) {
+            await creditService.refundCredits(user, chargedCredits, 'audio', {
+              reason: err.code
+            });
+          }
           res.status(err.statusCode).json({
             error: {
               code: err.code,
@@ -537,7 +623,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         console.error('[VoiceScript AI Backend] /voice/process error:', err);
 
-        // Roll back quota slot if Gemini failed after reservation
+        // Roll back charged credits and legacy quota slot if Gemini failed after reservation
+        if (chargedCredits > 0) {
+          await creditService.refundCredits(user, chargedCredits, 'audio', {
+            reason: 'AI_PROCESSING_FAILED'
+          });
+        }
         if (reservedMonthKey) {
           await quotaService.releaseQuota(user.uid, reservedMonthKey);
         }
@@ -546,9 +637,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           error: {
             code: 'AI_PROCESSING_FAILED',
             message:
-              'Không thể xử lý âm thanh bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
+              'Không thể xử lý âm thanh bằng AI lúc này. Credit của bạn đã được hoàn lại tự động, vui lòng thử lại sau.',
             messageEn:
-              'AI processing failed. Your monthly quota was not charged; please try again.'
+              'AI processing failed. Your credits were automatically refunded; please try again.'
           }
         });
       }
@@ -557,9 +648,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
   /**
    * Multi-modal content-to-script endpoint supporting:
-   * - Raw text / pasted notes (application/json or multipart/form-data)
-   * - Images containing text for OCR via Gemini Flash (image/jpeg, image/png, image/webp, <= 5 MB)
-   * Enforces the same Rate Limit, monthly Free/Pro quotas, and ADMIN_TEST_EMAILS bypass.
+   * - Raw text / pasted notes (application/json or multipart/form-data) — 1 credit
+   * - Images containing text for OCR via Gemini Flash (image/jpeg, image/png, image/webp, <= 5 MB) — 2 credits
+   * Enforces Rate Limit, Credit Wallet transaction (402 INSUFFICIENT_CREDITS), and ADMIN_TEST_EMAILS bypass.
    */
   router.post(
     '/content/process',
@@ -662,9 +753,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         inputType = 'text';
       }
 
+      const creditAction = inputType === 'image' ? 'image' : 'text';
       let reservedMonthKey: string | null = null;
+      let chargedCredits = 0;
 
       try {
+        const creditCharge = await creditService.chargeCredits(
+          user,
+          creditAction,
+          { outputLanguage, writingStyle }
+        );
+        chargedCredits = creditCharge.amount;
+
         const reservation = await quotaService.reserveContentQuota(user);
         reservedMonthKey = reservation.monthKey;
 
@@ -708,10 +808,26 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         res.status(200).json({
           script: item,
-          quota: reservation.snapshot
+          quota: {
+            ...reservation.snapshot,
+            creditBalance: creditCharge.snapshot.balance,
+            creditMonthlyAllowance: creditCharge.snapshot.monthlyAllowance
+          },
+          credits: creditCharge.snapshot
         });
       } catch (err: unknown) {
+        if (respondIfCreditError(err, res)) {
+          return;
+        }
         if (err instanceof QuotaError) {
+          if (chargedCredits > 0) {
+            await creditService.refundCredits(
+              user,
+              chargedCredits,
+              creditAction,
+              { reason: err.code }
+            );
+          }
           res.status(err.statusCode).json({
             error: {
               code: err.code,
@@ -725,6 +841,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         console.error('[VoiceScript AI Backend] /content/process error:', err);
 
+        if (chargedCredits > 0) {
+          await creditService.refundCredits(user, chargedCredits, creditAction, {
+            reason: 'AI_PROCESSING_FAILED'
+          });
+        }
         if (reservedMonthKey) {
           await quotaService.releaseQuota(user.uid, reservedMonthKey);
         }
@@ -733,9 +854,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           error: {
             code: 'AI_PROCESSING_FAILED',
             message:
-              'Không thể xử lý nội dung bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
+              'Không thể xử lý nội dung bằng AI lúc này. Credit của bạn đã được hoàn lại tự động, vui lòng thử lại sau.',
             messageEn:
-              'AI processing failed. Your monthly quota was not charged; please try again.'
+              'AI processing failed. Your credits were automatically refunded; please try again.'
           }
         });
       }
@@ -743,10 +864,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   );
 
   /**
-   * Video upload-to-script endpoint:
+   * Video upload-to-script endpoint (5 credits):
    * - Accepts multipart/form-data (`video` file: MP4, MOV, WebM, M4V, 3GP, MPEG; max 25 MB)
-   * - Returns explicit HTTP 413 (FILE_TOO_LARGE), 415 (UNSUPPORTED_MEDIA_TYPE), 400 (INVALID_INPUT / DURATION_EXCEEDED)
-   * - Enforces the same Rate Limit, monthly Free/Pro quotas, plan duration limits, and ADMIN_TEST_EMAILS bypass
+   * - Returns explicit HTTP 413 (FILE_TOO_LARGE), 415 (UNSUPPORTED_MEDIA_TYPE), 400 (INVALID_INPUT / DURATION_EXCEEDED),
+   *   402 (INSUFFICIENT_CREDITS)
    * - Extracts dialogue & visual context via Vertex AI Gemini Flash and saves with `inputType: 'video'`
    */
   router.post(
@@ -859,8 +980,21 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       }
 
       let reservedMonthKey: string | null = null;
+      let chargedCredits = 0;
 
       try {
+        if (durationSeconds > 0) {
+          const effectivePlan = quotaService.resolveEffectivePlan(user);
+          quotaService.validateDuration(effectivePlan, durationSeconds);
+        }
+
+        const creditCharge = await creditService.chargeCredits(
+          user,
+          'video_script',
+          { outputLanguage, writingStyle, durationSeconds }
+        );
+        chargedCredits = creditCharge.amount;
+
         const reservation =
           durationSeconds > 0
             ? await quotaService.reserveQuota(user, durationSeconds)
@@ -905,12 +1039,28 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         res.status(200).json({
           script: item,
-          quota: reservation.snapshot,
+          quota: {
+            ...reservation.snapshot,
+            creditBalance: creditCharge.snapshot.balance,
+            creditMonthlyAllowance: creditCharge.snapshot.monthlyAllowance
+          },
+          credits: creditCharge.snapshot,
           videoDurationSeconds: durationSeconds,
           wordCount
         });
       } catch (err: unknown) {
+        if (respondIfCreditError(err, res)) {
+          return;
+        }
         if (err instanceof QuotaError) {
+          if (chargedCredits > 0) {
+            await creditService.refundCredits(
+              user,
+              chargedCredits,
+              'video_script',
+              { reason: err.code }
+            );
+          }
           res.status(err.statusCode).json({
             error: {
               code: err.code,
@@ -924,6 +1074,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         console.error('[VoiceScript AI Backend] /video/process error:', err);
 
+        if (chargedCredits > 0) {
+          await creditService.refundCredits(
+            user,
+            chargedCredits,
+            'video_script',
+            { reason: 'AI_PROCESSING_FAILED' }
+          );
+        }
         if (reservedMonthKey) {
           await quotaService.releaseQuota(user.uid, reservedMonthKey);
         }
@@ -932,9 +1090,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           error: {
             code: 'AI_PROCESSING_FAILED',
             message:
-              'Không thể xử lý video bằng AI lúc này. Lượt sử dụng của bạn chưa bị trừ, vui lòng thử lại sau.',
+              'Không thể xử lý video bằng AI lúc này. Credit của bạn đã được hoàn lại tự động, vui lòng thử lại sau.',
             messageEn:
-              'AI video processing failed. Your monthly quota was not charged; please try again.'
+              'AI video processing failed. Your credits were automatically refunded; please try again.'
           }
         });
       }
@@ -1118,8 +1276,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           : undefined
       };
 
+      let chargedCredits = 0;
+
       try {
-        // 1. Reuse cached TTS MP3 if available; otherwise enforce TTS rate limit & synthesize
+        // 1. Check cached TTS MP3 & rate limit before charging credits
         let ttsResult = ttsService.getCached(ttsInput);
         let ttsCacheStatus: 'HIT' | 'MISS' = 'HIT';
 
@@ -1140,10 +1300,25 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
               return;
             }
           }
+        }
+
+        // 2. Atomically charge 3 credits for video voiceover render
+        const creditCharge = await creditService.chargeCredits(
+          user,
+          'video_voiceover',
+          {
+            scriptId: parsed.data.scriptId ?? null,
+            language: effectiveLanguage,
+            voiceTier: effectiveTier
+          }
+        );
+        chargedCredits = creditCharge.amount;
+
+        if (!ttsResult) {
           ttsResult = await ttsService.synthesize(ttsInput);
         }
 
-        // 2. Merge synthesized AI voiceover MP3 with source video via ffmpeg
+        // 3. Merge synthesized AI voiceover MP3 with source video via ffmpeg
         const rendered = await videoVoiceoverService.renderVideoWithVoiceover({
           videoBuffer: videoFile.buffer,
           videoMimeType: resolvedVideoMime,
@@ -1163,11 +1338,29 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.setHeader('X-TTS-Language', ttsResult.languageCode);
         res.setHeader('X-TTS-Tier', ttsResult.voiceTier);
         res.setHeader('X-TTS-Model', ttsResult.modelUsed);
+        res.setHeader(
+          'X-Credits-Balance',
+          creditCharge.isUnlimited
+            ? 'unlimited'
+            : String(creditCharge.snapshot.balance)
+        );
+        res.setHeader('X-Credits-Charged', String(chargedCredits));
         if (ttsResult.voiceRegion) {
           res.setHeader('X-TTS-Region', ttsResult.voiceRegion);
         }
         res.send(rendered.videoBuffer);
       } catch (err: unknown) {
+        if (respondIfCreditError(err, res)) {
+          return;
+        }
+        if (chargedCredits > 0) {
+          await creditService.refundCredits(
+            user,
+            chargedCredits,
+            'video_voiceover',
+            { reason: 'VIDEO_RENDER_FAILED' }
+          );
+        }
         console.error(
           '[VoiceScript AI Backend] /video/render-with-voiceover error:',
           err
@@ -1176,9 +1369,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           error: {
             code: 'AI_PROCESSING_FAILED',
             message:
-              'Không thể ghép giọng đọc AI vào video lúc này. Vui lòng thử lại sau.',
+              'Không thể ghép giọng đọc AI vào video lúc này. Credit của bạn đã được hoàn lại tự động, vui lòng thử lại sau.',
             messageEn:
-              'Could not merge AI voiceover into the video right now. Please try again shortly.'
+              'Could not merge AI voiceover into the video right now. Your credits were refunded automatically; please try again shortly.'
           }
         });
       }
@@ -1190,8 +1383,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
    * - Free plan: Standard Neural2 voice only (returns HTTP 403 PRO_REQUIRED if requesting Pro voices/regions)
    * - Pro / Unlimited / ADMIN_TEST_EMAILS: Unlocks Gemini-TTS studio voices (Kore, Aoede, Charon, Puck, Zephyr)
    *   with Vietnamese North/South & Male/Female regional control
-   * - Serves cached MP3s immediately (X-TTS-Cache: HIT) without hitting Cloud TTS API or rate limit
-   * - Rate-limits uncached syntheses per account (bypassed for ADMIN_TEST_EMAILS)
+   * - Serves cached MP3s immediately (X-TTS-Cache: HIT) with ZERO credit cost and no rate-limit penalty
+   * - Uncached Pro TTS synthesis charges 1 credit (auto-refunded on synthesis failure); Standard TTS is 0 credits
    */
   router.post(
     '/tts',
@@ -1277,7 +1470,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
       const sendAudioResponse = (
         result: Awaited<ReturnType<TtsGenerator['synthesize']>>,
-        cacheLabel: 'HIT' | 'MISS'
+        cacheLabel: 'HIT' | 'MISS',
+        creditsMeta?: { balanceHeader: string; charged: number }
       ) => {
         res.status(200);
         res.setHeader('Content-Type', result.contentType);
@@ -1288,6 +1482,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.setHeader('X-TTS-Language', result.languageCode);
         res.setHeader('X-TTS-Tier', result.voiceTier);
         res.setHeader('X-TTS-Model', result.modelUsed);
+        if (creditsMeta) {
+          res.setHeader('X-Credits-Balance', creditsMeta.balanceHeader);
+          res.setHeader('X-Credits-Charged', String(creditsMeta.charged));
+        } else {
+          res.setHeader('X-Credits-Charged', '0');
+        }
         if (result.voiceRegion) {
           res.setHeader('X-TTS-Region', result.voiceRegion);
         }
@@ -1295,10 +1495,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.send(result.audioBuffer);
       };
 
-      // Cache hits return immediately with zero Cloud TTS API cost and no rate-limit penalty
+      // Cache hits return immediately with ZERO credit charge, ZERO Cloud TTS API cost, and no rate-limit penalty
       const cached = ttsService.getCached(ttsInput);
       if (cached) {
-        sendAudioResponse(cached, 'HIT');
+        const snap = await creditService.getCreditSnapshot(user);
+        sendAudioResponse(cached, 'HIT', {
+          balanceHeader: snap.isUnlimited ? 'unlimited' : String(snap.balance),
+          charged: 0
+        });
         return;
       }
 
@@ -1318,18 +1522,51 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         }
       }
 
+      let chargedCredits = 0;
+      let balanceHeader = '0';
+
       try {
+        if (effectiveTier === 'pro') {
+          const creditCharge = await creditService.chargeCredits(
+            user,
+            'tts_pro',
+            {
+              language: parsed.data.language,
+              voiceGender: parsed.data.voiceGender,
+              voiceRegion: ttsInput.voiceRegion ?? null
+            }
+          );
+          chargedCredits = creditCharge.amount;
+          balanceHeader = creditCharge.isUnlimited
+            ? 'unlimited'
+            : String(creditCharge.snapshot.balance);
+        } else {
+          const snap = await creditService.getCreditSnapshot(user);
+          balanceHeader = snap.isUnlimited ? 'unlimited' : String(snap.balance);
+        }
+
         const result = await ttsService.synthesize(ttsInput);
-        sendAudioResponse(result, result.cacheHit ? 'HIT' : 'MISS');
+        sendAudioResponse(result, result.cacheHit ? 'HIT' : 'MISS', {
+          balanceHeader,
+          charged: chargedCredits
+        });
       } catch (err: unknown) {
+        if (respondIfCreditError(err, res)) {
+          return;
+        }
+        if (chargedCredits > 0) {
+          await creditService.refundCredits(user, chargedCredits, 'tts_pro', {
+            reason: 'TTS_SYNTHESIS_FAILED'
+          });
+        }
         console.error('[VoiceScript AI Backend] /tts error:', err);
         res.status(502).json({
           error: {
             code: 'TTS_SYNTHESIS_FAILED',
             message:
-              'Không thể tạo giọng đọc AI lúc này. Ứng dụng sẽ tự chuyển sang giọng đọc dự phòng.',
+              'Không thể tạo giọng đọc AI lúc này. Credit của bạn đã được hoàn lại tự động.',
             messageEn:
-              'AI voice synthesis is temporarily unavailable. Falling back to device speech.'
+              'AI voice synthesis is temporarily unavailable. Any charged credits were automatically refunded.'
           }
         });
       }
@@ -1425,8 +1662,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           : undefined
       };
 
+      let chargedCredits = 0;
+
       try {
-        // Reuse cached TTS MP3 directly (no Cloud TTS API call and no rate-limit penalty)
+        // Reuse cached TTS MP3 directly (no Cloud TTS API call, no credit cost, no rate-limit penalty)
         let ttsResult = ttsService.getCached(ttsInput);
         let ttsCacheStatus: 'HIT' | 'MISS' = 'HIT';
 
@@ -1446,6 +1685,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
               });
               return;
             }
+          }
+          if (effectiveTier === 'pro') {
+            const creditCharge = await creditService.chargeCredits(
+              user,
+              'tts_pro',
+              { source: 'tts_video', language: parsed.data.language }
+            );
+            chargedCredits = creditCharge.amount;
           }
           ttsResult = await ttsService.synthesize(ttsInput);
         }
@@ -1472,12 +1719,21 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         res.setHeader('X-TTS-Language', ttsResult.languageCode);
         res.setHeader('X-TTS-Tier', ttsResult.voiceTier);
         res.setHeader('X-TTS-Model', ttsResult.modelUsed);
+        res.setHeader('X-Credits-Charged', String(chargedCredits));
         if (ttsResult.voiceRegion) {
           res.setHeader('X-TTS-Region', ttsResult.voiceRegion);
         }
         res.setHeader('X-TTS-Key', ttsResult.cacheKey.slice(0, 16));
         res.send(videoResult.videoBuffer);
       } catch (err: unknown) {
+        if (respondIfCreditError(err, res)) {
+          return;
+        }
+        if (chargedCredits > 0) {
+          await creditService.refundCredits(user, chargedCredits, 'tts_pro', {
+            reason: 'TTS_VIDEO_EXPORT_FAILED'
+          });
+        }
         console.error('[VoiceScript AI Backend] /tts/video error:', err);
         res.status(502).json({
           error: {
@@ -1591,10 +1847,20 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         return;
       }
 
+      const credits =
+        parsed.data.plan === 'pro'
+          ? await creditService.grantOnPlanUpgrade(user, 'pro')
+          : await creditService.getCreditSnapshot(updatedUser);
       const quota = await quotaService.getQuotaSnapshot(updatedUser);
+
       res.status(200).json({
-        user: updatedUser,
-        quota
+        user: { ...updatedUser, creditBalance: credits.balance },
+        quota: {
+          ...quota,
+          creditBalance: credits.balance,
+          creditMonthlyAllowance: credits.monthlyAllowance
+        },
+        credits
       });
     })
   );

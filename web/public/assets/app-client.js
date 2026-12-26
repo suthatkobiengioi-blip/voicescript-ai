@@ -205,6 +205,15 @@
     }
   };
 
+  const DEFAULT_CREDIT_COSTS = {
+    text: 1,
+    image: 2,
+    audio: 2,
+    video_script: 5,
+    video_voiceover: 3,
+    tts_pro: 1
+  };
+
   const state = {
     lang: 'vi',
     authStep: 'login', // 'login' | 'register' | 'email_otp' | 'totp_2fa' | 'authenticated'
@@ -212,6 +221,8 @@
     token: null,
     user: null,
     quota: null,
+    credits: null,
+    creditLedger: [],
     twoFactor: null,
     pendingOtpEmail: '',
     pending2faToken: '',
@@ -632,6 +643,7 @@
     setVisible($('app-workspace'), isAuthed);
     setVisible($('webapp-nav'), isAuthed);
     setVisible($('webapp-mobile-nav'), isAuthed);
+    setVisible($('header-credit-badge'), isAuthed);
     setVisible($('header-plan-badge'), isAuthed);
     setVisible($('header-user-btn'), isAuthed);
     setVisible($('header-signout-btn'), isAuthed);
@@ -704,6 +716,8 @@
     state.token = null;
     state.user = null;
     state.quota = null;
+    state.credits = null;
+    state.creditLedger = [];
     state.twoFactor = null;
     state.pendingOtpEmail = '';
     state.pending2faToken = '';
@@ -873,11 +887,21 @@
     }
 
     const blob = await res.blob();
+    const creditBalHeader = res.headers.get('X-Credits-Balance');
+    if (creditBalHeader && creditBalHeader !== 'unlimited') {
+      const parsedBal = Number(creditBalHeader);
+      if (Number.isFinite(parsedBal) && state.credits) {
+        state.credits = { ...state.credits, balance: Math.max(0, parsedBal) };
+        renderQuotaAndHeader();
+        renderSettings();
+      }
+    }
     return {
       blob,
       voice: res.headers.get('X-TTS-Voice') || '',
       cache: res.headers.get('X-TTS-Cache') || '',
-      tier: res.headers.get('X-TTS-Tier') || ''
+      tier: res.headers.get('X-TTS-Tier') || '',
+      creditsCharged: Number(res.headers.get('X-Credits-Charged') || 0)
     };
   }
 
@@ -885,15 +909,75 @@
      Authenticated Entry & Profile Sync
      ======================================================================== */
 
+  function getCreditCosts() {
+    return state.credits?.costs || DEFAULT_CREDIT_COSTS;
+  }
+
+  function isUnlimitedCredits() {
+    const plan = String(state.quota?.plan || state.user?.plan || 'free').toLowerCase();
+    return Boolean(state.credits?.isUnlimited || state.quota?.isUnlimited || plan === 'unlimited');
+  }
+
+  function formatCreditBadgeText() {
+    if (isUnlimitedCredits()) return '∞';
+    const bal = Number(
+      state.credits?.balance ?? state.quota?.creditBalance ?? state.user?.creditBalance ?? 0
+    );
+    return bal === 1 ? '1 credit' : `${bal} credits`;
+  }
+
+  function updateCreditCostButtons() {
+    const costs = getCreditCosts();
+    const unlimited = isUnlimitedCredits();
+    const isEn = state.lang === 'en';
+    const costTag = (n) =>
+      unlimited ? '' : ` (${n} ${n === 1 ? 'credit' : 'credits'})`;
+
+    const audioBtn = $('audio-generate-btn');
+    if (audioBtn) {
+      audioBtn.textContent =
+        (isEn ? 'Generate Script from Audio' : 'Tạo kịch bản từ âm thanh') +
+        costTag(costs.audio ?? 2);
+    }
+    const textBtn = $('text-generate-btn');
+    if (textBtn) {
+      textBtn.textContent =
+        (isEn ? 'Generate Script from Text' : 'Tạo kịch bản từ văn bản') +
+        costTag(costs.text ?? 1);
+    }
+    const imgBtn = $('image-generate-btn');
+    if (imgBtn) {
+      imgBtn.textContent =
+        (isEn ? 'Scan Image & Generate Script' : 'Đọc ảnh & Tạo kịch bản') +
+        costTag(costs.image ?? 2);
+    }
+    const vidBtn = $('video-generate-btn');
+    if (vidBtn) {
+      vidBtn.textContent =
+        (isEn ? 'Analyze Video & Generate Script' : 'Phân tích Video & Tạo kịch bản') +
+        costTag(costs.video_script ?? 5);
+    }
+    const dubTag = costTag(costs.video_voiceover ?? 3);
+    const resCreateBtn = $('res-create-video-btn');
+    if (resCreateBtn) {
+      resCreateBtn.textContent = (isEn ? 'Create Video' : 'Tạo Video') + dubTag;
+    }
+    const detailCreateBtn = $('detail-create-video-btn');
+    if (detailCreateBtn) {
+      detailCreateBtn.textContent = (isEn ? 'Create Video' : 'Tạo Video') + dubTag;
+    }
+  }
+
   async function enterWorkspace(token, preloaded) {
     state.token = token;
     const meData =
-      preloaded && preloaded.user && preloaded.quota
+      preloaded && preloaded.user && preloaded.quota && preloaded.credits
         ? preloaded
         : await apiJson('/api/me', { token });
 
     state.user = meData.user;
     state.quota = meData.quota;
+    state.credits = meData.credits || null;
     state.twoFactor = meData.twoFactor || { enabled: false, recoveryCodesRemaining: 0 };
     persistToken(token, state.user?.email || '');
 
@@ -906,8 +990,9 @@
     renderSettings();
     updateRecMaxHint();
 
-    // Load history in background
+    // Load history & credit ledger in background
     void loadHistory();
+    void loadCreditLedger();
   }
 
   function renderQuotaAndHeader() {
@@ -916,6 +1001,18 @@
     const displayName = state.user.displayName || email.split('@')[0] || 'Toorex';
     const initial = (displayName.trim()[0] || 'T').toUpperCase();
     const plan = String(state.quota?.plan || state.user.plan || 'free').toLowerCase();
+    const unlimited = isUnlimitedCredits();
+    const bal = Number(
+      state.credits?.balance ?? state.quota?.creditBalance ?? state.user?.creditBalance ?? 0
+    );
+    const allow = Math.max(
+      1,
+      Number(
+        state.credits?.monthlyAllowance ??
+          state.quota?.creditMonthlyAllowance ??
+          (plan === 'pro' ? 150 : 10)
+      )
+    );
 
     $('header-avatar-initial').textContent = initial;
     $('header-user-email').textContent = email;
@@ -924,16 +1021,27 @@
     badge.textContent = plan.toUpperCase();
     badge.className = `plan-pill${plan === 'pro' ? ' is-pro' : plan === 'unlimited' ? ' is-unlimited' : ''}`;
 
-    // Show QuotaBanner on Home only for FREE plan (match mobile minimalism)
+    const creditPill = $('header-credit-badge');
+    if (creditPill) {
+      creditPill.textContent = formatCreditBadgeText();
+      creditPill.className = `credit-pill${
+        unlimited ? ' is-unlimited' : bal <= 2 ? ' is-low' : ''
+      }`;
+    }
+
+    updateCreditCostButtons();
+
+    // Show Credit Wallet strip on Home only for FREE plan
     const isFree = plan === 'free';
     const banner = $('home-quota-banner');
     setVisible(banner, isFree);
-    if (isFree && state.quota) {
-      const used = Number(state.quota.usedCount ?? 0);
-      const limit = Math.max(1, Number(state.quota.monthlyLimit ?? 2));
-      $('home-quota-title').textContent = 'FREE';
-      $('home-quota-meta').textContent = t().quotaUsedFree(used, limit);
-      $('home-quota-bar').style.width = `${Math.min(100, Math.round((used / limit) * 100))}%`;
+    if (isFree) {
+      $('home-quota-title').textContent = 'FREE CREDIT WALLET';
+      $('home-quota-meta').textContent =
+        state.lang === 'en'
+          ? `${bal} / ${allow} credits remaining this month`
+          : `Còn ${bal} / ${allow} credits trong tháng này`;
+      $('home-quota-bar').style.width = `${Math.min(100, Math.round((bal / allow) * 100))}%`;
     }
   }
 
@@ -959,6 +1067,7 @@
       void loadHistory();
     } else if (valid === 'settings') {
       renderSettings();
+      void loadCreditLedger();
     }
   }
 
@@ -1402,8 +1511,11 @@
         }
       }
 
-      if (data?.quota) {
-        state.quota = data.quota;
+      if (data?.credits) {
+        state.credits = data.credits;
+      }
+      if (data?.quota || data?.credits) {
+        if (data?.quota) state.quota = data.quota;
         renderQuotaAndHeader();
         renderSettings();
       }
@@ -1964,11 +2076,105 @@
      Settings, 2FA Modal & Permanent Account Deletion
      ======================================================================== */
 
+  function formatLedgerReason(reason) {
+    const isEn = state.lang === 'en';
+    const map = {
+      monthly_grant: isEn ? 'Monthly credit grant' : 'Cấp Credit định kỳ hàng tháng',
+      'charge:text': isEn ? 'Text script generation' : 'Tạo kịch bản từ Văn bản',
+      'charge:image': isEn ? 'Image OCR script generation' : 'Tạo kịch bản từ Hình ảnh',
+      'charge:audio': isEn ? 'Audio script generation' : 'Tạo kịch bản từ Ghi âm',
+      'charge:video_script': isEn ? 'Video script generation' : 'Tạo kịch bản từ Video',
+      'charge:video_voiceover': isEn ? 'AI voiceover video render' : 'Tạo Video lồng tiếng AI',
+      'charge:tts_pro': isEn ? 'Pro AI voice synthesis' : 'Giọng đọc AI Pro (tạo mới)',
+      'refund:text': isEn ? 'Auto-refund (Text AI error)' : 'Hoàn Credit tự động (lỗi Văn bản)',
+      'refund:image': isEn ? 'Auto-refund (Image AI error)' : 'Hoàn Credit tự động (lỗi Hình ảnh)',
+      'refund:audio': isEn ? 'Auto-refund (Audio AI error)' : 'Hoàn Credit tự động (lỗi Ghi âm)',
+      'refund:video_script': isEn ? 'Auto-refund (Video AI error)' : 'Hoàn Credit tự động (lỗi Video)',
+      'refund:video_voiceover': isEn ? 'Auto-refund (Voiceover error)' : 'Hoàn Credit tự động (lỗi Tạo Video)',
+      'refund:tts_pro': isEn ? 'Auto-refund (TTS error)' : 'Hoàn Credit tự động (lỗi TTS Pro)',
+      admin_add: isEn ? 'Admin credit top-up' : 'Quản trị viên cộng Credit',
+      admin_subtract: isEn ? 'Admin credit adjustment' : 'Quản trị viên trừ Credit',
+      admin_set: isEn ? 'Admin set balance' : 'Quản trị viên đặt số dư Credit',
+      admin_reset: isEn ? 'Admin reset balance' : 'Quản trị viên đặt lại số dư Credit'
+    };
+    if (map[reason]) return map[reason];
+    if (String(reason || '').startsWith('plan_upgrade:')) {
+      return isEn ? 'Pro plan upgrade grant' : 'Cấp Credit nâng cấp gói Pro';
+    }
+    return reason || '—';
+  }
+
+  function renderCreditLedger() {
+    const list = $('credit-ledger-list');
+    if (!list) return;
+    list.replaceChildren();
+
+    if (!state.creditLedger.length) {
+      const empty = document.createElement('div');
+      empty.className = 'ledger-empty';
+      empty.textContent = isUnlimitedCredits()
+        ? state.lang === 'en'
+          ? 'UNLIMITED account — exempt from credit deductions.'
+          : 'Tài khoản UNLIMITED — miễn trừ trừ credit cho mọi thao tác.'
+        : state.lang === 'en'
+          ? 'No credit transactions recorded yet.'
+          : 'Chưa có giao dịch credit nào.';
+      list.appendChild(empty);
+      return;
+    }
+
+    for (const entry of state.creditLedger) {
+      const row = document.createElement('div');
+      row.className = 'ledger-row';
+
+      const main = document.createElement('div');
+      main.className = 'ledger-row-main';
+      const reasonEl = document.createElement('div');
+      reasonEl.className = 'ledger-reason';
+      reasonEl.textContent = formatLedgerReason(entry.reason);
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'ledger-meta';
+      const dateTxt = `${formatLocalDdMmYyyy(entry.createdAt)} ${formatLocalTime(entry.createdAt)}`;
+      const balLabel =
+        state.lang === 'en'
+          ? `Balance after: ${entry.balanceAfter}`
+          : `Số dư sau GD: ${entry.balanceAfter}`;
+      const noteTxt = entry.metadata?.note ? ` • ${entry.metadata.note}` : '';
+      metaEl.textContent = `${dateTxt} • ${balLabel}${noteTxt}`;
+      main.append(reasonEl, metaEl);
+
+      const deltaVal = Number(entry.delta || 0);
+      const deltaEl = document.createElement('span');
+      deltaEl.className = `ledger-delta ${deltaVal >= 0 ? 'is-plus' : 'is-minus'}`;
+      deltaEl.textContent = deltaVal >= 0 ? `+${deltaVal}` : String(deltaVal);
+
+      row.append(main, deltaEl);
+      list.appendChild(row);
+    }
+  }
+
+  async function loadCreditLedger() {
+    if (!state.token) return;
+    try {
+      const data = await apiJson('/api/credits/ledger?limit=50');
+      if (data?.credits) {
+        state.credits = data.credits;
+        renderQuotaAndHeader();
+      }
+      state.creditLedger = Array.isArray(data?.items) ? data.items : [];
+      renderSettings();
+    } catch {
+      // Non-fatal background sync
+    }
+  }
+
   function renderSettings() {
     if (!state.user) return;
     const email = state.user.email || '';
     const name = state.user.displayName || email.split('@')[0] || 'Toorex';
     const plan = String(state.quota?.plan || state.user.plan || 'free').toLowerCase();
+    const unlimited = isUnlimitedCredits();
 
     $('settings-avatar').textContent = (name[0] || 'T').toUpperCase();
     $('settings-display-name').textContent = name;
@@ -1978,9 +2184,9 @@
     planBadge.textContent = plan.toUpperCase();
     planBadge.className = `plan-pill${plan === 'pro' ? ' is-pro' : plan === 'unlimited' ? ' is-unlimited' : ''}`;
 
-    const used = Number(state.quota?.usedCount ?? 0);
-    const limit = Number(state.quota?.monthlyLimit ?? 2);
-    if (plan === 'unlimited' || state.quota?.isUnlimited) {
+    const used = Number(state.quota?.used ?? state.quota?.usedCount ?? 0);
+    const limit = Number(state.quota?.limit ?? state.quota?.monthlyLimit ?? 2);
+    if (unlimited) {
       $('settings-quota-detail').textContent = t().quotaUnlimited(used);
       $('settings-quota-pill').textContent = `${used} / ∞`;
     } else if (plan === 'pro') {
@@ -1990,6 +2196,33 @@
       $('settings-quota-detail').textContent = t().quotaUsedFree(used, limit);
       $('settings-quota-pill').textContent = `${used} / ${limit}`;
     }
+
+    const bal = Number(
+      state.credits?.balance ?? state.quota?.creditBalance ?? state.user?.creditBalance ?? 0
+    );
+    const allow = Number(
+      state.credits?.monthlyAllowance ??
+        state.quota?.creditMonthlyAllowance ??
+        (plan === 'pro' ? 150 : 10)
+    );
+    const creditPill = $('settings-credit-balance-pill');
+    if (creditPill) {
+      creditPill.textContent = formatCreditBadgeText();
+      creditPill.className = `credit-pill${
+        unlimited ? ' is-unlimited' : bal <= 2 ? ' is-low' : ''
+      }`;
+    }
+    const creditSub = $('settings-credit-sub');
+    if (creditSub) {
+      creditSub.textContent = unlimited
+        ? state.lang === 'en'
+          ? 'Exempt from credit deductions (Admin / Unlimited)'
+          : 'Miễn trừ trừ credit (Tài khoản Unlimited / Admin)'
+        : state.lang === 'en'
+          ? `Monthly allowance: ${allow} credits • Period: ${state.credits?.monthKey || '—'}`
+          : `Hạn mức mặc định: ${allow} credits/tháng • Kỳ: ${state.credits?.monthKey || '—'}`;
+    }
+    renderCreditLedger();
 
     const twoFaEnabled = Boolean(state.twoFactor?.enabled);
     const rem = Number(state.twoFactor?.recoveryCodesRemaining ?? 0);
@@ -2265,6 +2498,13 @@
       });
     });
 
+    $('header-credit-badge').addEventListener('click', () => {
+      setAppTab('settings');
+      $('settings-credit-wallet')?.scrollIntoView({ behavior: 'smooth' });
+    });
+    $('settings-ledger-refresh-btn').addEventListener('click', () => {
+      void loadCreditLedger();
+    });
     $('header-user-btn').addEventListener('click', () => setAppTab('settings'));
     $('header-signout-btn').addEventListener('click', () => clearSession());
     $('settings-signout-btn').addEventListener('click', () => clearSession());

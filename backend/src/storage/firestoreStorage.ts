@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import { Firestore } from '@google-cloud/firestore';
 import {
   AdminAuditLogRecord,
+  CreditLedgerEntry,
   EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
@@ -9,6 +11,11 @@ import {
   UserTwoFactorRecord
 } from '../types/domain';
 import {
+  CreditAdjustInput,
+  CreditAdjustResult,
+  CreditChargeInput,
+  CreditChargeResult,
+  CreditRefundInput,
   QuotaReservationResult,
   StorageRepository
 } from './storageRepository';
@@ -342,15 +349,296 @@ export class FirestoreStorageRepository implements StorageRepository {
     return snap.docs.map((doc) => doc.data() as AdminAuditLogRecord);
   }
 
+  private creditLedgerCol() {
+    return this.db.collection('credit_ledger');
+  }
+
+  private resolveStartingCreditBalance(
+    user: UserAccount | undefined,
+    monthKey: string,
+    defaultAllowance: number
+  ): { balance: number; needsGrant: boolean; grantDelta: number } {
+    if (
+      !user ||
+      typeof user.creditBalance !== 'number' ||
+      !Number.isFinite(user.creditBalance)
+    ) {
+      return {
+        balance: defaultAllowance,
+        needsGrant: true,
+        grantDelta: defaultAllowance
+      };
+    }
+    if (user.creditMonthKey !== monthKey) {
+      const next = Math.max(user.creditBalance, defaultAllowance);
+      return {
+        balance: next,
+        needsGrant: true,
+        grantDelta: next - user.creditBalance
+      };
+    }
+    return {
+      balance: Math.max(0, user.creditBalance),
+      needsGrant: false,
+      grantDelta: 0
+    };
+  }
+
+  async ensureCreditBalance(
+    uid: string,
+    monthKey: string,
+    defaultAllowance: number,
+    nowIso: string
+  ): Promise<{ balance: number; monthKey: string }> {
+    const ref = this.userDoc(uid);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const user = snap.exists ? (snap.data() as UserAccount) : undefined;
+      const { balance, needsGrant, grantDelta } =
+        this.resolveStartingCreditBalance(user, monthKey, defaultAllowance);
+
+      if (snap.exists && needsGrant) {
+        tx.set(
+          ref,
+          {
+            creditBalance: balance,
+            creditMonthKey: monthKey,
+            updatedAt: nowIso
+          },
+          { merge: true }
+        );
+        if (grantDelta > 0) {
+          const entry: CreditLedgerEntry = {
+            id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+            uid,
+            delta: grantDelta,
+            reason: 'monthly_grant',
+            balanceAfter: balance,
+            metadata: { monthKey },
+            createdAt: nowIso
+          };
+          tx.set(this.creditLedgerCol().doc(entry.id), entry);
+        }
+      }
+
+      return { balance, monthKey };
+    });
+  }
+
+  async chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult> {
+    const amount = Math.max(0, Math.floor(input.amount));
+    const userRef = this.userDoc(input.uid);
+
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const user = snap.exists ? (snap.data() as UserAccount) : undefined;
+      const { balance: startBalance, needsGrant, grantDelta } =
+        this.resolveStartingCreditBalance(
+          user,
+          input.monthKey,
+          input.defaultAllowance
+        );
+
+      if (snap.exists && needsGrant && grantDelta > 0) {
+        const grantEntry: CreditLedgerEntry = {
+          id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          uid: input.uid,
+          delta: grantDelta,
+          reason: 'monthly_grant',
+          balanceAfter: startBalance,
+          metadata: { monthKey: input.monthKey },
+          createdAt: input.nowIso
+        };
+        tx.set(this.creditLedgerCol().doc(grantEntry.id), grantEntry);
+      }
+
+      if (startBalance < amount) {
+        if (snap.exists && needsGrant) {
+          tx.set(
+            userRef,
+            {
+              creditBalance: startBalance,
+              creditMonthKey: input.monthKey,
+              updatedAt: input.nowIso
+            },
+            { merge: true }
+          );
+        }
+        return {
+          allowed: false,
+          balanceBefore: startBalance,
+          balanceAfter: startBalance,
+          required: amount
+        };
+      }
+
+      const nextBalance = startBalance - amount;
+      tx.set(
+        userRef,
+        {
+          creditBalance: nextBalance,
+          creditMonthKey: input.monthKey,
+          updatedAt: input.nowIso
+        },
+        { merge: true }
+      );
+
+      const ledgerEntry: CreditLedgerEntry = {
+        id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        uid: input.uid,
+        delta: -amount,
+        reason: input.reason,
+        balanceAfter: nextBalance,
+        ...(input.metadata ? { metadata: input.metadata } : {}),
+        createdAt: input.nowIso
+      };
+      tx.set(this.creditLedgerCol().doc(ledgerEntry.id), ledgerEntry);
+
+      return {
+        allowed: true,
+        balanceBefore: startBalance,
+        balanceAfter: nextBalance,
+        required: amount,
+        ledgerEntry
+      };
+    });
+  }
+
+  async refundCreditsTx(
+    input: CreditRefundInput
+  ): Promise<{ balanceAfter: number; ledgerEntry: CreditLedgerEntry }> {
+    const amount = Math.max(0, Math.floor(input.amount));
+    const userRef = this.userDoc(input.uid);
+
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const user = snap.exists ? (snap.data() as UserAccount) : undefined;
+      const { balance: startBalance } = this.resolveStartingCreditBalance(
+        user,
+        input.monthKey,
+        input.defaultAllowance
+      );
+
+      const nextBalance = startBalance + amount;
+      tx.set(
+        userRef,
+        {
+          creditBalance: nextBalance,
+          creditMonthKey: input.monthKey,
+          updatedAt: input.nowIso
+        },
+        { merge: true }
+      );
+
+      const ledgerEntry: CreditLedgerEntry = {
+        id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        uid: input.uid,
+        delta: amount,
+        reason: input.reason,
+        balanceAfter: nextBalance,
+        ...(input.metadata ? { metadata: input.metadata } : {}),
+        createdAt: input.nowIso
+      };
+      tx.set(this.creditLedgerCol().doc(ledgerEntry.id), ledgerEntry);
+
+      return {
+        balanceAfter: nextBalance,
+        ledgerEntry
+      };
+    });
+  }
+
+  async adjustCreditsTx(input: CreditAdjustInput): Promise<CreditAdjustResult> {
+    const amount = Math.max(0, Math.floor(input.amount));
+    const userRef = this.userDoc(input.uid);
+
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const user = snap.exists ? (snap.data() as UserAccount) : undefined;
+      const { balance: startBalance } = this.resolveStartingCreditBalance(
+        user,
+        input.monthKey,
+        input.defaultAllowance
+      );
+
+      let nextBalance = startBalance;
+      if (input.mode === 'add') {
+        nextBalance = startBalance + amount;
+      } else if (input.mode === 'subtract') {
+        if (amount > startBalance) {
+          return {
+            allowed: false,
+            balanceBefore: startBalance,
+            balanceAfter: startBalance,
+            delta: 0
+          };
+        }
+        nextBalance = startBalance - amount;
+      } else if (input.mode === 'set') {
+        nextBalance = amount;
+      } else if (input.mode === 'reset') {
+        nextBalance = input.defaultAllowance;
+      }
+
+      const delta = nextBalance - startBalance;
+      tx.set(
+        userRef,
+        {
+          creditBalance: nextBalance,
+          creditMonthKey: input.monthKey,
+          updatedAt: input.nowIso
+        },
+        { merge: true }
+      );
+
+      const ledgerEntry: CreditLedgerEntry = {
+        id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        uid: input.uid,
+        delta,
+        reason: input.reason,
+        balanceAfter: nextBalance,
+        ...(input.metadata ? { metadata: input.metadata } : {}),
+        createdAt: input.nowIso
+      };
+      tx.set(this.creditLedgerCol().doc(ledgerEntry.id), ledgerEntry);
+
+      return {
+        allowed: true,
+        balanceBefore: startBalance,
+        balanceAfter: nextBalance,
+        delta,
+        ledgerEntry
+      };
+    });
+  }
+
+  async listCreditLedger(uid: string, limit = 50): Promise<CreditLedgerEntry[]> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    // Query by single-field `uid` index (no composite index required) and sort newest-first in JS
+    const snap = await this.creditLedgerCol()
+      .where('uid', '==', uid)
+      .limit(Math.max(safeLimit * 4, 200))
+      .get();
+    return snap.docs
+      .map((doc) => doc.data() as CreditLedgerEntry)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      .slice(0, safeLimit);
+  }
+
   async deleteAllUserData(uid: string): Promise<void> {
-    const scriptsSnap = await this.scriptsCol(uid).get();
-    const quotasSnap = await this.userDoc(uid).collection('quotas').get();
-    const securitySnap = await this.userDoc(uid).collection('security').get();
+    const [scriptsSnap, quotasSnap, securitySnap, ledgerSnap] =
+      await Promise.all([
+        this.scriptsCol(uid).get(),
+        this.userDoc(uid).collection('quotas').get(),
+        this.userDoc(uid).collection('security').get(),
+        this.creditLedgerCol().where('uid', '==', uid).limit(250).get()
+      ]);
 
     const batch = this.db.batch();
     scriptsSnap.docs.forEach((doc) => batch.delete(doc.ref));
     quotasSnap.docs.forEach((doc) => batch.delete(doc.ref));
     securitySnap.docs.forEach((doc) => batch.delete(doc.ref));
+    ledgerSnap.docs.forEach((doc) => batch.delete(doc.ref));
     batch.delete(this.userDoc(uid));
     batch.set(this.db.collection('deleted_users').doc(uid), {
       deletedAt: new Date().toISOString()

@@ -121,37 +121,15 @@ export class QuotaService {
     const effectivePlan = this.resolveEffectivePlan(user);
     const policy = PLAN_POLICIES[effectivePlan];
     const monthKey = getMonthKey(this.nowFn());
-    const reservationLimit =
-      effectivePlan === 'unlimited'
-        ? Number.MAX_SAFE_INTEGER
-        : policy.monthlyLimit;
 
+    // Record monthly usageCount for backward compatibility with mobile & analytics.
+    // Credit Wallet (CreditService) now governs spending limits with HTTP 402 INSUFFICIENT_CREDITS.
     const result = await this.storage.reserveMonthlyQuota(
       user.uid,
       monthKey,
-      reservationLimit,
+      Number.MAX_SAFE_INTEGER,
       effectivePlan
     );
-
-    if (!result.allowed) {
-      throw new QuotaError(
-        403,
-        'QUOTA_EXCEEDED',
-        effectivePlan === 'free'
-          ? `Bạn đã dùng hết ${policy.monthlyLimit}/${policy.monthlyLimit} bản miễn phí trong tháng này. Hãy nâng cấp gói Pro để mở khóa 100 bản/tháng!`
-          : `Bạn đã đạt giới hạn ${policy.monthlyLimit}/${policy.monthlyLimit} bản trong tháng này theo Chính sách Sử dụng Hợp lý (Fair Use Policy). Hạn mức sẽ tự làm mới vào đầu tháng sau.`,
-        effectivePlan === 'free'
-          ? `You have used all ${policy.monthlyLimit}/${policy.monthlyLimit} free recordings this month. Upgrade to Pro for 100 recordings/month!`
-          : `You have reached your monthly Fair Use limit of ${policy.monthlyLimit}/${policy.monthlyLimit} Pro recordings. Your quota resets next month.`,
-        {
-          plan: effectivePlan,
-          monthKey,
-          used: result.usedAfter,
-          limit: result.limit,
-          upgradeRequired: effectivePlan === 'free'
-        }
-      );
-    }
 
     if (effectivePlan === 'unlimited') {
       return {
@@ -171,7 +149,7 @@ export class QuotaService {
       };
     }
 
-    const remaining = Math.max(0, result.limit - result.usedAfter);
+    const remaining = Math.max(0, policy.monthlyLimit - result.usedAfter);
     return {
       monthKey,
       snapshot: {
@@ -179,11 +157,11 @@ export class QuotaService {
         isUnlimited: false,
         monthKey,
         used: result.usedAfter,
-        limit: result.limit,
+        limit: policy.monthlyLimit,
         remaining,
         maxDurationSeconds: policy.maxDurationSeconds,
         rateLimitWindowSeconds: Math.ceil(RATE_LIMIT_WINDOW_MS / 1000),
-        isExhausted: remaining === 0,
+        isExhausted: false,
         fairUsePolicyNote: policy.fairUsePolicyNote
       }
     };

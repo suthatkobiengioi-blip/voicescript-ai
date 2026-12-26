@@ -57,57 +57,43 @@ async function loginTestUser(
 }
 
 describe('VoiceScript AI — QA Automated Suite', () => {
-  it('enforces Free plan monthly quota (2 recordings/month) and triggers Pro upgrade prompt on 3rd attempt', async () => {
+  it('enforces Free Credit Wallet allowance (10 credits = 5 audio recordings) and returns HTTP 402 INSUFFICIENT_CREDITS while preserving legacy quota.used', async () => {
     const { app, advanceSeconds } = createTestHarness();
     const token = await loginTestUser(app);
 
-    // 1st Free recording (Vietnamese output)
-    const first = await request(app)
-      .post('/api/voice/process')
-      .set('Authorization', `Bearer ${token}`)
-      .field('outputLanguage', 'vi')
-      .field('durationSeconds', '45')
-      .attach('audio', Buffer.from('fake-audio-1'), 'clip1.m4a');
+    // 5 Free audio recordings (2 credits each = 10 credits total)
+    for (let i = 1; i <= 5; i += 1) {
+      if (i > 1) advanceSeconds(61);
+      const res = await request(app)
+        .post('/api/voice/process')
+        .set('Authorization', `Bearer ${token}`)
+        .field('outputLanguage', i % 2 === 0 ? 'en' : 'vi')
+        .field('durationSeconds', i === 2 ? '120' : '45')
+        .attach('audio', Buffer.from(`fake-audio-${i}`), `clip${i}.m4a`);
 
-    expect(first.status).toBe(200);
-    expect(first.body.quota.used).toBe(1);
-    expect(first.body.quota.limit).toBe(2);
-    expect(first.body.quota.remaining).toBe(1);
-    expect(first.body.script.outputLanguage).toBe('vi');
-    expect(first.body.script.videoScript60s).toContain('HOOK');
-    expect(first.body.script.socialPost.length).toBeGreaterThan(20);
+      expect(res.status).toBe(200);
+      expect(res.body.quota.used).toBe(i);
+      expect(res.body.credits.balance).toBe(10 - i * 2);
+      if (i === 1) {
+        expect(res.body.script.outputLanguage).toBe('vi');
+        expect(res.body.script.videoScript60s).toContain('HOOK');
+        expect(res.body.script.socialPost.length).toBeGreaterThan(20);
+      }
+    }
 
-    // Advance past 60s rate limit window
+    // 6th Free recording MUST be blocked with HTTP 402 INSUFFICIENT_CREDITS + upgradeRequired
     advanceSeconds(61);
-
-    // 2nd Free recording (English output)
-    const second = await request(app)
-      .post('/api/voice/process')
-      .set('Authorization', `Bearer ${token}`)
-      .field('outputLanguage', 'en')
-      .field('durationSeconds', '120')
-      .attach('audio', Buffer.from('fake-audio-2'), 'clip2.m4a');
-
-    expect(second.status).toBe(200);
-    expect(second.body.quota.used).toBe(2);
-    expect(second.body.quota.remaining).toBe(0);
-    expect(second.body.quota.isExhausted).toBe(true);
-    expect(second.body.script.outputLanguage).toBe('en');
-
-    // Advance past 60s rate limit window
-    advanceSeconds(61);
-
-    // 3rd Free recording MUST be blocked with QUOTA_EXCEEDED + upgradeRequired
-    const third = await request(app)
+    const exhausted = await request(app)
       .post('/api/voice/process')
       .set('Authorization', `Bearer ${token}`)
       .field('outputLanguage', 'vi')
       .field('durationSeconds', '30')
-      .attach('audio', Buffer.from('fake-audio-3'), 'clip3.m4a');
+      .attach('audio', Buffer.from('fake-audio-6'), 'clip6.m4a');
 
-    expect(third.status).toBe(403);
-    expect(third.body.error.code).toBe('QUOTA_EXCEEDED');
-    expect(third.body.error.details.upgradeRequired).toBe(true);
+    expect(exhausted.status).toBe(402);
+    expect(exhausted.body.error.code).toBe('INSUFFICIENT_CREDITS');
+    expect(exhausted.body.error.details.upgradeRequired).toBe(true);
+    expect(exhausted.body.error.details.balance).toBe(0);
   });
 
   it('rejects Free recordings exceeding 2 minutes (120s) without consuming quota', async () => {
@@ -128,6 +114,7 @@ describe('VoiceScript AI — QA Automated Suite', () => {
       .get('/api/me')
       .set('Authorization', `Bearer ${token}`);
     expect(me.body.quota.used).toBe(0);
+    expect(me.body.credits.balance).toBe(10);
   });
 
   it('enforces anti-spam Rate Limit of 1 AI request per minute per account', async () => {
@@ -167,11 +154,11 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(allowed.status).toBe(200);
   });
 
-  it('enforces Pro plan Fair Use cap (100 recordings/month, max 5 minutes/recording)', async () => {
+  it('enforces Pro Credit Wallet cap (150 credits = 75 audio recordings, max 5 minutes/recording)', async () => {
     const { app, advanceSeconds } = createTestHarness();
     const token = await loginTestUser(app, 'prouser@voicescript.au');
 
-    // Upgrade via Apple In-App Purchase sync
+    // Upgrade via Apple In-App Purchase sync -> grants 150 credits
     const upgraded = await request(app)
       .post('/api/subscription/sync')
       .set('Authorization', `Bearer ${token}`)
@@ -179,8 +166,9 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(upgraded.status).toBe(200);
     expect(upgraded.body.quota.limit).toBe(100);
     expect(upgraded.body.quota.maxDurationSeconds).toBe(300);
+    expect(upgraded.body.credits.balance).toBe(150);
 
-    // > 5 minutes (301s) MUST be rejected
+    // > 5 minutes (301s) MUST be rejected without deducting credits
     const overFiveMin = await request(app)
       .post('/api/voice/process')
       .set('Authorization', `Bearer ${token}`)
@@ -190,8 +178,8 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(overFiveMin.status).toBe(400);
     expect(overFiveMin.body.error.code).toBe('DURATION_EXCEEDED');
 
-    // Process exactly 100 recordings (up to 5 minutes each)
-    for (let i = 1; i <= 100; i += 1) {
+    // Process exactly 75 audio recordings (75 * 2 = 150 credits)
+    for (let i = 1; i <= 75; i += 1) {
       advanceSeconds(61);
       const res = await request(app)
         .post('/api/voice/process')
@@ -201,20 +189,21 @@ describe('VoiceScript AI — QA Automated Suite', () => {
         .attach('audio', Buffer.from(`pro-audio-${i}`), `p${i}.m4a`);
       expect(res.status).toBe(200);
       expect(res.body.quota.used).toBe(i);
+      expect(res.body.credits.balance).toBe(150 - i * 2);
     }
 
-    // 101st recording MUST be rejected under Pro Fair Use Policy
+    // 76th recording MUST be rejected with HTTP 402 INSUFFICIENT_CREDITS
     advanceSeconds(61);
-    const over100 = await request(app)
+    const overCredits = await request(app)
       .post('/api/voice/process')
       .set('Authorization', `Bearer ${token}`)
       .field('outputLanguage', 'vi')
       .field('durationSeconds', '60')
-      .attach('audio', Buffer.from('pro-audio-101'), 'p101.m4a');
+      .attach('audio', Buffer.from('pro-audio-76'), 'p76.m4a');
 
-    expect(over100.status).toBe(403);
-    expect(over100.body.error.code).toBe('QUOTA_EXCEEDED');
-    expect(over100.body.error.details.upgradeRequired).toBe(false);
+    expect(overCredits.status).toBe(402);
+    expect(overCredits.body.error.code).toBe('INSUFFICIENT_CREDITS');
+    expect(overCredits.body.error.details.upgradeRequired).toBe(false);
   });
 
   it('resets monthly quota automatically on new calendar month rollover', async () => {
@@ -419,30 +408,32 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(rateLimited.status).toBe(429);
     expect(rateLimited.body.error.code).toBe('RATE_LIMITED');
 
-    // After 61s, 2nd recording succeeds and exhausts Free quota
-    advanceSeconds(61);
-    const second = await request(app)
-      .post('/api/voice/process')
-      .set('Authorization', `Bearer ${regularToken}`)
-      .field('outputLanguage', 'vi')
-      .field('durationSeconds', '30')
-      .attach('audio', Buffer.from('user-2'), 'u2.m4a');
-    expect(second.status).toBe(200);
-    expect(second.body.quota.isExhausted).toBe(true);
+    // After 61s, remaining 4 audio recordings exhaust the 10-credit Free wallet (5 x 2 = 10)
+    for (let i = 2; i <= 5; i += 1) {
+      advanceSeconds(61);
+      const nextRec = await request(app)
+        .post('/api/voice/process')
+        .set('Authorization', `Bearer ${regularToken}`)
+        .field('outputLanguage', 'vi')
+        .field('durationSeconds', '30')
+        .attach('audio', Buffer.from(`user-${i}`), `u${i}.m4a`);
+      expect(nextRec.status).toBe(200);
+      expect(nextRec.body.credits.balance).toBe(10 - i * 2);
+    }
 
-    // After 61s, 3rd recording from regular user MUST hit 403 QUOTA_EXCEEDED
+    // After 61s, 6th recording from regular user MUST hit 402 INSUFFICIENT_CREDITS
     advanceSeconds(61);
-    const third = await request(app)
+    const exhausted = await request(app)
       .post('/api/voice/process')
       .set('Authorization', `Bearer ${regularToken}`)
       .field('outputLanguage', 'vi')
       .field('durationSeconds', '30')
-      .attach('audio', Buffer.from('user-3'), 'u3.m4a');
-    expect(third.status).toBe(403);
-    expect(third.body.error.code).toBe('QUOTA_EXCEEDED');
+      .attach('audio', Buffer.from('user-6'), 'u6.m4a');
+    expect(exhausted.status).toBe(402);
+    expect(exhausted.body.error.code).toBe('INSUFFICIENT_CREDITS');
   });
 
-  it('supports POST /api/content/process for raw text & OCR images with 5 MB cap, MIME validation, shared Free quota & rate limit, and Admin bypass', async () => {
+  it('supports POST /api/content/process for raw text & OCR images with 5 MB cap, MIME validation, shared Credit Wallet & rate limit, and Admin bypass', async () => {
     const { app, advanceSeconds } = createTestHarness({
       adminTestEmails: 'admin.ocr@example.com'
     });
@@ -460,7 +451,7 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     // Advance past rate limit window after the 400 request
     advanceSeconds(61);
 
-    // 2. Valid text submission consumes 1st Free slot
+    // 2. Valid text submission charges 1 credit (10 -> 9) and increments legacy quota.used
     const textRes = await request(app)
       .post('/api/content/process')
       .set('Authorization', `Bearer ${userToken}`)
@@ -473,7 +464,7 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(textRes.body.script.durationSeconds).toBe(0);
     expect(textRes.body.script.videoScript60s).toContain('HOOK');
     expect(textRes.body.quota.used).toBe(1);
-    expect(textRes.body.quota.remaining).toBe(1);
+    expect(textRes.body.credits.balance).toBe(9);
 
     // 3. Immediate follow-up image request hits 429 RATE_LIMITED
     const rateLimited = await request(app)
@@ -513,7 +504,7 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(oversized.status).toBe(413);
     expect(oversized.body.error.code).toBe('FILE_TOO_LARGE');
 
-    // 6. Valid image upload consumes 2nd Free slot
+    // 6. Valid image upload charges 2 credits (9 -> 7)
     advanceSeconds(61);
     const imageRes = await request(app)
       .post('/api/content/process')
@@ -527,16 +518,36 @@ describe('VoiceScript AI — QA Automated Suite', () => {
     expect(imageRes.body.script.inputType).toBe('image');
     expect(imageRes.body.script.outputLanguage).toBe('en');
     expect(imageRes.body.quota.used).toBe(2);
-    expect(imageRes.body.quota.isExhausted).toBe(true);
+    expect(imageRes.body.credits.balance).toBe(7);
 
-    // 7. 3rd request (mixed with audio or text) hits 403 QUOTA_EXCEEDED
+    // 7. Spend remaining 7 credits (3 images = 6 + 1 text = 1 -> 0), then next text hits 402 INSUFFICIENT_CREDITS
+    for (let i = 0; i < 3; i += 1) {
+      advanceSeconds(61);
+      const r = await request(app)
+        .post('/api/content/process')
+        .set('Authorization', `Bearer ${userToken}`)
+        .field('outputLanguage', 'en')
+        .attach('image', Buffer.from(`img-${i}`), {
+          filename: `img-${i}.jpg`,
+          contentType: 'image/jpeg'
+        });
+      expect(r.status).toBe(200);
+    }
     advanceSeconds(61);
-    const overQuota = await request(app)
+    const lastText = await request(app)
       .post('/api/content/process')
       .set('Authorization', `Bearer ${userToken}`)
-      .send({ text: 'Another note after quota exhausted', outputLanguage: 'en' });
-    expect(overQuota.status).toBe(403);
-    expect(overQuota.body.error.code).toBe('QUOTA_EXCEEDED');
+      .send({ text: 'Last 1-credit text note', outputLanguage: 'en' });
+    expect(lastText.status).toBe(200);
+    expect(lastText.body.credits.balance).toBe(0);
+
+    advanceSeconds(61);
+    const overCredits = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ text: 'Another note after credits exhausted', outputLanguage: 'en' });
+    expect(overCredits.status).toBe(402);
+    expect(overCredits.body.error.code).toBe('INSUFFICIENT_CREDITS');
 
     // 8. Admin test email can call text + image back-to-back with no rate limit or quota cap
     const adminToken = await loginTestUser(app, 'admin.ocr@example.com');

@@ -2,6 +2,7 @@ import { NextFunction, Request, RequestHandler, Response, Router } from 'express
 import { z } from 'zod';
 import { AppConfig, PLAN_POLICIES } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
+import { CreditService } from '../services/creditService';
 import {
   EmailAuthError,
   EmailVerificationService,
@@ -66,6 +67,7 @@ export interface EmailAuthRouterDeps {
   config: AppConfig;
   authService: AuthService;
   quotaService: QuotaService;
+  creditService?: CreditService;
   twoFactorService: TwoFactorService;
   emailVerificationService: EmailVerificationService;
 }
@@ -81,6 +83,7 @@ export function createEmailAuthRouter(deps: EmailAuthRouterDeps): Router {
     config,
     authService,
     quotaService,
+    creditService,
     twoFactorService,
     emailVerificationService
   } = deps;
@@ -158,17 +161,29 @@ export function createEmailAuthRouter(deps: EmailAuthRouterDeps): Router {
           return;
         }
         const token = authService.signLocalToken(user.uid, user.email);
-        const [quota, twoFactor] = await Promise.all([
+        const [quota, twoFactor, credits] = await Promise.all([
           quotaService.getQuotaSnapshot(user),
-          twoFactorService.getPublicStatus(user.uid)
+          twoFactorService.getPublicStatus(user.uid),
+          creditService ? creditService.getCreditSnapshot(user) : Promise.resolve(undefined)
         ]);
-        const safeUser = sanitizeUserForClient({ ...user, plan: quota.plan });
+        const safeUser = sanitizeUserForClient({
+          ...user,
+          plan: quota.plan,
+          ...(credits ? { creditBalance: credits.balance } : {})
+        });
 
         res.status(200).json({
           verificationRequired: false,
           token,
           user: safeUser,
-          quota,
+          quota: credits
+            ? {
+                ...quota,
+                creditBalance: credits.balance,
+                creditMonthlyAllowance: credits.monthlyAllowance
+              }
+            : quota,
+          ...(credits ? { credits } : {}),
           twoFactor,
           requiresTwoFactor: twoFactor.enabled,
           policies: PLAN_POLICIES,
@@ -237,20 +252,31 @@ export function createEmailAuthRouter(deps: EmailAuthRouterDeps): Router {
           verifiedUser.uid,
           verifiedUser.email
         );
-        const [quota, twoFactor] = await Promise.all([
+        const [quota, twoFactor, credits] = await Promise.all([
           quotaService.getQuotaSnapshot(verifiedUser),
-          twoFactorService.getPublicStatus(verifiedUser.uid)
+          twoFactorService.getPublicStatus(verifiedUser.uid),
+          creditService
+            ? creditService.getCreditSnapshot(verifiedUser)
+            : Promise.resolve(undefined)
         ]);
         const safeUser = sanitizeUserForClient({
           ...verifiedUser,
-          plan: quota.plan
+          plan: quota.plan,
+          ...(credits ? { creditBalance: credits.balance } : {})
         });
 
         res.status(200).json({
           verified: true,
           token,
           user: safeUser,
-          quota,
+          quota: credits
+            ? {
+                ...quota,
+                creditBalance: credits.balance,
+                creditMonthlyAllowance: credits.monthlyAllowance
+              }
+            : quota,
+          ...(credits ? { credits } : {}),
           twoFactor,
           requiresTwoFactor: twoFactor.enabled,
           policies: PLAN_POLICIES,
