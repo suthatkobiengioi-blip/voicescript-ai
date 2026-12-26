@@ -56,10 +56,17 @@
     vi: {
       verified: 'Đã xác minh',
       unverified: 'Chưa xác minh',
+      verifiedShort: 'Đã XM',
+      unverifiedShort: 'Chưa XM',
       twoFaOn: '2FA Bật',
       twoFaOff: '2FA Tắt',
       active: 'Hoạt động',
       disabled: 'Đã khóa',
+      activePill: '● Hoạt động',
+      disabledPill: '● Đã khóa',
+      legacyQuotaLabel: (used, limit) => `Quota cũ: ${used}/${limit}`,
+      legacyQuotaTitle:
+        'Trường hạn mức cũ (legacy) — giữ tương thích ngược với ứng dụng di động',
       changePlan: 'Đổi gói',
       adjustCredit: 'Credit',
       resetQuota: 'Quota',
@@ -101,12 +108,19 @@
         `Kỳ hạn mức hiện tại: ${monthKey} • Kết nối trực tiếp Cloud Run & Firestore`
     },
     en: {
-      verified: 'Verified',
-      unverified: 'Unverified',
+      verified: 'Email verified',
+      unverified: 'Email unverified',
+      verifiedShort: 'Verified',
+      unverifiedShort: 'Unverified',
       twoFaOn: '2FA On',
       twoFaOff: '2FA Off',
       active: 'Active',
       disabled: 'Disabled',
+      activePill: '● Active',
+      disabledPill: '● Disabled',
+      legacyQuotaLabel: (used, limit) => `Legacy quota: ${used}/${limit}`,
+      legacyQuotaTitle:
+        'Legacy monthly quota field — kept for mobile app backward compatibility',
       changePlan: 'Change Plan',
       adjustCredit: 'Credits',
       resetQuota: 'Quota',
@@ -429,10 +443,25 @@
     });
   }
 
-  function makePill(text, toneClass) {
+  function formatCompactDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yyyy} • ${hh}:${min}`;
+  }
+
+  function makePill(text, toneClass, titleText) {
     const span = document.createElement('span');
     span.className = `mini-pill${toneClass ? ` ${toneClass}` : ''}`;
     span.textContent = text;
+    if (titleText) {
+      span.title = titleText;
+    }
     return span;
   }
 
@@ -445,14 +474,23 @@
   function buildBudgetSummaryText(user) {
     const isEn = state.lang === 'en';
     const spend = Number(user.periodSpendUsd ?? 0);
+    const isUnlimited = Boolean(user.isUnlimited || user.plan === 'unlimited');
     const hasCap =
       user.periodCostCapUsd !== null && user.periodCostCapUsd !== undefined;
     if (!hasCap) {
+      if (isUnlimited) {
+        return {
+          tone: '',
+          text: isEn
+            ? `Current cycle spend: ${formatUsd(spend)} USD • Hard cap: Unlimited (exempt)`
+            : `Chi phí chu kỳ hiện tại: ${formatUsd(spend)} USD • Trần chi phí: Không giới hạn (miễn trừ)`
+        };
+      }
       return {
         tone: '',
         text: isEn
-          ? `Current cycle spend: ${formatUsd(spend)} USD • Hard cap: Unlimited (exempt)`
-          : `Chi phí chu kỳ hiện tại: ${formatUsd(spend)} USD • Trần chi phí: Không giới hạn (miễn trừ)`
+          ? `Current cycle spend: ${formatUsd(spend)} USD • Hard cap: — (controlled by FREE credit balance)`
+          : `Chi phí chu kỳ hiện tại: ${formatUsd(spend)} USD • Trần chi phí: — (kiểm soát theo số dư Credit FREE)`
       };
     }
     const cap = Number(user.periodCostCapUsd);
@@ -490,7 +528,7 @@
     if (!state.users.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 9;
+      td.colSpan = 5;
       td.className = 'empty-state';
       td.textContent = t().noUsers;
       tr.appendChild(td);
@@ -502,31 +540,62 @@
       const tr = document.createElement('tr');
       const isSelf =
         user.email.toLowerCase() === state.adminEmail.toLowerCase();
+      const isUnlimited = Boolean(user.isUnlimited || user.plan === 'unlimited');
 
-      // User col
+      // 1. User col: Email (bold) + UID (muted) + Created date (dd/MM/yyyy • HH:mm)
       const tdUser = document.createElement('td');
+      const userWrap = document.createElement('div');
+      userWrap.className = 'user-cell';
+
       const emailDiv = document.createElement('div');
       emailDiv.className = 'user-email-cell';
       emailDiv.textContent = isSelf ? `${user.email} ${t().selfTag}` : user.email;
+
       const uidDiv = document.createElement('div');
       uidDiv.className = 'user-uid-cell';
       uidDiv.textContent = user.uid;
-      tdUser.append(emailDiv, uidDiv);
 
-      // Plan col
-      const tdPlan = document.createElement('td');
+      const createdDiv = document.createElement('div');
+      createdDiv.className = 'user-created-cell';
+      createdDiv.textContent = formatCompactDate(user.createdAt);
+
+      userWrap.append(emailDiv, uidDiv, createdDiv);
+      tdUser.appendChild(userWrap);
+
+      // 2. Plan & Status col: Plan pill + Status pill (● Hoạt động / ● Đã khóa)
+      const tdPlanStatus = document.createElement('td');
+      const planStatusWrap = document.createElement('div');
+      planStatusWrap.className = 'plan-status-cell';
+
       const planTone =
         user.plan === 'unlimited'
           ? 'is-amber'
           : user.plan === 'pro'
             ? 'is-blue'
             : '';
-      tdPlan.appendChild(makePill(String(user.plan || 'free').toUpperCase(), planTone));
+      planStatusWrap.appendChild(
+        makePill(String(user.plan || 'free').toUpperCase(), planTone)
+      );
+      planStatusWrap.appendChild(
+        makePill(
+          user.disabled ? t().disabledPill : t().activePill,
+          user.disabled ? 'is-red' : 'is-green'
+        )
+      );
+      tdPlanStatus.appendChild(planStatusWrap);
 
-      // Credit Balance col
-      const tdCredit = document.createElement('td');
-      if (user.isUnlimited || user.plan === 'unlimited') {
-        tdCredit.appendChild(makePill('∞', 'is-amber'));
+      // 3. Credits & Period Cost col:
+      //    Line 1: Credit balance (15 / 15 or ∞)
+      //    Line 2: Period spend / cap ($0.00 / — for FREE, $spend / $cap for PRO with ≥80% amber & 100% red)
+      //    Line 3: Legacy mobile quota (Quota cũ: 0/2)
+      const tdCreditCost = document.createElement('td');
+      const creditCostWrap = document.createElement('div');
+      creditCostWrap.className = 'credit-cost-cell';
+
+      const creditLine = document.createElement('div');
+      creditLine.className = 'credit-balance-line';
+      if (isUnlimited) {
+        creditLine.appendChild(makePill('∞', 'is-amber'));
       } else {
         const bal = Number(user.creditBalance ?? 0);
         const allow = Number(
@@ -535,13 +604,11 @@
             (user.plan === 'pro' ? 250 : 15)
         );
         const tone = bal <= 0 ? 'is-red' : bal <= 3 ? 'is-amber' : 'is-blue';
-        tdCredit.appendChild(makePill(`${bal} / ${allow}`, tone));
+        creditLine.appendChild(makePill(`${bal} / ${allow}`, tone));
       }
 
-      // Period Spend / Hard Cost Cap col
-      const tdCost = document.createElement('td');
-      const costWrap = document.createElement('div');
-      costWrap.className = 'cost-cap-cell';
+      const costLine = document.createElement('div');
+      costLine.className = 'period-cost-line';
       const spend = Number(user.periodSpendUsd ?? 0);
       const hasCap =
         user.periodCostCapUsd !== null && user.periodCostCapUsd !== undefined;
@@ -554,37 +621,52 @@
             : cap > 0
               ? Math.round((spend / cap) * 1000) / 10
               : 100;
-        const costTone = pct >= 100 ? 'is-red' : pct >= 80 ? 'is-amber' : 'is-blue';
-        costWrap.appendChild(
-          makePill(`${formatUsd(spend)} / ${formatUsd(cap)}`, costTone)
-        );
-        const sub = document.createElement('span');
-        sub.className = `cost-cap-sub${pct >= 100 ? ' is-danger' : pct >= 80 ? ' is-warn' : ''}`;
         const pctStr = `${Math.round(pct)}%`;
-        sub.textContent =
-          pct >= 100
-            ? state.lang === 'en'
-              ? `${pctStr} • Cap hit`
-              : `${pctStr} • Chạm trần`
-            : pct >= 80
-              ? state.lang === 'en'
-                ? `${pctStr} • Warn ≥80%`
-                : `${pctStr} • Cảnh báo ≥80%`
-              : pctStr;
-        costWrap.appendChild(sub);
+        if (pct >= 100) {
+          costLine.classList.add('is-danger');
+          costLine.textContent = `${formatUsd(spend)} / ${formatUsd(cap)} • ${pctStr}`;
+          costLine.title =
+            state.lang === 'en'
+              ? 'Hard cost cap reached (402 blocked)'
+              : 'Đã chạm trần chi phí cứng (chặn 402)';
+        } else if (pct >= 80) {
+          costLine.classList.add('is-warn');
+          costLine.textContent = `${formatUsd(spend)} / ${formatUsd(cap)} • ${pctStr}`;
+          costLine.title =
+            state.lang === 'en'
+              ? 'Warning: ≥80% of monthly cost cap used'
+              : 'Cảnh báo: Đã dùng ≥80% trần chi phí kỳ';
+        } else {
+          costLine.textContent = `${formatUsd(spend)} / ${formatUsd(cap)} (${pctStr})`;
+        }
+      } else if (isUnlimited) {
+        costLine.textContent = `${formatUsd(spend)} / ∞`;
       } else {
-        costWrap.appendChild(makePill(`${formatUsd(spend)} / ∞`, ''));
+        costLine.textContent = `${formatUsd(spend)} / —`;
       }
-      tdCost.appendChild(costWrap);
 
-      // Security col
+      const legacyQuotaLine = document.createElement('div');
+      legacyQuotaLine.className = 'legacy-quota-line';
+      const limitLabel =
+        user.plan === 'unlimited' ? '∞' : String(user.quotaLimit ?? '—');
+      legacyQuotaLine.textContent = t().legacyQuotaLabel(
+        user.usageCount ?? 0,
+        limitLabel
+      );
+      legacyQuotaLine.title = t().legacyQuotaTitle;
+
+      creditCostWrap.append(creditLine, costLine, legacyQuotaLine);
+      tdCreditCost.appendChild(creditCostWrap);
+
+      // 4. Security col: 2 short nowrap pills (Chưa XM / Đã XM with full hover + 2FA Tắt / 2FA Bật)
       const tdSec = document.createElement('td');
       const secWrap = document.createElement('div');
-      secWrap.className = 'kpi-pills';
+      secWrap.className = 'security-pills-cell';
       secWrap.appendChild(
         makePill(
-          user.verified ? t().verified : t().unverified,
-          user.verified ? 'is-green' : ''
+          user.verified ? t().verifiedShort : t().unverifiedShort,
+          user.verified ? 'is-green' : '',
+          user.verified ? t().verified : t().unverified
         )
       );
       secWrap.appendChild(
@@ -595,27 +677,9 @@
       );
       tdSec.appendChild(secWrap);
 
-      // Usage col
-      const tdUsage = document.createElement('td');
-      const limitLabel =
-        user.plan === 'unlimited' ? '∞' : String(user.quotaLimit ?? '—');
-      tdUsage.textContent = `${user.usageCount ?? 0} / ${limitLabel}`;
-
-      // Status col
-      const tdStatus = document.createElement('td');
-      tdStatus.appendChild(
-        makePill(
-          user.disabled ? t().disabled : t().active,
-          user.disabled ? 'is-red' : 'is-green'
-        )
-      );
-
-      // Created col
-      const tdCreated = document.createElement('td');
-      tdCreated.textContent = formatDate(user.createdAt);
-
-      // Actions col
+      // 5. Actions col: compact 2x2 grid (Đổi gói | Credit, Quota | Khóa/Mở)
       const tdActions = document.createElement('td');
+      tdActions.className = 'col-actions';
       const actWrap = document.createElement('div');
       actWrap.className = 'row-actions';
 
@@ -652,17 +716,7 @@
       actWrap.append(planBtn, creditBtn, quotaBtn, lockBtn);
       tdActions.appendChild(actWrap);
 
-      tr.append(
-        tdUser,
-        tdPlan,
-        tdCredit,
-        tdCost,
-        tdSec,
-        tdUsage,
-        tdStatus,
-        tdCreated,
-        tdActions
-      );
+      tr.append(tdUser, tdPlanStatus, tdCreditCost, tdSec, tdActions);
       tbody.appendChild(tr);
     }
   }

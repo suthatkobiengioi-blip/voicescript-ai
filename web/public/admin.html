@@ -19,7 +19,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/admin.css?v=6" />
+    <link rel="stylesheet" href="/assets/admin.css?v=7" />
   </head>
   <body class="admin-body">
     <header class="site-header">
@@ -353,23 +353,19 @@
           </div>
 
           <div class="table-scroll">
-            <table class="admin-table">
+            <table class="admin-table users-table">
               <thead>
                 <tr>
                   <th data-vi="Người dùng" data-en="User">Người dùng</th>
-                  <th data-vi="Gói" data-en="Plan">Gói</th>
-                  <th data-vi="Số dư Credit" data-en="Credits">Số dư Credit</th>
-                  <th data-vi="Chi phí kỳ / Trần" data-en="Period Spend / Cap">Chi phí kỳ / Trần</th>
+                  <th data-vi="Gói &amp; Trạng thái" data-en="Plan &amp; Status">Gói &amp; Trạng thái</th>
+                  <th data-vi="Credit &amp; Chi phí kỳ" data-en="Credits &amp; Period Cost">Credit &amp; Chi phí kỳ</th>
                   <th data-vi="Bảo mật" data-en="Security">Bảo mật</th>
-                  <th data-vi="Hạn mức tháng" data-en="Monthly Usage">Hạn mức tháng</th>
-                  <th data-vi="Trạng thái" data-en="Status">Trạng thái</th>
-                  <th data-vi="Ngày tạo" data-en="Created">Ngày tạo</th>
-                  <th data-vi="Thao tác" data-en="Actions">Thao tác</th>
+                  <th class="col-actions" data-vi="Thao tác" data-en="Actions">Thao tác</th>
                 </tr>
               </thead>
               <tbody id="users-table-body">
                 <tr>
-                  <td colspan="9" class="empty-state" data-vi="Đang tải danh sách người dùng..." data-en="Loading users...">
+                  <td colspan="5" class="empty-state" data-vi="Đang tải danh sách người dùng..." data-en="Loading users...">
                     Đang tải danh sách người dùng...
                   </td>
                 </tr>
@@ -620,6 +616,6 @@
       </aside>
     </div>
 
-    <script src="/assets/admin.js?v=6" defer></script>
+    <script src="/assets/admin.js?v=7" defer></script>
   </body>
 </html>
