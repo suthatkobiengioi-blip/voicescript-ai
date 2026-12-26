@@ -6,7 +6,8 @@ import {
   MonthlyQuotaRecord,
   PlanTier,
   UserAccount,
-  UserTwoFactorRecord
+  UserTwoFactorRecord,
+  VideoJobRecord
 } from '../types/domain';
 
 export interface QuotaReservationResult {
@@ -198,6 +199,19 @@ export interface StorageRepository {
 
   addAdminAuditLog(entry: AdminAuditLogRecord): Promise<AdminAuditLogRecord>;
   listAdminAuditLogs(limit?: number): Promise<AdminAuditLogRecord[]>;
+
+  saveVideoJob(job: VideoJobRecord): Promise<VideoJobRecord>;
+  getVideoJob(jobId: string): Promise<VideoJobRecord | null>;
+  claimVideoJobForProcessing(
+    jobId: string,
+    uid: string,
+    nowIso: string
+  ): Promise<VideoJobRecord | null>;
+  updateVideoJob(
+    jobId: string,
+    patch: Partial<VideoJobRecord>
+  ): Promise<VideoJobRecord | null>;
+  listVideoJobsByUser(uid: string, limit?: number): Promise<VideoJobRecord[]>;
 
   deleteAllUserData(uid: string): Promise<void>;
 }

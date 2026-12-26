@@ -20,10 +20,20 @@ export interface RenderVideoVoiceoverResult {
   contentType: 'video/mp4';
 }
 
+export interface RenderVideoVoiceoverFromFileInput {
+  inputVideoPath: string;
+  videoMimeType: string;
+  audioBuffer: Buffer;
+  outputVideoPath: string;
+}
+
 export interface VideoVoiceoverRenderer {
   renderVideoWithVoiceover(
     input: RenderVideoVoiceoverInput
   ): Promise<RenderVideoVoiceoverResult>;
+  renderVideoWithVoiceoverFromFile?(
+    input: RenderVideoVoiceoverFromFileInput
+  ): Promise<{ sizeBytes: number; contentType: 'video/mp4' }>;
 }
 
 /**
@@ -53,6 +63,89 @@ function buildMockDubbedMp4Buffer(seed: string): Buffer {
  */
 export class FfmpegVideoVoiceoverService implements VideoVoiceoverRenderer {
   constructor(private readonly config: AppConfig) {}
+
+  async renderVideoWithVoiceoverFromFile(
+    input: RenderVideoVoiceoverFromFileInput
+  ): Promise<{ sizeBytes: number; contentType: 'video/mp4' }> {
+    if (!input.audioBuffer || input.audioBuffer.length === 0) {
+      throw new Error('Cannot render dubbed video from an empty audio buffer.');
+    }
+
+    if (this.config.aiMode === 'mock') {
+      const srcStat = await fsp.stat(input.inputVideoPath);
+      const seed = crypto
+        .createHash('sha256')
+        .update(`${input.inputVideoPath}:${srcStat.size}`)
+        .update(input.audioBuffer)
+        .digest('hex');
+      const mockBuf = buildMockDubbedMp4Buffer(seed);
+      await fsp.writeFile(input.outputVideoPath, mockBuf);
+      return { sizeBytes: mockBuf.length, contentType: 'video/mp4' };
+    }
+
+    const tempAudioDir = await fsp.mkdtemp(
+      path.join(os.tmpdir(), 'toorex-voiceover-audio-')
+    );
+    const inputAudioPath = path.join(tempAudioDir, 'voiceover.mp3');
+    const ffmpegBin = resolveFfmpegBinaryPath();
+
+    try {
+      await fsp.writeFile(inputAudioPath, input.audioBuffer);
+
+      await execFileAsync(
+        ffmpegBin,
+        [
+          '-y',
+          '-stream_loop',
+          '-1',
+          '-i',
+          input.inputVideoPath,
+          '-i',
+          inputAudioPath,
+          '-map',
+          '0:v:0',
+          '-map',
+          '1:a:0',
+          '-vf',
+          "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))':flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p",
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-crf',
+          '24',
+          '-threads',
+          '2',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '128k',
+          '-ac',
+          '2',
+          '-ar',
+          '44100',
+          '-movflags',
+          '+faststart',
+          '-shortest',
+          input.outputVideoPath
+        ],
+        {
+          timeout: 240_000,
+          maxBuffer: 4 * 1024 * 1024
+        }
+      );
+
+      const stat = await fsp.stat(input.outputVideoPath);
+      if (stat.size === 0) {
+        throw new Error('ffmpeg generated an empty dubbed MP4 video.');
+      }
+      return { sizeBytes: stat.size, contentType: 'video/mp4' };
+    } finally {
+      await fsp
+        .rm(tempAudioDir, { recursive: true, force: true })
+        .catch(() => {});
+    }
+  }
 
   async renderVideoWithVoiceover(
     input: RenderVideoVoiceoverInput
@@ -86,64 +179,17 @@ export class FfmpegVideoVoiceoverService implements VideoVoiceoverRenderer {
           ? 'webm'
           : 'mp4';
     const inputVideoPath = path.join(tempDir, `source.${ext}`);
-    const inputAudioPath = path.join(tempDir, 'voiceover.mp3');
     const outputVideoPath = path.join(tempDir, 'dubbed.mp4');
-    const ffmpegBin = resolveFfmpegBinaryPath();
 
     try {
-      await Promise.all([
-        fsp.writeFile(inputVideoPath, input.videoBuffer),
-        fsp.writeFile(inputAudioPath, input.audioBuffer)
-      ]);
-
-      await execFileAsync(
-        ffmpegBin,
-        [
-          '-y',
-          '-stream_loop',
-          '-1',
-          '-i',
-          inputVideoPath,
-          '-i',
-          inputAudioPath,
-          '-map',
-          '0:v:0',
-          '-map',
-          '1:a:0',
-          '-vf',
-          "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))':flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p",
-          '-c:v',
-          'libx264',
-          '-preset',
-          'ultrafast',
-          '-crf',
-          '24',
-          '-threads',
-          '2',
-          '-c:a',
-          'aac',
-          '-b:a',
-          '128k',
-          '-ac',
-          '2',
-          '-ar',
-          '44100',
-          '-movflags',
-          '+faststart',
-          '-shortest',
-          outputVideoPath
-        ],
-        {
-          timeout: 120_000,
-          maxBuffer: 4 * 1024 * 1024
-        }
-      );
-
+      await fsp.writeFile(inputVideoPath, input.videoBuffer);
+      await this.renderVideoWithVoiceoverFromFile({
+        inputVideoPath,
+        videoMimeType: input.videoMimeType,
+        audioBuffer: input.audioBuffer,
+        outputVideoPath
+      });
       const outputBuffer = await fsp.readFile(outputVideoPath);
-      if (outputBuffer.length === 0) {
-        throw new Error('ffmpeg generated an empty dubbed MP4 video.');
-      }
-
       return {
         videoBuffer: outputBuffer,
         contentType: 'video/mp4'

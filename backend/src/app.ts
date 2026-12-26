@@ -29,6 +29,10 @@ import {
   EmailVerificationService
 } from './services/emailVerificationService';
 import { GeminiFlashService, GeminiGenerator } from './services/geminiService';
+import {
+  GcsVideoStorageService,
+  VideoObjectStorage
+} from './services/gcsVideoStorageService';
 import { QuotaService } from './services/quotaService';
 import { GoogleCloudTtsService, TtsGenerator } from './services/ttsService';
 import {
@@ -36,6 +40,7 @@ import {
   TtsVideoGenerator
 } from './services/ttsVideoService';
 import { TwoFactorService } from './services/twoFactorService';
+import { VideoJobService } from './services/videoJobService';
 import {
   FfmpegVideoVoiceoverService,
   VideoVoiceoverRenderer
@@ -76,6 +81,7 @@ export function isAllowedCorsOrigin(origin?: string): boolean {
 export interface CreateAppOptions {
   config?: AppConfig;
   storage?: StorageRepository;
+  videoStorage?: VideoObjectStorage;
   geminiService?: GeminiGenerator;
   ttsService?: TtsGenerator;
   ttsVideoService?: TtsVideoGenerator;
@@ -91,6 +97,8 @@ export interface VoiceScriptAppBundle {
   app: Express;
   config: AppConfig;
   storage: StorageRepository;
+  videoStorage: VideoObjectStorage;
+  videoJobService: VideoJobService;
   authService: AuthService;
   quotaService: QuotaService;
   creditService: CreditService;
@@ -145,6 +153,20 @@ export function createVoiceScriptApp(
     new FfmpegTtsVideoService(config, options.nowMsFn);
   const videoVoiceoverService =
     options.videoVoiceoverService ?? new FfmpegVideoVoiceoverService(config);
+  const videoStorage =
+    options.videoStorage ??
+    new GcsVideoStorageService(config.videoTempBucket || '');
+  const videoJobService = new VideoJobService(
+    config,
+    storage,
+    videoStorage,
+    quotaService,
+    creditService,
+    geminiService,
+    ttsService,
+    videoVoiceoverService,
+    options.nowFn
+  );
   const twoFactorService = new TwoFactorService(
     config,
     storage,
@@ -207,7 +229,8 @@ export function createVoiceScriptApp(
       emailVerificationDeliveryMode:
         emailVerificationService.getDefaultDeliveryMode(),
       maintenanceMode: Boolean(config.maintenanceMode),
-      adminAiAssistantEnabled: config.adminAiAssistantEnabled !== false
+      adminAiAssistantEnabled: config.adminAiAssistantEnabled !== false,
+      directVideoUploadEnabled: videoJobService.isDirectUploadEnabled()
     });
   });
 
@@ -279,6 +302,7 @@ export function createVoiceScriptApp(
       ttsService,
       ttsVideoService,
       videoVoiceoverService,
+      videoJobService,
       accountService,
       twoFactorService,
       emailVerificationService
@@ -311,6 +335,8 @@ export function createVoiceScriptApp(
     app,
     config,
     storage,
+    videoStorage,
+    videoJobService,
     authService,
     quotaService,
     creditService,

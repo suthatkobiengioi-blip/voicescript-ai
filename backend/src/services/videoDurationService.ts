@@ -152,6 +152,53 @@ export function parseFfprobeDuration(rawOutput: string): number | null {
 }
 
 /**
+ * Probes exact video duration (in seconds) directly from an existing local file path
+ * (e.g., streamed from GCS into `/tmp`) without loading large videos into Node RAM.
+ */
+export async function probeVideoDurationFromFile(
+  inputPath: string,
+  options?: { ffprobePath?: string; ffmpegPath?: string }
+): Promise<number | null> {
+  const ffprobeBin = options?.ffprobePath ?? resolveFfprobeBinaryPath();
+  try {
+    const { stdout } = await execFileAsync(
+      ffprobeBin,
+      [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration:stream=duration',
+        '-of',
+        'json',
+        inputPath
+      ],
+      { timeout: 25_000, maxBuffer: 2 * 1024 * 1024 }
+    );
+    const probed = parseFfprobeDuration(stdout);
+    if (probed !== null) {
+      return probed;
+    }
+  } catch {
+    // Fall back to bundled static ffmpeg demuxer (always available on Cloud Run nodejs22)
+  }
+
+  const ffmpegBin = options?.ffmpegPath ?? resolveFfmpegBinaryPath();
+  try {
+    const { stderr, stdout } = await execFileAsync(
+      ffmpegBin,
+      ['-hide_banner', '-i', inputPath],
+      { timeout: 25_000, maxBuffer: 2 * 1024 * 1024 }
+    );
+    return parseFfprobeDuration(`${stdout}\n${stderr}`);
+  } catch (err: unknown) {
+    // `ffmpeg -i <file>` without an output exits code 1 after printing stream metadata to stderr
+    const execErr = err as { stderr?: string; stdout?: string };
+    const combined = `${execErr.stdout ?? ''}\n${execErr.stderr ?? ''}`;
+    return parseFfprobeDuration(combined);
+  }
+}
+
+/**
  * Probes exact video duration (in seconds) using `ffprobe`, falling back seamlessly
  * to the bundled static `ffmpeg -i` demuxer when `ffprobe` is unavailable on the host.
  * Always cleans up temporary files in `finally`.
@@ -178,44 +225,7 @@ export async function probeVideoDuration(
 
   try {
     await fsp.writeFile(inputPath, videoBuffer);
-
-    const ffprobeBin = options?.ffprobePath ?? resolveFfprobeBinaryPath();
-    try {
-      const { stdout } = await execFileAsync(
-        ffprobeBin,
-        [
-          '-v',
-          'error',
-          '-show_entries',
-          'format=duration:stream=duration',
-          '-of',
-          'json',
-          inputPath
-        ],
-        { timeout: 15_000, maxBuffer: 2 * 1024 * 1024 }
-      );
-      const probed = parseFfprobeDuration(stdout);
-      if (probed !== null) {
-        return probed;
-      }
-    } catch {
-      // Fall back to bundled static ffmpeg demuxer (always available on Cloud Run nodejs22)
-    }
-
-    const ffmpegBin = options?.ffmpegPath ?? resolveFfmpegBinaryPath();
-    try {
-      const { stderr, stdout } = await execFileAsync(
-        ffmpegBin,
-        ['-hide_banner', '-i', inputPath],
-        { timeout: 15_000, maxBuffer: 2 * 1024 * 1024 }
-      );
-      return parseFfprobeDuration(`${stdout}\n${stderr}`);
-    } catch (err: unknown) {
-      // `ffmpeg -i <file>` without an output exits code 1 after printing stream metadata to stderr
-      const execErr = err as { stderr?: string; stdout?: string };
-      const combined = `${execErr.stdout ?? ''}\n${execErr.stderr ?? ''}`;
-      return parseFfprobeDuration(combined);
-    }
+    return await probeVideoDurationFromFile(inputPath, options);
   } finally {
     await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }

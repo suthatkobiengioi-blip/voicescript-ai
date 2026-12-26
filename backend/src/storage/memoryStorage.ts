@@ -8,7 +8,8 @@ import {
   MonthlyQuotaRecord,
   PlanTier,
   UserAccount,
-  UserTwoFactorRecord
+  UserTwoFactorRecord,
+  VideoJobRecord
 } from '../types/domain';
 import {
   CreditAdjustInput,
@@ -37,6 +38,7 @@ export class MemoryStorageRepository implements StorageRepository {
   >();
   private readonly adminAuditLogs: AdminAuditLogRecord[] = [];
   private readonly creditLedger: CreditLedgerEntry[] = [];
+  private readonly videoJobs = new Map<string, VideoJobRecord>();
 
   private quotaKey(uid: string, monthKey: string): string {
     return `${uid}::${monthKey}`;
@@ -907,6 +909,92 @@ export class MemoryStorageRepository implements StorageRepository {
       .map((item) => ({ ...item, changes: { ...item.changes } }));
   }
 
+  async saveVideoJob(job: VideoJobRecord): Promise<VideoJobRecord> {
+    const copy: VideoJobRecord = {
+      ...job,
+      ...(job.resultScript ? { resultScript: { ...job.resultScript } } : {})
+    };
+    this.videoJobs.set(job.id, copy);
+    return {
+      ...copy,
+      ...(copy.resultScript ? { resultScript: { ...copy.resultScript } } : {})
+    };
+  }
+
+  async getVideoJob(jobId: string): Promise<VideoJobRecord | null> {
+    const existing = this.videoJobs.get(jobId);
+    if (!existing) return null;
+    return {
+      ...existing,
+      ...(existing.resultScript
+        ? { resultScript: { ...existing.resultScript } }
+        : {})
+    };
+  }
+
+  async claimVideoJobForProcessing(
+    jobId: string,
+    uid: string,
+    nowIso: string
+  ): Promise<VideoJobRecord | null> {
+    const existing = this.videoJobs.get(jobId);
+    if (!existing || existing.uid !== uid || existing.status !== 'queued') {
+      return null;
+    }
+    const updated: VideoJobRecord = {
+      ...existing,
+      status: 'processing',
+      stage: 'probing',
+      progressPercent: Math.max(existing.progressPercent, 15),
+      startedAt: existing.startedAt ?? nowIso,
+      updatedAt: nowIso
+    };
+    this.videoJobs.set(jobId, updated);
+    return {
+      ...updated,
+      ...(updated.resultScript
+        ? { resultScript: { ...updated.resultScript } }
+        : {})
+    };
+  }
+
+  async updateVideoJob(
+    jobId: string,
+    patch: Partial<VideoJobRecord>
+  ): Promise<VideoJobRecord | null> {
+    const existing = this.videoJobs.get(jobId);
+    if (!existing) return null;
+    const updated: VideoJobRecord = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      uid: existing.uid,
+      updatedAt: patch.updatedAt ?? new Date().toISOString()
+    };
+    this.videoJobs.set(jobId, updated);
+    return {
+      ...updated,
+      ...(updated.resultScript
+        ? { resultScript: { ...updated.resultScript } }
+        : {})
+    };
+  }
+
+  async listVideoJobsByUser(
+    uid: string,
+    limit = 30
+  ): Promise<VideoJobRecord[]> {
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)));
+    return Array.from(this.videoJobs.values())
+      .filter((job) => job.uid === uid)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, safeLimit)
+      .map((job) => ({
+        ...job,
+        ...(job.resultScript ? { resultScript: { ...job.resultScript } } : {})
+      }));
+  }
+
   async deleteAllUserData(uid: string): Promise<void> {
     this.users.delete(uid);
     this.scripts.delete(uid);
@@ -915,6 +1003,11 @@ export class MemoryStorageRepository implements StorageRepository {
     for (let i = this.creditLedger.length - 1; i >= 0; i -= 1) {
       if (this.creditLedger[i].uid === uid) {
         this.creditLedger.splice(i, 1);
+      }
+    }
+    for (const [jobId, job] of Array.from(this.videoJobs.entries())) {
+      if (job.uid === uid) {
+        this.videoJobs.delete(jobId);
       }
     }
     for (const key of Array.from(this.quotas.keys())) {

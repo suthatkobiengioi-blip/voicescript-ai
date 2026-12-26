@@ -89,9 +89,19 @@
       imageInvalidType: 'Chỉ hỗ trợ hình ảnh JPG, PNG hoặc WebP.',
       imageTooLarge: 'Hình ảnh vượt quá giới hạn 5 MB.',
       videoInvalidType: 'Định dạng video chưa hỗ trợ. Vui lòng chọn MP4, MOV, M4V hoặc WebM.',
-      videoTooLarge: 'Tệp video vượt quá giới hạn 25 MB.',
+      videoTooLarge: (maxMb) => `Tệp video vượt quá giới hạn ${maxMb || 25} MB của gói hiện tại.`,
+      videoDropHint: (maxMb, maxMins) =>
+        `MP4, MOV, M4V hoặc WebM • Tối đa ${maxMb} MB / ${maxMins} phút • Tự căn số từ theo thời lượng thật`,
       textTooShort: 'Vui lòng nhập ít nhất 3 ký tự văn bản.',
       uploadingStep: 'Đang tải tệp lên máy chủ...',
+      uploadingCloudStep: (pct) => `Đang tải video trực tiếp lên đám mây (${pct}%)...`,
+      stageQueued: 'Đã vào hàng đợi xử lý video...',
+      stageProbing: 'Đang đo chính xác thời lượng video...',
+      stageAnalyzing: 'AI đang phân tích hình ảnh & lời thoại video...',
+      stageSynthesizing: 'Đang tạo giọng đọc AI...',
+      stageMerging: 'Đang ghép giọng đọc AI vào video MP4...',
+      stageUploadingOutput: 'Đang hoàn tất tệp video MP4...',
+      downloadingVideoStep: 'Đang tải tệp video MP4 về máy...',
       processingStep: 'Đang tạo nội dung...',
       doneStep: 'Hoàn tất!',
       copiedScript: 'Đã sao chép kịch bản!',
@@ -157,9 +167,19 @@
       imageInvalidType: 'Only JPG, PNG, or WebP images are supported.',
       imageTooLarge: 'Image file exceeds the 5 MB limit.',
       videoInvalidType: 'Unsupported video format. Please choose MP4, MOV, M4V, or WebM.',
-      videoTooLarge: 'Video file exceeds the 25 MB limit.',
+      videoTooLarge: (maxMb) => `Video file exceeds your plan limit of ${maxMb || 25} MB.`,
+      videoDropHint: (maxMb, maxMins) =>
+        `MP4, MOV, M4V, or WebM • Up to ${maxMb} MB / ${maxMins} mins • Auto-synced to actual clip duration`,
       textTooShort: 'Please enter at least 3 characters of text.',
       uploadingStep: 'Uploading media...',
+      uploadingCloudStep: (pct) => `Uploading video directly to cloud (${pct}%)...`,
+      stageQueued: 'Queued for cloud video processing...',
+      stageProbing: 'Reading exact video duration...',
+      stageAnalyzing: 'AI is analyzing video visuals & dialogue...',
+      stageSynthesizing: 'Synthesizing AI voiceover...',
+      stageMerging: 'Merging AI voiceover into MP4 video...',
+      stageUploadingOutput: 'Finalizing dubbed MP4 video...',
+      downloadingVideoStep: 'Downloading dubbed MP4 video...',
       processingStep: 'Creating your content...',
       doneStep: 'Done!',
       copiedScript: 'Video script copied!',
@@ -228,6 +248,7 @@
     user: null,
     quota: null,
     credits: null,
+    videoLimits: null,
     creditLedger: [],
     twoFactor: null,
     pendingOtpEmail: '',
@@ -281,6 +302,7 @@
 
   // In-memory caches (never stored in localStorage)
   const sourceVideoByScriptId = new Map();
+  const objectPathByScriptId = new Map();
   const ttsBlobCache = new Map();
   const activeObjectUrls = new Set();
 
@@ -361,6 +383,29 @@
     if (plan === 'unlimited') return 600;
     if (plan === 'pro') return 300;
     return 120;
+  }
+
+  function getVideoLimits() {
+    if (state.videoLimits && typeof state.videoLimits.maxFileBytes === 'number') {
+      return state.videoLimits;
+    }
+    const plan = String(state.quota?.plan || state.user?.plan || 'free').toLowerCase();
+    return {
+      plan,
+      directUploadEnabled: false,
+      maxFileBytes: MAX_VIDEO_BYTES,
+      maxFileMb: 25,
+      maxDurationSeconds: getMaxRecordingSeconds(),
+      legacyMultipartMaxBytes: MAX_VIDEO_BYTES
+    };
+  }
+
+  function updateVideoDropzoneHint() {
+    const el = $('video-dropzone-hint');
+    if (!el) return;
+    const limits = getVideoLimits();
+    const maxMins = Math.max(1, Math.round((limits.maxDurationSeconds || 120) / 60));
+    el.textContent = t().videoDropHint(limits.maxFileMb || 25, maxMins);
   }
 
   /* ========================================================================
@@ -601,6 +646,7 @@
       }
     }
     updateRecMaxHint();
+    updateVideoDropzoneHint();
     updateFilterToggleLabel();
   }
 
@@ -723,6 +769,7 @@
     state.user = null;
     state.quota = null;
     state.credits = null;
+    state.videoLimits = null;
     state.creditLedger = [];
     state.twoFactor = null;
     state.pendingOtpEmail = '';
@@ -731,6 +778,7 @@
     state.currentResult = null;
     state.historyItems = [];
     sourceVideoByScriptId.clear();
+    objectPathByScriptId.clear();
     ttsBlobCache.clear();
     for (const url of activeObjectUrls) {
       try {
@@ -1017,13 +1065,18 @@
   async function enterWorkspace(token, preloaded) {
     state.token = token;
     const meData =
-      preloaded && preloaded.user && preloaded.quota && preloaded.credits
+      preloaded &&
+      preloaded.user &&
+      preloaded.quota &&
+      preloaded.credits &&
+      preloaded.videoLimits
         ? preloaded
         : await apiJson('/api/me', { token });
 
     state.user = meData.user;
     state.quota = meData.quota;
     state.credits = meData.credits || null;
+    state.videoLimits = meData.videoLimits || null;
     state.twoFactor = meData.twoFactor || { enabled: false, recoveryCodesRemaining: 0 };
     persistToken(token, state.user?.email || '');
 
@@ -1035,6 +1088,7 @@
     renderQuotaAndHeader();
     renderSettings();
     updateRecMaxHint();
+    updateVideoDropzoneHint();
 
     // Load history & credit ledger in background
     void loadHistory();
@@ -1426,12 +1480,184 @@
       showGlobalError(t().videoInvalidType);
       return;
     }
-    if (file.size > MAX_VIDEO_BYTES) {
-      showGlobalError(t().videoTooLarge);
+    const limits = getVideoLimits();
+    if (file.size > limits.maxFileBytes) {
+      showGlobalError(t().videoTooLarge(limits.maxFileMb));
       return;
     }
     const dur = await probeMediaElementDuration(file, 'video');
     setSelectedVideo(file, dur);
+  }
+
+  /* ========================================================================
+     Phase B — Direct-to-GCS Resumable Upload & Async Video Job Polling
+     ======================================================================== */
+
+  function uploadFileToGcsDirect(uploadUrl, file, contentType, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', uploadUrl, true);
+      if (contentType) {
+        xhr.setRequestHeader('Content-Type', contentType);
+      }
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && evt.total > 0 && typeof onProgress === 'function') {
+          onProgress(Math.min(1, evt.loaded / evt.total));
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+        } else {
+          const err = new Error(
+            state.lang === 'en'
+              ? `Direct cloud upload failed (HTTP ${xhr.status}). Please try again.`
+              : `Tải video lên đám mây thất bại (HTTP ${xhr.status}). Vui lòng thử lại.`
+          );
+          err.status = xhr.status;
+          reject(err);
+        }
+      };
+      xhr.onerror = () => {
+        const err = new Error(t().networkError);
+        err.status = 0;
+        reject(err);
+      };
+      xhr.send(file);
+    });
+  }
+
+  async function uploadVideoDirectToGcs(file, durationSeconds, onProgress) {
+    const init = await apiJson('/api/video/uploads/init', {
+      method: 'POST',
+      body: {
+        fileName: file.name || 'video.mp4',
+        mimeType: file.type || undefined,
+        fileSizeBytes: file.size,
+        ...(durationSeconds > 0 ? { durationSeconds } : {})
+      }
+    });
+    await uploadFileToGcsDirect(
+      init.uploadUrl,
+      file,
+      init.contentType || file.type || 'video/mp4',
+      onProgress
+    );
+    return {
+      objectPath: init.objectPath,
+      contentType: init.contentType || file.type || 'video/mp4'
+    };
+  }
+
+  function formatVideoJobStageLabel(stage) {
+    const c = t();
+    switch (stage) {
+      case 'queued':
+        return c.stageQueued;
+      case 'validating':
+      case 'probing':
+        return c.stageProbing;
+      case 'analyzing':
+        return c.stageAnalyzing;
+      case 'synthesizing_tts':
+        return c.stageSynthesizing;
+      case 'merging_video':
+        return c.stageMerging;
+      case 'uploading_output':
+        return c.stageUploadingOutput;
+      case 'completed':
+        return c.doneStep;
+      default:
+        return c.processingStep;
+    }
+  }
+
+  async function runAsyncVideoJob(jobId, onProgress) {
+    let settled = false;
+    let pollTimer = null;
+
+    const extractJobFailure = (job) => {
+      const msg =
+        state.lang === 'en'
+          ? job.errorMessageEn || job.errorMessageVi || t().networkError
+          : job.errorMessageVi || job.errorMessageEn || t().networkError;
+      const err = new Error(msg);
+      err.code = job.errorCode || 'AI_PROCESSING_FAILED';
+      return err;
+    };
+
+    const startPolling = () => {
+      pollTimer = window.setInterval(async () => {
+        if (settled) return;
+        try {
+          const snap = await apiJson(`/api/video/jobs/${encodeURIComponent(jobId)}`);
+          if (settled || !snap?.job) return;
+          if (snap.credits) {
+            state.credits = snap.credits;
+            renderQuotaAndHeader();
+          }
+          if (typeof onProgress === 'function') {
+            onProgress(
+              snap.job.progressPercent || 20,
+              formatVideoJobStageLabel(snap.job.stage),
+              snap.job
+            );
+          }
+        } catch {
+          // Transient poll hiccup; active /process request remains authoritative
+        }
+      }, 1500);
+    };
+
+    startPolling();
+    try {
+      const proc = await apiJson(
+        `/api/video/jobs/${encodeURIComponent(jobId)}/process`,
+        { method: 'POST' }
+      );
+      settled = true;
+      if (proc?.credits) {
+        state.credits = proc.credits;
+        renderQuotaAndHeader();
+        renderSettings();
+      }
+      if (!proc?.job) {
+        throw new Error(t().networkError);
+      }
+      if (proc.job.status === 'failed') {
+        throw extractJobFailure(proc.job);
+      }
+      if (proc.job.status === 'completed') {
+        return proc;
+      }
+      // If another request already claimed it and is still running, poll until terminal state
+      for (let i = 0; i < 180; i += 1) {
+        await new Promise((r) => window.setTimeout(r, 1500));
+        const snap = await apiJson(`/api/video/jobs/${encodeURIComponent(jobId)}`);
+        if (snap?.credits) {
+          state.credits = snap.credits;
+          renderQuotaAndHeader();
+        }
+        if (snap?.job) {
+          if (typeof onProgress === 'function') {
+            onProgress(
+              snap.job.progressPercent || 50,
+              formatVideoJobStageLabel(snap.job.stage),
+              snap.job
+            );
+          }
+          if (snap.job.status === 'completed') return snap;
+          if (snap.job.status === 'failed') throw extractJobFailure(snap.job);
+        }
+      }
+      throw new Error(t().networkError);
+    } finally {
+      settled = true;
+      if (pollTimer) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
   }
 
   /* ========================================================================
@@ -1543,20 +1769,86 @@
       } else if (mode === 'video') {
         if (!state.videoFile) return;
         const uploadedVideoFile = state.videoFile;
-        startProgress(t().uploadingStep);
-        const fd = new FormData();
-        fd.append('video', uploadedVideoFile, uploadedVideoFile.name);
-        fd.append('outputLanguage', state.outputLanguage);
-        fd.append('writingStyle', state.writingStyle);
-        if (state.videoDurationSeconds > 0) {
-          fd.append('durationSeconds', String(state.videoDurationSeconds));
-        }
-        data = await apiMultipartXhr('/api/video/process', fd, (frac) => {
-          currentPct = Math.max(currentPct, 5 + frac * 30);
-          updateProgressUi(currentPct, frac < 1 ? t().uploadingStep : t().processingStep);
-        });
-        if (data?.script?.id) {
-          sourceVideoByScriptId.set(data.script.id, uploadedVideoFile);
+        const limits = getVideoLimits();
+
+        if (limits.directUploadEnabled) {
+          // Phase B: Direct-to-GCS resumable upload + Firestore async video job
+          startProgress(t().uploadingCloudStep(0));
+          if (progressTimerId) {
+            window.clearInterval(progressTimerId);
+            progressTimerId = null;
+          }
+
+          const { objectPath, contentType } = await uploadVideoDirectToGcs(
+            uploadedVideoFile,
+            state.videoDurationSeconds,
+            (frac) => {
+              const upPct = Math.round(frac * 100);
+              currentPct = Math.max(currentPct, 5 + frac * 43);
+              updateProgressUi(currentPct, t().uploadingCloudStep(upPct));
+            }
+          );
+
+          updateProgressUi(50, t().stageQueued);
+          const created = await apiJson('/api/video/jobs', {
+            method: 'POST',
+            body: {
+              jobType: 'script',
+              objectPath,
+              fileName: uploadedVideoFile.name,
+              mimeType: contentType,
+              outputLanguage: state.outputLanguage,
+              writingStyle: state.writingStyle,
+              ...(state.videoDurationSeconds > 0
+                ? { durationSeconds: state.videoDurationSeconds }
+                : {})
+            }
+          });
+
+          if (created?.credits) state.credits = created.credits;
+          if (created?.quota) state.quota = created.quota;
+          renderQuotaAndHeader();
+
+          const finished = await runAsyncVideoJob(
+            created.jobId,
+            (jobPct, stageLabel) => {
+              const mappedPct = Math.min(98, 50 + Math.round((jobPct / 100) * 48));
+              currentPct = Math.max(currentPct, mappedPct);
+              updateProgressUi(currentPct, stageLabel);
+            }
+          );
+
+          const resultScript = finished?.job?.resultScript;
+          data = {
+            script: resultScript,
+            credits: finished?.credits || created?.credits,
+            quota: created?.quota,
+            videoDurationSeconds:
+              finished?.job?.durationSeconds ?? resultScript?.durationSeconds,
+            wordCount: finished?.job?.wordCount ?? resultScript?.wordCount
+          };
+
+          if (resultScript?.id) {
+            sourceVideoByScriptId.set(resultScript.id, uploadedVideoFile);
+            objectPathByScriptId.set(resultScript.id, objectPath);
+          }
+        } else {
+          // Backward-compatible legacy multipart fallback when direct GCS is disabled
+          startProgress(t().uploadingStep);
+          const fd = new FormData();
+          fd.append('video', uploadedVideoFile, uploadedVideoFile.name);
+          fd.append('outputLanguage', state.outputLanguage);
+          fd.append('writingStyle', state.writingStyle);
+          if (state.videoDurationSeconds > 0) {
+            fd.append('durationSeconds', String(state.videoDurationSeconds));
+          }
+          data = await apiMultipartXhr('/api/video/process', fd, (frac) => {
+            currentPct = Math.max(currentPct, 5 + frac * 30);
+            updateProgressUi(currentPct, frac < 1 ? t().uploadingStep : t().processingStep);
+          });
+          if (data?.script?.id) {
+            sourceVideoByScriptId.set(data.script.id, uploadedVideoFile);
+          }
         }
       }
 
@@ -1868,7 +2160,7 @@
     }
   }
 
-  async function renderDubbedVideo(script, sourceFile, context) {
+  async function renderDubbedVideo(script, sourceFile, context, preuploadedObjectPath) {
     const statusBanner =
       context === 'detail' ? $('detail-status-banner') : $('result-video-render-status');
     const errorHandler =
@@ -1884,6 +2176,93 @@
 
     try {
       const ttsPayload = buildTtsPayload(script.videoScript60s, script.outputLanguage);
+      const limits = getVideoLimits();
+
+      if (limits.directUploadEnabled) {
+        let objectPath = preuploadedObjectPath || objectPathByScriptId.get(script.id) || '';
+        let contentType = sourceFile?.type || 'video/mp4';
+
+        if (!objectPath) {
+          if (!sourceFile) {
+            throw new Error(t().pickSourceVideoPrompt);
+          }
+          setBannerMessage(statusBanner, t().uploadingCloudStep(0));
+          const uploaded = await uploadVideoDirectToGcs(
+            sourceFile,
+            script.videoDurationSeconds || script.durationSeconds || 0,
+            (frac) => {
+              setBannerMessage(statusBanner, t().uploadingCloudStep(Math.round(frac * 100)));
+            }
+          );
+          objectPath = uploaded.objectPath;
+          contentType = uploaded.contentType;
+          objectPathByScriptId.set(script.id, objectPath);
+        }
+
+        const createVoiceoverJob = async (targetObjectPath) =>
+          apiJson('/api/video/jobs', {
+            method: 'POST',
+            body: {
+              jobType: 'voiceover',
+              objectPath: targetObjectPath,
+              fileName: sourceFile?.name || 'source.mp4',
+              mimeType: contentType,
+              scriptId: script.id,
+              text: ttsPayload.text,
+              outputLanguage: script.outputLanguage === 'en' ? 'en' : 'vi',
+              voiceGender: ttsPayload.voiceGender,
+              voiceTier: ttsPayload.voiceTier,
+              ...(ttsPayload.voiceRegion ? { voiceRegion: ttsPayload.voiceRegion } : {})
+            }
+          });
+
+        let created;
+        try {
+          setBannerMessage(statusBanner, t().stageQueued);
+          created = await createVoiceoverJob(objectPath);
+        } catch (createErr) {
+          // If cached GCS object expired (24h lifecycle) and we still have sourceFile, re-upload once
+          if (createErr.status === 400 && sourceFile && preuploadedObjectPath) {
+            objectPathByScriptId.delete(script.id);
+            const reuploaded = await uploadVideoDirectToGcs(
+              sourceFile,
+              script.videoDurationSeconds || script.durationSeconds || 0,
+              (frac) => {
+                setBannerMessage(statusBanner, t().uploadingCloudStep(Math.round(frac * 100)));
+              }
+            );
+            objectPath = reuploaded.objectPath;
+            contentType = reuploaded.contentType;
+            objectPathByScriptId.set(script.id, objectPath);
+            created = await createVoiceoverJob(objectPath);
+          } else {
+            throw createErr;
+          }
+        }
+
+        if (created?.credits) {
+          state.credits = created.credits;
+          renderQuotaAndHeader();
+          renderSettings();
+        }
+
+        await runAsyncVideoJob(created.jobId, (pct, stageLabel) => {
+          setBannerMessage(statusBanner, `${stageLabel} (${pct}%)`);
+        });
+
+        setBannerMessage(statusBanner, t().downloadingVideoStep);
+        const res = await apiBinary(
+          `/api/video/jobs/${encodeURIComponent(created.jobId)}/download`,
+          { method: 'GET' }
+        );
+
+        triggerBrowserDownload(res.blob, `toorex-voiceover-${script.id}.mp4`);
+        setBannerMessage(statusBanner, '');
+        showGlobalToast(t().videoDownloaded);
+        return;
+      }
+
+      // Legacy multipart fallback when direct GCS upload is disabled
       const fd = new FormData();
       fd.append('video', sourceFile, sourceFile.name || 'source.mp4');
       fd.append('scriptId', script.id);
@@ -1914,8 +2293,9 @@
   function startCreateVideoFlow(script, context) {
     if (!script) return;
     const cachedFile = sourceVideoByScriptId.get(script.id);
-    if (cachedFile) {
-      void renderDubbedVideo(script, cachedFile, context);
+    const cachedObjectPath = objectPathByScriptId.get(script.id);
+    if (cachedFile || (cachedObjectPath && getVideoLimits().directUploadEnabled)) {
+      void renderDubbedVideo(script, cachedFile || null, context, cachedObjectPath || '');
       return;
     }
 
@@ -2698,8 +3078,9 @@
         showGlobalError(t().videoInvalidType);
         return;
       }
-      if (file.size > MAX_VIDEO_BYTES) {
-        showGlobalError(t().videoTooLarge);
+      const limits = getVideoLimits();
+      if (file.size > limits.maxFileBytes) {
+        showGlobalError(t().videoTooLarge(limits.maxFileMb));
         return;
       }
       sourceVideoByScriptId.set(target.script.id, file);

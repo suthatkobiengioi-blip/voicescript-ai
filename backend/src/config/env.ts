@@ -127,6 +127,40 @@ export interface AppConfig {
   costBudget?: CostBudgetConfig;
   maintenanceMode?: boolean;
   adminAiAssistantEnabled?: boolean;
+  videoTempBucket?: string;
+}
+
+export const VIDEO_DIRECT_MAX_BYTES_BY_PLAN: Readonly<Record<PlanTier, number>> = {
+  free: 50 * 1024 * 1024, // 50 MB for Free (up to 2 mins)
+  pro: 250 * 1024 * 1024, // 250 MB for Pro (up to 5 mins)
+  unlimited: 500 * 1024 * 1024 // 500 MB for Unlimited / Admin (up to 10 mins)
+};
+
+export function getPlanVideoUploadLimits(
+  plan: PlanTier,
+  directUploadEnabled: boolean
+): {
+  plan: PlanTier;
+  directUploadEnabled: boolean;
+  maxFileBytes: number;
+  maxFileMb: number;
+  maxDurationSeconds: number;
+  legacyMultipartMaxBytes: number;
+  allowedMimeTypes: string[];
+} {
+  const maxFileBytes = directUploadEnabled
+    ? VIDEO_DIRECT_MAX_BYTES_BY_PLAN[plan]
+    : MAX_VIDEO_FILE_BYTES;
+  const maxDurationSeconds = PLAN_POLICIES[plan].maxDurationSeconds;
+  return {
+    plan,
+    directUploadEnabled,
+    maxFileBytes,
+    maxFileMb: Math.round(maxFileBytes / (1024 * 1024)),
+    maxDurationSeconds,
+    legacyMultipartMaxBytes: MAX_VIDEO_FILE_BYTES,
+    allowedMimeTypes: Array.from(ALLOWED_VIDEO_MIME_TYPES)
+  };
 }
 
 const MIN_PRODUCTION_SECRET_LENGTH = 16;
@@ -214,13 +248,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     resendApiKey: env.RESEND_API_KEY || '',
     emailFrom: env.EMAIL_FROM || 'Toorex <no-reply@toorex.app>',
     privacyPolicyUrl:
-      env.PRIVACY_POLICY_URL || 'https://voicescript-ai.example.com/privacy',
+      env.PRIVACY_POLICY_URL || 'https://toorex.com.au/privacy',
     termsOfUseUrl:
-      env.TERMS_OF_USE_URL || 'https://voicescript-ai.example.com/terms',
+      env.TERMS_OF_USE_URL || 'https://toorex.com.au/terms',
     revenueCatWebhookSecret: env.REVENUECAT_WEBHOOK_SECRET || '',
     adminTestEmails: parseAdminTestEmails(env.ADMIN_TEST_EMAILS),
     costBudget: loadCostBudgetConfig(env),
     maintenanceMode: env.MAINTENANCE_MODE === 'true',
-    adminAiAssistantEnabled: env.ADMIN_AI_ASSISTANT_ENABLED !== 'false'
+    adminAiAssistantEnabled: env.ADMIN_AI_ASSISTANT_ENABLED !== 'false',
+    videoTempBucket: env.VIDEO_TEMP_BUCKET?.trim() || ''
   };
 }

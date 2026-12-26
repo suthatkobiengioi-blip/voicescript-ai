@@ -202,6 +202,68 @@ export interface TwoFactorPublicStatus {
   appleSignInReady: boolean;
 }
 
+export interface VideoUploadLimits {
+  plan: PlanTier;
+  directUploadEnabled: boolean;
+  maxFileBytes: number;
+  maxFileMb: number;
+  maxDurationSeconds: number;
+  legacyMultipartMaxBytes: number;
+  allowedMimeTypes: string[];
+}
+
+export type VideoJobType = 'script' | 'voiceover';
+export type VideoJobStatus = 'queued' | 'processing' | 'completed' | 'failed';
+export type VideoJobStage =
+  | 'queued'
+  | 'validating'
+  | 'probing'
+  | 'analyzing'
+  | 'synthesizing_tts'
+  | 'merging_video'
+  | 'uploading_output'
+  | 'completed'
+  | 'failed';
+
+export interface VideoJobRecord {
+  id: string;
+  uid: string;
+  email: string;
+  jobType: VideoJobType;
+  status: VideoJobStatus;
+  stage: VideoJobStage;
+  progressPercent: number;
+  objectPath: string;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  durationSeconds?: number;
+  outputLanguage: OutputLanguage;
+  writingStyle?: WritingStyle;
+  scriptId?: string | null;
+  voiceText?: string;
+  voiceGender?: 'female' | 'male';
+  voiceTier?: 'standard' | 'pro';
+  voiceRegion?: 'north' | 'south';
+  chargedCredits: number;
+  chargedCostUsd: number;
+  reservedMonthKey?: string | null;
+  creditRefunded?: boolean;
+  resultScript?: GeneratedScriptItem | null;
+  wordCount?: number;
+  outputObjectPath?: string | null;
+  outputSizeBytes?: number | null;
+  ttsVoiceName?: string | null;
+  ttsCacheStatus?: 'HIT' | 'MISS' | null;
+  errorCode?: string | null;
+  errorMessageVi?: string | null;
+  errorMessageEn?: string | null;
+  createdAt: string;
+  startedAt?: string | null;
+  updatedAt: string;
+  completedAt?: string | null;
+}
+
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
@@ -223,6 +285,8 @@ export type ApiErrorCode =
   | 'COST_CAP_EXCEEDED'
   | 'RATE_LIMITED'
   | 'AI_PROCESSING_FAILED'
+  | 'JOB_NOT_READY'
+  | 'STORAGE_UNAVAILABLE'
   | 'TWO_FACTOR_REQUIRED'
   | 'TWO_FACTOR_INVALID_CODE'
   | 'TWO_FACTOR_NOT_ENABLED'

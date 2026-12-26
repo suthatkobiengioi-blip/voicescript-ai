@@ -9,7 +9,8 @@ import {
   MonthlyQuotaRecord,
   PlanTier,
   UserAccount,
-  UserTwoFactorRecord
+  UserTwoFactorRecord,
+  VideoJobRecord
 } from '../types/domain';
 import {
   CreditAdjustInput,
@@ -51,6 +52,10 @@ export class FirestoreStorageRepository implements StorageRepository {
 
   private emailVerificationDoc(uid: string) {
     return this.userDoc(uid).collection('security').doc('email_verification');
+  }
+
+  private videoJobsCol() {
+    return this.db.collection('video_jobs');
   }
 
   async getUser(uid: string): Promise<UserAccount | null> {
@@ -967,13 +972,89 @@ export class FirestoreStorageRepository implements StorageRepository {
     return snap.docs.map((doc) => doc.data() as CreditLedgerEntry);
   }
 
+  async saveVideoJob(job: VideoJobRecord): Promise<VideoJobRecord> {
+    await this.videoJobsCol().doc(job.id).set(job);
+    return job;
+  }
+
+  async getVideoJob(jobId: string): Promise<VideoJobRecord | null> {
+    const snap = await this.videoJobsCol().doc(jobId).get();
+    if (!snap.exists) return null;
+    return snap.data() as VideoJobRecord;
+  }
+
+  async claimVideoJobForProcessing(
+    jobId: string,
+    uid: string,
+    nowIso: string
+  ): Promise<VideoJobRecord | null> {
+    const ref = this.videoJobsCol().doc(jobId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const existing = snap.data() as VideoJobRecord;
+      if (existing.uid !== uid || existing.status !== 'queued') {
+        return null;
+      }
+      const updated: VideoJobRecord = {
+        ...existing,
+        status: 'processing',
+        stage: 'probing',
+        progressPercent: Math.max(existing.progressPercent, 15),
+        startedAt: existing.startedAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      tx.set(ref, updated, { merge: true });
+      return updated;
+    });
+  }
+
+  async updateVideoJob(
+    jobId: string,
+    patch: Partial<VideoJobRecord>
+  ): Promise<VideoJobRecord | null> {
+    const ref = this.videoJobsCol().doc(jobId);
+    const snap = await ref.get();
+    if (!snap.exists) return null;
+    const existing = snap.data() as VideoJobRecord;
+    const cleanedPatch: Record<string, unknown> = {
+      updatedAt: patch.updatedAt ?? new Date().toISOString()
+    };
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === 'id' || key === 'uid' || value === undefined) continue;
+      cleanedPatch[key] = value;
+    }
+    await ref.set(cleanedPatch, { merge: true });
+    return {
+      ...existing,
+      ...(cleanedPatch as Partial<VideoJobRecord>)
+    };
+  }
+
+  async listVideoJobsByUser(
+    uid: string,
+    limit = 30
+  ): Promise<VideoJobRecord[]> {
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)));
+    // Single-field `uid` index only (no composite index required), sorted newest-first in JS
+    const snap = await this.videoJobsCol()
+      .where('uid', '==', uid)
+      .limit(Math.max(safeLimit * 3, 100))
+      .get();
+    return snap.docs
+      .map((doc) => doc.data() as VideoJobRecord)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      .slice(0, safeLimit);
+  }
+
   async deleteAllUserData(uid: string): Promise<void> {
-    const [scriptsSnap, quotasSnap, securitySnap, ledgerSnap] =
+    const [scriptsSnap, quotasSnap, securitySnap, ledgerSnap, videoJobsSnap] =
       await Promise.all([
         this.scriptsCol(uid).get(),
         this.userDoc(uid).collection('quotas').get(),
         this.userDoc(uid).collection('security').get(),
-        this.creditLedgerCol().where('uid', '==', uid).limit(250).get()
+        this.creditLedgerCol().where('uid', '==', uid).limit(250).get(),
+        this.videoJobsCol().where('uid', '==', uid).limit(250).get()
       ]);
 
     const refsToDelete = [
@@ -981,6 +1062,7 @@ export class FirestoreStorageRepository implements StorageRepository {
       ...quotasSnap.docs.map((doc) => doc.ref),
       ...securitySnap.docs.map((doc) => doc.ref),
       ...ledgerSnap.docs.map((doc) => doc.ref),
+      ...videoJobsSnap.docs.map((doc) => doc.ref),
       this.userDoc(uid)
     ];
 

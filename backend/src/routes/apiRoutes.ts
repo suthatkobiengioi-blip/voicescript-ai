@@ -6,6 +6,7 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
   AppConfig,
+  getPlanVideoUploadLimits,
   isAdminTestEmail,
   MAX_AUDIO_FILE_BYTES,
   MAX_IMAGE_FILE_BYTES,
@@ -41,6 +42,7 @@ import {
   MAX_VIDEO_DURATION_SECONDS,
   probeVideoDuration
 } from '../services/videoDurationService';
+import { VideoJobError, VideoJobService } from '../services/videoJobService';
 import { VideoVoiceoverRenderer } from '../services/videoVoiceoverService';
 import { StorageRepository } from '../storage/storageRepository';
 import {
@@ -132,6 +134,28 @@ const videoBodySchema = z.object({
   durationSeconds: z.coerce.number().min(0).optional()
 });
 
+const directVideoUploadInitSchema = z.object({
+  fileName: z.string().min(1).max(200),
+  mimeType: z.string().max(120).optional(),
+  fileSizeBytes: z.coerce.number().finite(),
+  durationSeconds: z.coerce.number().min(0).optional()
+});
+
+const createVideoJobSchema = z.object({
+  jobType: z.enum(['script', 'voiceover']).default('script'),
+  objectPath: z.string().min(1).max(400),
+  fileName: z.string().max(200).optional(),
+  mimeType: z.string().max(120).optional(),
+  outputLanguage: z.enum(['vi', 'en']).default('vi'),
+  writingStyle: z.enum(WRITING_STYLES).default(DEFAULT_WRITING_STYLE),
+  durationSeconds: z.coerce.number().min(0).optional(),
+  scriptId: z.string().min(1).max(120).optional(),
+  text: z.string().optional(),
+  voiceGender: z.enum(['female', 'male', 'neutral']).default('female'),
+  voiceTier: z.enum(['standard', 'pro']).optional(),
+  voiceRegion: z.enum(['north', 'south']).optional()
+});
+
 const videoVoiceoverBodySchema = z.object({
   text: z.string().optional(),
   scriptId: z.string().min(1).max(120).optional(),
@@ -168,6 +192,7 @@ export interface ApiRouterDeps {
   ttsService: TtsGenerator;
   ttsVideoService: TtsVideoGenerator;
   videoVoiceoverService: VideoVoiceoverRenderer;
+  videoJobService: VideoJobService;
   accountService: AccountService;
   twoFactorService: TwoFactorService;
   emailVerificationService: EmailVerificationService;
@@ -187,6 +212,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
     ttsService,
     ttsVideoService,
     videoVoiceoverService,
+    videoJobService,
     accountService,
     twoFactorService,
     emailVerificationService
@@ -199,6 +225,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       '/voice/process',
       '/video/process',
       '/video/render-with-voiceover',
+      '/video/uploads/init',
+      '/video/jobs',
+      '/video/jobs/:jobId/process',
       '/tts',
       '/tts/video'
     ],
@@ -207,6 +236,32 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
   function respondIfCreditError(err: unknown, res: Response): boolean {
     if (err instanceof CreditError) {
+      res.status(err.statusCode).json({
+        error: {
+          code: err.code,
+          message: err.messageVi,
+          messageEn: err.messageEn,
+          details: err.details
+        }
+      });
+      return true;
+    }
+    return false;
+  }
+
+  function respondIfVideoJobError(err: unknown, res: Response): boolean {
+    if (err instanceof VideoJobError) {
+      res.status(err.statusCode).json({
+        error: {
+          code: err.code,
+          message: err.messageVi,
+          messageEn: err.messageEn,
+          details: err.details
+        }
+      });
+      return true;
+    }
+    if (err instanceof QuotaError) {
       res.status(err.statusCode).json({
         error: {
           code: err.code,
@@ -460,6 +515,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         creditBalance: credits.balance
       });
 
+      const videoLimits = getPlanVideoUploadLimits(
+        quota.plan,
+        videoJobService.isDirectUploadEnabled()
+      );
+
       res.status(200).json({
         user: effectiveUser,
         quota: {
@@ -468,6 +528,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           creditMonthlyAllowance: credits.monthlyAllowance
         },
         credits,
+        videoLimits,
         twoFactor,
         policies: PLAN_POLICIES,
         legal: {
@@ -1426,6 +1487,305 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
               'Không thể ghép giọng đọc AI vào video lúc này. Credit của bạn đã được hoàn lại tự động, vui lòng thử lại sau.',
             messageEn:
               'Could not merge AI voiceover into the video right now. Your credits were refunded automatically; please try again shortly.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * Phase B — Direct-to-GCS Resumable Upload Init:
+   * - Validates auth, plan file-size tier (FREE 50 MB / PRO 250 MB / UNLIMITED 500 MB),
+   *   MIME type (MP4/MOV/M4V/WebM), and optional duration ceiling
+   * - Returns a short-lived GCS Resumable Upload URL scoped to `uploads/{uid}/...`
+   *   so large videos bypass Cloud Run's 32 MiB HTTP/1.1 body limit.
+   */
+  router.post(
+    '/video/uploads/init',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = directVideoUploadInitSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Thiếu tên tệp hoặc dung lượng tệp video hợp lệ để khởi tạo tải lên.',
+            messageEn:
+              'Missing valid video fileName or fileSizeBytes to initialize upload.'
+          }
+        });
+        return;
+      }
+
+      try {
+        const result = await videoJobService.initDirectUpload(
+          user,
+          {
+            fileName: parsed.data.fileName,
+            mimeType: parsed.data.mimeType,
+            fileSizeBytes: parsed.data.fileSizeBytes,
+            durationSeconds: parsed.data.durationSeconds
+          },
+          req.header('origin') ?? undefined
+        );
+        res.status(200).json(result);
+      } catch (err: unknown) {
+        if (respondIfCreditError(err, res) || respondIfVideoJobError(err, res)) {
+          return;
+        }
+        console.error('[Toorex Backend] /video/uploads/init error:', err);
+        res.status(502).json({
+          error: {
+            code: 'STORAGE_UNAVAILABLE',
+            message:
+              'Không thể khởi tạo phiên tải video lên đám mây lúc này. Vui lòng thử lại sau.',
+            messageEn:
+              'Could not initialize cloud video upload session right now. Please try again.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * Phase B — Create Async Video Job (`script` or `voiceover`):
+   * - Validates GCS object ownership + metadata + plan size limits
+   * - Charges credits atomically (enforces 402 INSUFFICIENT_CREDITS & PRO COST_CAP_EXCEEDED)
+   * - Persists job to Firestore `video_jobs/{jobId}` with `status: 'queued'`
+   * - Returns HTTP 202 Accepted immediately with `{ jobId, status, job, credits, quota? }`.
+   */
+  router.post(
+    '/video/jobs',
+    (req: Request, res: Response, next: NextFunction) => {
+      const jobType =
+        typeof req.body?.jobType === 'string' ? req.body.jobType : 'script';
+      if (jobType === 'voiceover') {
+        next();
+        return;
+      }
+      rateLimiter.middleware()(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const parsed = createVideoJobSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Tham số tạo tác vụ xử lý video không hợp lệ (kiểm tra objectPath, ngôn ngữ, phong cách hoặc nội dung lời đọc).',
+            messageEn:
+              'Invalid video job request parameters (check objectPath, language, writing style, or voiceover text).'
+          }
+        });
+        return;
+      }
+
+      try {
+        if (parsed.data.jobType === 'voiceover') {
+          let resolvedText = (parsed.data.text ?? '').trim();
+          let resolvedLang: OutputLanguage = parsed.data.outputLanguage;
+          if (!resolvedText && parsed.data.scriptId) {
+            const script = await storage.getScript(
+              user.uid,
+              parsed.data.scriptId
+            );
+            if (!script) {
+              res.status(404).json({
+                error: {
+                  code: 'NOT_FOUND',
+                  message: 'Không tìm thấy kịch bản đã lưu để lồng tiếng.',
+                  messageEn: 'Saved script not found for voiceover.'
+                }
+              });
+              return;
+            }
+            resolvedText = script.videoScript60s;
+            resolvedLang = script.outputLanguage;
+          }
+
+          const created = await videoJobService.createVoiceoverJob(user, {
+            objectPath: parsed.data.objectPath,
+            fileName: parsed.data.fileName,
+            mimeType: parsed.data.mimeType,
+            scriptId: parsed.data.scriptId,
+            text: resolvedText,
+            outputLanguage: resolvedLang,
+            voiceGender: parsed.data.voiceGender,
+            voiceTier: parsed.data.voiceTier,
+            voiceRegion: parsed.data.voiceRegion,
+            durationSeconds: parsed.data.durationSeconds
+          });
+
+          res.status(202).json({
+            jobId: created.job.id,
+            status: created.job.status,
+            job: created.job,
+            credits: created.credits
+          });
+          return;
+        }
+
+        const created = await videoJobService.createScriptJob(user, {
+          objectPath: parsed.data.objectPath,
+          fileName: parsed.data.fileName,
+          mimeType: parsed.data.mimeType,
+          outputLanguage: parsed.data.outputLanguage,
+          writingStyle: parsed.data.writingStyle,
+          durationSeconds: parsed.data.durationSeconds
+        });
+
+        res.status(202).json({
+          jobId: created.job.id,
+          status: created.job.status,
+          job: created.job,
+          credits: created.credits,
+          quota: created.quota
+        });
+      } catch (err: unknown) {
+        if (respondIfCreditError(err, res) || respondIfVideoJobError(err, res)) {
+          return;
+        }
+        console.error('[Toorex Backend] POST /video/jobs error:', err);
+        res.status(502).json({
+          error: {
+            code: 'AI_PROCESSING_FAILED',
+            message:
+              'Không thể khởi tạo tác vụ xử lý video lúc này. Vui lòng thử lại sau.',
+            messageEn:
+              'Could not create video processing job right now. Please try again.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * Phase B — Execute Queued Async Video Job (idempotent worker trigger):
+   * - Atomically claims `queued -> processing` in Firestore transaction
+   * - Keeps Cloud Run request CPU active until `completed` or `failed`
+   * - Automatically refunds credits (`refund_ai_error`) and cleans `/tmp` on any failure.
+   */
+  router.post(
+    '/video/jobs/:jobId/process',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const jobId = String(req.params.jobId || '').trim();
+      if (!jobId) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Thiếu mã tác vụ video (jobId).',
+            messageEn: 'Missing video jobId.'
+          }
+        });
+        return;
+      }
+
+      try {
+        const result = await videoJobService.processJob(jobId, user);
+        res.status(200).json({
+          jobId: result.job.id,
+          status: result.job.status,
+          job: result.job,
+          credits: result.credits,
+          alreadyHandled: result.alreadyHandled
+        });
+      } catch (err: unknown) {
+        if (respondIfCreditError(err, res) || respondIfVideoJobError(err, res)) {
+          return;
+        }
+        console.error('[Toorex Backend] POST /video/jobs/:jobId/process error:', err);
+        res.status(502).json({
+          error: {
+            code: 'AI_PROCESSING_FAILED',
+            message: 'Không thể xử lý tác vụ video lúc này.',
+            messageEn: 'Failed to process video job.'
+          }
+        });
+      }
+    })
+  );
+
+  /**
+   * Phase B — Poll Async Video Job Status:
+   * Returns current Firestore `video_jobs/{jobId}` state, progress %, resultScript (when completed),
+   * download readiness, or localized error + refund flag (when failed).
+   */
+  router.get(
+    '/video/jobs/:jobId',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const jobId = String(req.params.jobId || '').trim();
+      try {
+        const [job, credits] = await Promise.all([
+          videoJobService.getJobForUser(jobId, user.uid),
+          creditService.getCreditSnapshot(user)
+        ]);
+        res.status(200).json({ job, credits });
+      } catch (err: unknown) {
+        if (respondIfVideoJobError(err, res)) {
+          return;
+        }
+        throw err;
+      }
+    })
+  );
+
+  /**
+   * Phase B — Stream Finished Dubbed MP4 from GCS:
+   * Streams `outputs/{uid}/{jobId}.mp4` directly to the authenticated owner without buffering in RAM.
+   */
+  router.get(
+    '/video/jobs/:jobId/download',
+    asyncHandler(async (req: Request, res: Response) => {
+      const user = req.authUser!;
+      const jobId = String(req.params.jobId || '').trim();
+      try {
+        const { job, fileName, streamResult } =
+          await videoJobService.openJobDownloadForUser(jobId, user.uid);
+
+        res.status(200);
+        res.setHeader('Content-Type', streamResult.contentType || 'video/mp4');
+        if (
+          typeof streamResult.contentLength === 'number' &&
+          streamResult.contentLength > 0
+        ) {
+          res.setHeader('Content-Length', String(streamResult.contentLength));
+        }
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${fileName}"`
+        );
+        res.setHeader('Cache-Control', 'no-store');
+        if (job.ttsVoiceName) {
+          res.setHeader('X-TTS-Voice', job.ttsVoiceName);
+        }
+        if (job.ttsCacheStatus) {
+          res.setHeader('X-TTS-Cache', job.ttsCacheStatus);
+        }
+
+        await new Promise<void>((resolve, reject) => {
+          streamResult.stream.on('error', reject);
+          res.on('finish', resolve);
+          res.on('close', resolve);
+          streamResult.stream.pipe(res);
+        });
+      } catch (err: unknown) {
+        if (res.headersSent) {
+          res.end();
+          return;
+        }
+        if (respondIfVideoJobError(err, res)) {
+          return;
+        }
+        console.error('[Toorex Backend] GET /video/jobs/:jobId/download error:', err);
+        res.status(502).json({
+          error: {
+            code: 'STORAGE_UNAVAILABLE',
+            message: 'Không thể tải tệp video đã hoàn tất lúc này.',
+            messageEn: 'Could not download completed video right now.'
           }
         });
       }

@@ -48,7 +48,8 @@ export interface ProcessImageInput {
 }
 
 export interface ProcessVideoInput {
-  videoBuffer: Buffer;
+  videoBuffer?: Buffer;
+  gcsUri?: string;
   mimeType: string;
   fileName?: string;
   outputLanguage: OutputLanguage;
@@ -492,7 +493,9 @@ export class GeminiFlashService implements GeminiGenerator {
 
   private async callStructuredModel(
     parts: Array<
-      { text: string } | { inlineData: { mimeType: string; data: string } }
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+      | { fileData: { fileUri: string; mimeType: string } }
     >
   ): Promise<AiGenerationResult> {
     if (!this.client) {
@@ -542,7 +545,9 @@ export class GeminiFlashService implements GeminiGenerator {
 
   private async runStructuredGeneration(
     parts: Array<
-      { text: string } | { inlineData: { mimeType: string; data: string } }
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+      | { fileData: { fileUri: string; mimeType: string } }
     >,
     outputLanguage: OutputLanguage,
     writingStyle: WritingStyle = DEFAULT_WRITING_STYLE
@@ -814,7 +819,9 @@ export class GeminiFlashService implements GeminiGenerator {
   async generateFromVideo(
     input: ProcessVideoInput
   ): Promise<AiGenerationResult> {
-    if (!input.videoBuffer || input.videoBuffer.length === 0) {
+    const hasBuffer = Boolean(input.videoBuffer && input.videoBuffer.length > 0);
+    const hasGcsUri = Boolean(input.gcsUri && input.gcsUri.startsWith('gs://'));
+    if (!hasBuffer && !hasGcsUri) {
       throw new Error('No video content provided for Gemini processing.');
     }
     const writingStyle = resolveWritingStyle(input.writingStyle);
@@ -858,34 +865,49 @@ export class GeminiFlashService implements GeminiGenerator {
     }
 
     const normalizedMime = this.normalizeVideoMimeType(input.mimeType);
-    let mediaBuffer = input.videoBuffer;
-    let mediaMime = normalizedMime;
-
-    if (mediaBuffer.length > MAX_VIDEO_INLINE_BYTES) {
-      const compacted = await this.extractCompactMediaForLargeVideo(
-        mediaBuffer,
-        normalizedMime
-      );
-      mediaBuffer = compacted.buffer;
-      mediaMime = compacted.mimeType;
-    }
-
     const prompt = this.buildPrompt(
       input.outputLanguage,
       'video',
       writingStyle,
       input.durationSeconds
     );
-    let result = await this.runStructuredGeneration(
-      [
-        { text: prompt },
-        {
-          inlineData: {
-            mimeType: mediaMime,
-            data: mediaBuffer.toString('base64')
+
+    const mediaPart:
+      | { inlineData: { mimeType: string; data: string } }
+      | { fileData: { fileUri: string; mimeType: string } } =
+      hasGcsUri && this.config.useVertexAi && input.gcsUri
+        ? {
+            fileData: {
+              fileUri: input.gcsUri,
+              mimeType: normalizedMime
+            }
           }
-        }
-      ],
+        : await (async () => {
+            if (!input.videoBuffer || input.videoBuffer.length === 0) {
+              throw new Error(
+                'Direct GCS video processing requires Vertex AI mode.'
+              );
+            }
+            let mediaBuffer = input.videoBuffer;
+            let mediaMime = normalizedMime;
+            if (mediaBuffer.length > MAX_VIDEO_INLINE_BYTES) {
+              const compacted = await this.extractCompactMediaForLargeVideo(
+                mediaBuffer,
+                normalizedMime
+              );
+              mediaBuffer = compacted.buffer;
+              mediaMime = compacted.mimeType;
+            }
+            return {
+              inlineData: {
+                mimeType: mediaMime,
+                data: mediaBuffer.toString('base64')
+              }
+            };
+          })();
+
+    let result = await this.runStructuredGeneration(
+      [{ text: prompt }, mediaPart],
       input.outputLanguage,
       writingStyle
     );
