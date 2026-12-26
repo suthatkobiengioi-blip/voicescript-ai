@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title
+      data-vi="Toorex Web — Tạo kịch bản video ngắn &amp; giọng đọc AI"
+      data-en="Toorex Web — Short-Form Video Scripts &amp; AI Voiceover"
+    >
+      Toorex Web — Tạo kịch bản video ngắn &amp; giọng đọc AI
+    </title>
+    <meta
+      name="description"
+      content="Sử dụng Toorex trực tiếp trên trình duyệt: chuyển Ghi âm, Văn bản, Hình ảnh và Video (tối đa 25 MB) thành kịch bản video ngắn, bài đăng mạng xã hội và video lồng tiếng AI."
+      data-vi="Sử dụng Toorex trực tiếp trên trình duyệt: chuyển Ghi âm, Văn bản, Hình ảnh và Video (tối đa 25 MB) thành kịch bản video ngắn, bài đăng mạng xã hội và video lồng tiếng AI."
+      data-en="Use Toorex directly in your browser: turn Voice, Text, Images, and Video (up to 25 MB) into short-form scripts, social posts, and AI voiceover MP4s."
+    />
+    <meta property="og:title" content="Toorex Web App" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/assets/toorex-logo.png" />
+    <link rel="icon" type="image/png" href="/assets/toorex-logo.png" />
+    <link rel="apple-touch-icon" href="/assets/toorex-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="stylesheet" href="/assets/app-client.css?v=1" />
+  </head>
+  <body class="webapp-body" data-auth-step="login">
+    <!-- TOP BAR (1 ROW) -->
+    <header class="site-header webapp-header">
+      <div class="container webapp-header-inner">
+        <a href="/" class="brand-link" aria-label="Toorex Home">
+          <img
+            src="/assets/toorex-logo.png"
+            alt="Toorex origami penguin logo"
+            class="brand-logo"
+            width="34"
+            height="34"
+          />
+          <span class="wordmark" aria-label="Toorex">
+            <span class="wm-1">To</span><span class="wm-2">or</span><span class="wm-3">ex</span>
+          </span>
+        </a>
+
+        <nav id="webapp-nav" class="webapp-nav" aria-label="App Navigation" hidden aria-hidden="true">
+          <button
+            type="button"
+            class="webapp-nav-btn is-active"
+            data-app-tab="home"
+            aria-current="page"
+            data-vi="Trang chủ"
+            data-en="Home"
+          >
+            Trang chủ
+          </button>
+          <button
+            type="button"
+            class="webapp-nav-btn"
+            data-app-tab="history"
+            data-vi="Lịch sử"
+            data-en="History"
+          >
+            Lịch sử
+          </button>
+          <button
+            type="button"
+            class="webapp-nav-btn"
+            data-app-tab="settings"
+            data-vi="Cài đặt"
+            data-en="Settings"
+          >
+            Cài đặt
+          </button>
+        </nav>
+
+        <div class="webapp-header-actions">
+          <div class="lang-switch" role="group" aria-label="Language Switcher">
+            <button type="button" class="lang-btn is-active" data-set-lang="vi" aria-pressed="true">VI</button>
+            <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+          </div>
+
+          <span id="header-plan-badge" class="plan-pill" hidden aria-hidden="true">FREE</span>
+
+          <button
+            type="button"
+            id="header-user-btn"
+            class="header-user-chip"
+            hidden
+            aria-hidden="true"
+            title="Settings"
+          >
+            <span id="header-avatar-initial" class="avatar-circle">T</span>
+            <span id="header-user-email" class="header-user-email"></span>
+          </button>
+
+          <button
+            type="button"
+            id="header-signout-btn"
+            class="btn-outline btn-xs"
+            hidden
+            aria-hidden="true"
+            data-vi="Đăng xuất"
+            data-en="Sign Out"
+          >
+            Đăng xuất
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Tab Bar (shown on narrow screens when authenticated) -->
+      <nav id="webapp-mobile-nav" class="webapp-mobile-nav" aria-label="Mobile Navigation" hidden aria-hidden="true">
+        <button type="button" class="webapp-nav-btn is-active" data-app-tab="home" data-vi="Trang chủ" data-en="Home">Trang chủ</button>
+        <button type="button" class="webapp-nav-btn" data-app-tab="history" data-vi="Lịch sử" data-en="History">Lịch sử</button>
+        <button type="button" class="webapp-nav-btn" data-app-tab="settings" data-vi="Cài đặt" data-en="Settings">Cài đặt</button>
+      </nav>
+    </header>
+
+    <!-- =================================================================== -->
+    <!-- AUTHENTICATION VIEW (STRICT 1-STEP-AT-A-TIME STATE MACHINE)         -->
+    <!-- =================================================================== -->
+    <main id="auth-view" class="auth-shell">
+      <section class="auth-card" aria-label="Toorex Sign In">
+        <div class="auth-brand">
+          <img
+            src="/assets/toorex-logo.png"
+            alt="Toorex origami penguin logo"
+            class="auth-logo"
+            width="64"
+            height="64"
+          />
+          <div class="auth-wordmark" aria-label="Toorex">
+            <span class="wm-1">To</span><span class="wm-2">or</span><span class="wm-3">ex</span>
+          </div>
+          <p
+            id="auth-subtitle"
+            class="auth-sub"
+            data-vi="Đăng nhập để tạo kịch bản video ngắn, bài đăng và giọng đọc AI trên web."
+            data-en="Sign in to create short-form video scripts, social posts, and AI voiceovers on the web."
+          >
+            Đăng nhập để tạo kịch bản video ngắn, bài đăng và giọng đọc AI trên web.
+          </p>
+        </div>
+
+        <div id="auth-alert" class="alert-banner alert-error" role="alert" hidden aria-hidden="true"></div>
+        <div id="auth-info" class="alert-banner alert-info" role="status" hidden aria-hidden="true"></div>
+
+        <!-- STEP 1: SIGN IN (login) -->
+        <form id="auth-login-form" class="app-form" data-auth-step="login">
+          <div class="field-group">
+            <label for="login-email" class="field-label" data-vi="Email" data-en="Email">Email</label>
+            <input
+              id="login-email"
+              type="email"
+              class="text-input"
+              required
+              autocomplete="username"
+              placeholder="name@example.com"
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="login-password" class="field-label" data-vi="Mật khẩu" data-en="Password">Mật khẩu</label>
+            <div class="input-wrap">
+              <input
+                id="login-password"
+                type="password"
+                class="text-input input-has-action"
+                required
+                autocomplete="current-password"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                class="pw-toggle-btn"
+                data-toggle-pw="login-password"
+                data-vi="Hiện"
+                data-en="Show"
+              >
+                Hiện
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            id="login-submit-btn"
+            class="btn-primary btn-full"
+            data-vi="Đăng nhập"
+            data-en="Sign In"
+          >
+            Đăng nhập
+          </button>
+
+          <div class="auth-switch-row">
+            <span data-vi="Chưa có tài khoản?" data-en="New to Toorex?">Chưa có tài khoản?</span>
+            <button
+              type="button"
+              id="goto-register-btn"
+              class="link-btn"
+              data-vi="Đăng ký ngay"
+              data-en="Sign up"
+            >
+              Đăng ký ngay
+            </button>
+          </div>
+        </form>
+
+        <!-- STEP 2: SIGN UP (register) -->
+        <form id="auth-register-form" class="app-form" data-auth-step="register" hidden aria-hidden="true">
+          <div class="field-group">
+            <label for="register-name" class="field-label" data-vi="Tên hiển thị (tùy chọn)" data-en="Display Name (optional)">
+              Tên hiển thị (tùy chọn)
+            </label>
+            <input
+              id="register-name"
+              type="text"
+              class="text-input"
+              maxlength="80"
+              autocomplete="name"
+              placeholder="Alex Nguyen"
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="register-email" class="field-label" data-vi="Email" data-en="Email">Email</label>
+            <input
+              id="register-email"
+              type="email"
+              class="text-input"
+              required
+              autocomplete="email"
+              placeholder="name@example.com"
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="register-password" class="field-label" data-vi="Mật khẩu (tối thiểu 8 ký tự)" data-en="Password (at least 8 characters)">
+              Mật khẩu (tối thiểu 8 ký tự)
+            </label>
+            <div class="input-wrap">
+              <input
+                id="register-password"
+                type="password"
+                class="text-input input-has-action"
+                required
+                minlength="8"
+                autocomplete="new-password"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                class="pw-toggle-btn"
+                data-toggle-pw="register-password"
+                data-vi="Hiện"
+                data-en="Show"
+              >
+                Hiện
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="register-confirm" class="field-label" data-vi="Xác nhận mật khẩu" data-en="Confirm Password">
+              Xác nhận mật khẩu
+            </label>
+            <input
+              id="register-confirm"
+              type="password"
+              class="text-input"
+              required
+              minlength="8"
+              autocomplete="new-password"
+              placeholder="••••••••"
+            />
+          </div>
+
+          <button
+            type="submit"
+            id="register-submit-btn"
+            class="btn-primary btn-full"
+            data-vi="Tạo tài khoản &amp; Gửi mã xác minh"
+            data-en="Create Account &amp; Send Code"
+          >
+            Tạo tài khoản &amp; Gửi mã xác minh
+          </button>
+
+          <div class="auth-switch-row">
+            <span data-vi="Đã có tài khoản?" data-en="Already have an account?">Đã có tài khoản?</span>
+            <button
+              type="button"
+              id="goto-login-btn"
+              class="link-btn"
+              data-vi="Quay lại Đăng nhập"
+              data-en="Back to Sign In"
+            >
+              Quay lại Đăng nhập
+            </button>
+          </div>
+        </form>
+
+        <!-- STEP 3: EMAIL 6-DIGIT OTP VERIFICATION (email_otp) -->
+        <form id="auth-otp-form" class="app-form" data-auth-step="email_otp" hidden aria-hidden="true">
+          <div id="otp-hint-banner" class="alert-banner alert-info" role="status" hidden aria-hidden="true"></div>
+
+          <div class="field-group">
+            <label for="otp-code-input" class="field-label" data-vi="Mã xác minh Email (6 số)" data-en="6-Digit Email Verification Code">
+              Mã xác minh Email (6 số)
+            </label>
+            <input
+              id="otp-code-input"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              class="text-input otp-input"
+              required
+              autocomplete="one-time-code"
+              placeholder="123456"
+            />
+          </div>
+
+          <button
+            type="submit"
+            id="otp-submit-btn"
+            class="btn-primary btn-full"
+            data-vi="Xác minh Email &amp; Tiếp tục"
+            data-en="Verify Email &amp; Continue"
+          >
+            Xác minh Email &amp; Tiếp tục
+          </button>
+
+          <div class="auth-inline-actions">
+            <button
+              type="button"
+              id="otp-resend-btn"
+              class="btn-outline btn-sm"
+              data-vi="Gửi lại mã"
+              data-en="Resend Code"
+            >
+              Gửi lại mã
+            </button>
+            <button
+              type="button"
+              id="otp-back-btn"
+              class="btn-outline btn-sm"
+              data-vi="Đổi email"
+              data-en="Change Email"
+            >
+              Đổi email
+            </button>
+          </div>
+        </form>
+
+        <!-- STEP 4: TOTP 2FA / RECOVERY CODE CHALLENGE (totp_2fa) -->
+        <form id="auth-2fa-form" class="app-form" data-auth-step="totp_2fa" hidden aria-hidden="true">
+          <div
+            class="alert-banner alert-info"
+            data-vi="Tài khoản đã bật 2FA. Nhập mã TOTP 6 số từ ứng dụng xác thực hoặc 1 Mã khôi phục (XXXX-XXXX)."
+            data-en="2FA is enabled on this account. Enter your 6-digit TOTP code or a one-time Recovery Code (XXXX-XXXX)."
+          >
+            Tài khoản đã bật 2FA. Nhập mã TOTP 6 số từ ứng dụng xác thực hoặc 1 Mã khôi phục (XXXX-XXXX).
+          </div>
+
+          <div class="field-group">
+            <label for="twofa-code-input" class="field-label" data-vi="Mã TOTP 6 số / Mã khôi phục" data-en="6-Digit TOTP / Recovery Code">
+              Mã TOTP 6 số / Mã khôi phục
+            </label>
+            <input
+              id="twofa-code-input"
+              type="text"
+              class="text-input otp-input"
+              required
+              autocomplete="one-time-code"
+              placeholder="123456"
+            />
+          </div>
+
+          <button
+            type="submit"
+            id="twofa-submit-btn"
+            class="btn-primary btn-full"
+            data-vi="Xác thực 2FA &amp; Vào Toorex"
+            data-en="Verify 2FA &amp; Enter Toorex"
+          >
+            Xác thực 2FA &amp; Vào Toorex
+          </button>
+
+          <button
+            type="button"
+            id="twofa-back-btn"
+            class="btn-outline btn-full"
+            data-vi="Đổi tài khoản"
+            data-en="Switch Account"
+          >
+            Đổi tài khoản
+          </button>
+        </form>
+
+        <div class="auth-legal-footer">
+          <a href="/privacy" data-vi="Chính sách bảo mật" data-en="Privacy Policy">Chính sách bảo mật</a>
+          <span>•</span>
+          <a href="/terms" data-vi="Điều khoản sử dụng" data-en="Terms of Use">Điều khoản sử dụng</a>
+          <span>•</span>
+          <a href="/support" data-vi="Hỗ trợ" data-en="Support">Hỗ trợ</a>
+        </div>
+      </section>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- MAIN AUTHENTICATED WORKSPACE                                        -->
+    <!-- =================================================================== -->
+    <main id="app-workspace" class="workspace-shell" data-auth-step="authenticated" hidden aria-hidden="true">
+      <div class="container workspace-stack">
+        <div id="global-toast" class="alert-banner alert-success" role="status" hidden aria-hidden="true"></div>
+        <div id="global-error" class="alert-banner alert-error" role="alert" hidden aria-hidden="true"></div>
+
+        <!-- =============================================================== -->
+        <!-- TAB 1: HOME (4 INPUT MODES + 2x3 STYLES + RESULT VIEW)          -->
+        <!-- =============================================================== -->
+        <section id="tab-home" class="tab-section">
+          <!-- Free Plan Quota Strip (hidden for PRO / UNLIMITED) -->
+          <div id="home-quota-banner" class="quota-strip" hidden aria-hidden="true">
+            <div class="quota-strip-left">
+              <span class="quota-strip-title" id="home-quota-title">FREE</span>
+              <span class="quota-strip-meta" id="home-quota-meta"></span>
+            </div>
+            <div class="quota-bar-track">
+              <div id="home-quota-bar" class="quota-bar-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="studio-grid">
+            <!-- LEFT COLUMN: INPUT COMPOSER -->
+            <div class="surface-card composer-card">
+              <!-- 4 Input Mode Segmented Control -->
+              <div class="mode-segmented" role="tablist" aria-label="Input Modes">
+                <button type="button" class="mode-tab is-active" role="tab" aria-selected="true" data-input-mode="audio" data-vi="Ghi âm" data-en="Audio">
+                  Ghi âm
+                </button>
+                <button type="button" class="mode-tab" role="tab" aria-selected="false" data-input-mode="text" data-vi="Văn bản" data-en="Text">
+                  Văn bản
+                </button>
+                <button type="button" class="mode-tab" role="tab" aria-selected="false" data-input-mode="image" data-vi="Hình ảnh" data-en="Image">
+                  Hình ảnh
+                </button>
+                <button type="button" class="mode-tab" role="tab" aria-selected="false" data-input-mode="video" data-vi="Video" data-en="Video">
+                  Video
+                </button>
+              </div>
+
+              <!-- Output Language + Writing Style (2x3 Grid) -->
+              <div class="composer-controls">
+                <div class="control-row">
+                  <span class="control-label" data-vi="Ngôn ngữ đầu ra" data-en="Output Language">Ngôn ngữ đầu ra</span>
+                  <div class="pill-group" role="group" aria-label="Output Language">
+                    <button type="button" class="choice-pill is-active" data-output-lang="vi" data-vi="Tiếng Việt" data-en="Vietnamese">Tiếng Việt</button>
+                    <button type="button" class="choice-pill" data-output-lang="en">English</button>
+                  </div>
+                </div>
+
+                <div class="control-block">
+                  <span class="control-label" data-vi="Phong cách viết" data-en="Writing Style">Phong cách viết</span>
+                  <div class="style-grid-2x3" role="radiogroup" aria-label="Writing Style">
+                    <button type="button" class="style-chip is-active" data-writing-style="natural" data-vi="Tự nhiên" data-en="Natural">Tự nhiên</button>
+                    <button type="button" class="style-chip" data-writing-style="professional" data-vi="Chuyên gia" data-en="Professional">Chuyên gia</button>
+                    <button type="button" class="style-chip" data-writing-style="humorous" data-vi="Hài hước" data-en="Humorous">Hài hước</button>
+                    <button type="button" class="style-chip" data-writing-style="inspiring" data-vi="Truyền cảm hứng" data-en="Inspiring">Truyền cảm hứng</button>
+                    <button type="button" class="style-chip" data-writing-style="storytelling" data-vi="Kể chuyện" data-en="Storytelling">Kể chuyện</button>
+                    <button type="button" class="style-chip" data-writing-style="soft_sell" data-vi="Bán hàng tinh tế" data-en="Soft-sell">Bán hàng tinh tế</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- MODE PANEL 1: AUDIO (MediaRecorder + File Upload) -->
+              <div id="mode-panel-audio" class="mode-panel">
+                <div class="recorder-stage">
+                  <div id="rec-timer" class="rec-timer">00:00</div>
+                  <div id="rec-max-hint" class="rec-max-hint"></div>
+
+                  <button type="button" id="rec-toggle-btn" class="mic-circle-btn" aria-label="Record Audio">
+                    <span id="rec-mic-icon" class="mic-icon-dot"></span>
+                  </button>
+
+                  <p id="rec-status-text" class="rec-status-text" data-vi="Nhấn nút đỏ để bắt đầu ghi âm trực tiếp" data-en="Tap the red button to start recording">
+                    Nhấn nút đỏ để bắt đầu ghi âm trực tiếp
+                  </p>
+                </div>
+
+                <div id="audio-preview-card" class="media-selected-card" hidden aria-hidden="true">
+                  <div class="media-file-row">
+                    <div>
+                      <div id="audio-file-name" class="media-file-name"></div>
+                      <div id="audio-file-meta" class="media-file-meta"></div>
+                    </div>
+                    <button type="button" id="audio-clear-btn" class="btn-outline btn-xs" data-vi="Xóa" data-en="Clear">Xóa</button>
+                  </div>
+                  <audio id="audio-input-preview" class="inline-audio" controls></audio>
+                </div>
+
+                <div class="or-divider">
+                  <span data-vi="hoặc tải tệp âm thanh từ máy tính (≤ 10 MB)" data-en="or upload an audio file (≤ 10 MB)">
+                    hoặc tải tệp âm thanh từ máy tính (≤ 10 MB)
+                  </span>
+                </div>
+
+                <div id="audio-dropzone" class="dropzone-box">
+                  <input id="audio-file-input" type="file" accept="audio/*,.m4a,.mp3,.wav,.webm,.ogg,.aac" hidden />
+                  <button type="button" id="audio-pick-btn" class="btn-outline btn-sm" data-vi="Chọn tệp âm thanh" data-en="Choose Audio File">
+                    Chọn tệp âm thanh
+                  </button>
+                  <span class="dropzone-hint" data-vi="Hỗ trợ MP3, M4A, WAV, WebM, OGG" data-en="Supports MP3, M4A, WAV, WebM, OGG">
+                    Hỗ trợ MP3, M4A, WAV, WebM, OGG
+                  </span>
+                </div>
+
+                <button type="button" id="audio-generate-btn" class="btn-primary btn-full" disabled data-vi="Tạo kịch bản từ âm thanh" data-en="Generate Script from Audio">
+                  Tạo kịch bản từ âm thanh
+                </button>
+              </div>
+
+              <!-- MODE PANEL 2: TEXT -->
+              <div id="mode-panel-text" class="mode-panel" hidden aria-hidden="true">
+                <div class="field-group">
+                  <label for="text-source-input" class="field-label" data-vi="Nhập hoặc dán ghi chú / ý tưởng của bạn" data-en="Type or paste your notes / raw idea">
+                    Nhập hoặc dán ghi chú / ý tưởng của bạn
+                  </label>
+                  <textarea
+                    id="text-source-input"
+                    class="text-area-input"
+                    rows="7"
+                    maxlength="8000"
+                    placeholder="Ví dụ: 3 thói quen giúp tôi giữ năng lượng mỗi sáng..."
+                    data-placeholder-vi="Ví dụ: 3 thói quen giúp tôi giữ năng lượng mỗi sáng mà không cần uống quá nhiều cà phê..."
+                    data-placeholder-en="Example: 3 morning habits that keep my energy steady without drinking too much coffee..."
+                  ></textarea>
+                  <div class="char-counter-row">
+                    <span class="char-hint" data-vi="Tối thiểu 3 ký tự, tối đa 8.000 ký tự" data-en="Min 3 chars, max 8,000 chars">
+                      Tối thiểu 3 ký tự, tối đa 8.000 ký tự
+                    </span>
+                    <span id="text-char-count" class="char-count">0 / 8000</span>
+                  </div>
+                </div>
+
+                <button type="button" id="text-generate-btn" class="btn-primary btn-full" data-vi="Tạo kịch bản từ văn bản" data-en="Generate Script from Text">
+                  Tạo kịch bản từ văn bản
+                </button>
+              </div>
+
+              <!-- MODE PANEL 3: IMAGE (OCR) -->
+              <div id="mode-panel-image" class="mode-panel" hidden aria-hidden="true">
+                <div id="image-dropzone" class="dropzone-box dropzone-large">
+                  <input id="image-file-input" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+                  <p class="dropzone-title" data-vi="Kéo thả hình ảnh vào đây hoặc chọn từ máy" data-en="Drag &amp; drop an image here or browse">
+                    Kéo thả hình ảnh vào đây hoặc chọn từ máy
+                  </p>
+                  <span class="dropzone-hint" data-vi="JPG, PNG hoặc WebP • Tối đa 5 MB" data-en="JPG, PNG, or WebP • Max 5 MB">
+                    JPG, PNG hoặc WebP • Tối đa 5 MB
+                  </span>
+                  <button type="button" id="image-pick-btn" class="btn-outline btn-sm" data-vi="Chọn hình ảnh" data-en="Choose Image">
+                    Chọn hình ảnh
+                  </button>
+                </div>
+
+                <div id="image-preview-card" class="media-selected-card" hidden aria-hidden="true">
+                  <img id="image-preview-thumb" class="image-thumb-preview" alt="Selected image preview" />
+                  <div class="media-file-row">
+                    <div>
+                      <div id="image-file-name" class="media-file-name"></div>
+                      <div id="image-file-meta" class="media-file-meta"></div>
+                    </div>
+                    <button type="button" id="image-clear-btn" class="btn-outline btn-xs" data-vi="Đổi ảnh" data-en="Change">Đổi ảnh</button>
+                  </div>
+                </div>
+
+                <button type="button" id="image-generate-btn" class="btn-primary btn-full" disabled data-vi="Đọc ảnh &amp; Tạo kịch bản" data-en="Scan Image &amp; Generate Script">
+                  Đọc ảnh &amp; Tạo kịch bản
+                </button>
+              </div>
+
+              <!-- MODE PANEL 4: VIDEO -->
+              <div id="mode-panel-video" class="mode-panel" hidden aria-hidden="true">
+                <div id="video-dropzone" class="dropzone-box dropzone-large">
+                  <input id="video-file-input" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm" hidden />
+                  <p class="dropzone-title" data-vi="Kéo thả video vào đây hoặc chọn từ máy tính" data-en="Drag &amp; drop a video here or browse">
+                    Kéo thả video vào đây hoặc chọn từ máy tính
+                  </p>
+                  <span class="dropzone-hint" data-vi="MP4, MOV, M4V hoặc WebM • Tối đa 25 MB • Tự căn số từ theo thời lượng thật" data-en="MP4, MOV, M4V, or WebM • Max 25 MB • Auto-synced to actual clip duration">
+                    MP4, MOV, M4V hoặc WebM • Tối đa 25 MB • Tự căn số từ theo thời lượng thật
+                  </span>
+                  <button type="button" id="video-pick-btn" class="btn-outline btn-sm" data-vi="Chọn tệp video" data-en="Choose Video">
+                    Chọn tệp video
+                  </button>
+                </div>
+
+                <div id="video-preview-card" class="media-selected-card" hidden aria-hidden="true">
+                  <video id="video-preview-el" class="video-thumb-preview" controls muted playsinline></video>
+                  <div class="media-file-row">
+                    <div>
+                      <div id="video-file-name" class="media-file-name"></div>
+                      <div id="video-file-meta" class="media-file-meta"></div>
+                    </div>
+                    <button type="button" id="video-clear-btn" class="btn-outline btn-xs" data-vi="Đổi video" data-en="Change">Đổi video</button>
+                  </div>
+                </div>
+
+                <button type="button" id="video-generate-btn" class="btn-primary btn-full" disabled data-vi="Phân tích Video &amp; Tạo kịch bản" data-en="Analyze Video &amp; Generate Script">
+                  Phân tích Video &amp; Tạo kịch bản
+                </button>
+              </div>
+
+              <!-- PROCESSING PROGRESS BAR -->
+              <div id="processing-box" class="processing-box" hidden aria-hidden="true">
+                <div class="processing-head">
+                  <span id="processing-label" data-vi="Đang tạo nội dung..." data-en="Creating your content...">Đang tạo nội dung...</span>
+                  <strong id="processing-pct">0%</strong>
+                </div>
+                <div class="progress-track">
+                  <div id="processing-bar" class="progress-fill" style="width: 0%"></div>
+                </div>
+                <p class="processing-sub" data-vi="Vui lòng chờ trong giây lát, hệ thống đang xử lý kịch bản &amp; bài đăng." data-en="Please wait a moment while we craft your script and social post.">
+                  Vui lòng chờ trong giây lát, hệ thống đang xử lý kịch bản &amp; bài đăng.
+                </p>
+              </div>
+            </div>
+
+            <!-- RIGHT COLUMN: RESULT & VOICEOVER STUDIO -->
+            <div class="surface-card result-card">
+              <div id="result-empty-state" class="result-empty">
+                <img src="/assets/toorex-logo.png" alt="Toorex" width="52" height="52" class="result-empty-logo" />
+                <h2 data-vi="Kết quả sẽ hiển thị tại đây" data-en="Your script will appear here">
+                  Kết quả sẽ hiển thị tại đây
+                </h2>
+                <p
+                  data-vi="Chọn 1 trong 4 chế độ bên trái (Ghi âm, Văn bản, Hình ảnh hoặc Video) để tạo kịch bản 3 phần, bài đăng 2 đoạn, nghe giọng đọc AI và ghép voiceover MP4."
+                  data-en="Pick any of the 4 input modes on the left (Audio, Text, Image, or Video) to generate a 3-part script, 2-paragraph social post, AI audio, and dubbed MP4 video."
+                >
+                  Chọn 1 trong 4 chế độ bên trái (Ghi âm, Văn bản, Hình ảnh hoặc Video) để tạo kịch bản 3 phần, bài đăng 2 đoạn, nghe giọng đọc AI và ghép voiceover MP4.
+                </p>
+              </div>
+
+              <div id="result-content-wrap" class="result-content" hidden aria-hidden="true">
+                <div class="result-header">
+                  <div>
+                    <h2 data-vi="Kết quả vừa tạo" data-en="Generated Result">Kết quả vừa tạo</h2>
+                    <div id="result-meta-badges" class="badge-row"></div>
+                  </div>
+                </div>
+
+                <!-- Voice Selector (PRO regional studio voices vs FREE standard) -->
+                <div id="result-voice-picker" class="voice-picker-box"></div>
+
+                <!-- Section 1: Video Script -->
+                <div class="output-block">
+                  <div class="output-block-head">
+                    <h3 data-vi="1. Kịch bản Video ngắn (Có Hook)" data-en="1. Short Video Script (With Hook)">
+                      1. Kịch bản Video ngắn (Có Hook)
+                    </h3>
+                  </div>
+
+                  <div id="result-script-sections" class="script-sections-stack"></div>
+
+                  <!-- Inline Audio Player (shown when listening) -->
+                  <div id="result-audio-player-wrap" class="audio-player-bar" hidden aria-hidden="true">
+                    <span id="result-audio-caption" class="audio-player-caption"></span>
+                    <audio id="result-audio-el" class="inline-audio" controls></audio>
+                  </div>
+
+                  <!-- Video Render Status -->
+                  <div id="result-video-render-status" class="alert-banner alert-info" role="status" hidden aria-hidden="true"></div>
+
+                  <!-- 2x2 Action Grid -->
+                  <div id="result-script-actions" class="action-grid-2x2">
+                    <button type="button" id="res-copy-script-btn" class="action-btn action-btn-secondary" data-vi="Copy kịch bản" data-en="Copy Script">
+                      Copy kịch bản
+                    </button>
+                    <button type="button" id="res-listen-script-btn" class="action-btn action-btn-primary" data-vi="Nghe Audio" data-en="Listen Audio">
+                      Nghe Audio
+                    </button>
+                    <button type="button" id="res-create-video-btn" class="action-btn action-btn-amber" hidden aria-hidden="true" data-vi="Tạo Video" data-en="Create Video">
+                      Tạo Video
+                    </button>
+                    <button type="button" id="res-download-audio-btn" class="action-btn action-btn-outline" data-vi="Tải Audio" data-en="Download Audio">
+                      Tải Audio
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Section 2: Social Media Post -->
+                <div class="output-block">
+                  <div class="output-block-head">
+                    <h3 data-vi="2. Bài đăng mạng xã hội" data-en="2. Social Media Post">
+                      2. Bài đăng mạng xã hội
+                    </h3>
+                  </div>
+
+                  <div id="result-social-paragraphs" class="social-paragraphs"></div>
+
+                  <div id="result-social-audio-wrap" class="audio-player-bar" hidden aria-hidden="true">
+                    <span id="result-social-audio-caption" class="audio-player-caption"></span>
+                    <audio id="result-social-audio-el" class="inline-audio" controls></audio>
+                  </div>
+
+                  <div class="action-grid-3">
+                    <button type="button" id="res-copy-social-btn" class="action-btn action-btn-secondary" data-vi="Copy bài đăng" data-en="Copy Post">
+                      Copy bài đăng
+                    </button>
+                    <button type="button" id="res-listen-social-btn" class="action-btn action-btn-primary" data-vi="Nghe Audio" data-en="Listen Audio">
+                      Nghe Audio
+                    </button>
+                    <button type="button" id="res-download-social-audio-btn" class="action-btn action-btn-outline" data-vi="Tải Audio" data-en="Download Audio">
+                      Tải Audio
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- TAB 2: HISTORY (MASTER-DETAIL + GROUPING + SEARCH + FILTER)     -->
+        <!-- =============================================================== -->
+        <section id="tab-history" class="tab-section" hidden aria-hidden="true">
+          <div class="surface-card history-toolbar-card">
+            <div class="history-search-row">
+              <div class="input-wrap history-search-wrap">
+                <input
+                  id="history-search-input"
+                  type="search"
+                  class="text-input"
+                  placeholder="Tìm từ khóa, dd/mm/yyyy"
+                  data-placeholder-vi='Tìm từ khóa, dd/mm/yyyy hoặc "cụm từ chính xác"'
+                  data-placeholder-en='Search keyword, dd/mm/yyyy, or "exact phrase"'
+                />
+                <button type="button" id="history-search-clear" class="pw-toggle-btn" hidden aria-hidden="true" aria-label="Clear search">×</button>
+              </div>
+              <button type="button" id="history-filter-toggle" class="btn-outline btn-sm" aria-expanded="false">
+                <span id="history-filter-toggle-label" data-vi="Lọc" data-en="Filter">Lọc</span>
+              </button>
+              <button type="button" id="history-refresh-btn" class="btn-outline btn-sm" data-vi="Làm mới" data-en="Refresh">
+                Làm mới
+              </button>
+            </div>
+
+            <!-- Collapsible 3-Group Filter Panel -->
+            <div id="history-filter-panel" class="history-filter-panel" hidden aria-hidden="true">
+              <div class="filter-group">
+                <span class="filter-group-label" data-vi="Loại đầu vào" data-en="Input Type">Loại đầu vào</span>
+                <div class="filter-chip-row" data-filter-group="inputType">
+                  <button type="button" class="filter-chip is-active" data-filter-val="" data-vi="Tất cả" data-en="All">Tất cả</button>
+                  <button type="button" class="filter-chip" data-filter-val="audio" data-vi="Ghi âm" data-en="Audio">Ghi âm</button>
+                  <button type="button" class="filter-chip" data-filter-val="text" data-vi="Văn bản" data-en="Text">Văn bản</button>
+                  <button type="button" class="filter-chip" data-filter-val="image" data-vi="Hình ảnh" data-en="Image">Hình ảnh</button>
+                  <button type="button" class="filter-chip" data-filter-val="video">Video</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <span class="filter-group-label" data-vi="Ngôn ngữ đầu ra" data-en="Output Language">Ngôn ngữ đầu ra</span>
+                <div class="filter-chip-row" data-filter-group="outputLanguage">
+                  <button type="button" class="filter-chip is-active" data-filter-val="" data-vi="Tất cả" data-en="All">Tất cả</button>
+                  <button type="button" class="filter-chip" data-filter-val="vi">VI</button>
+                  <button type="button" class="filter-chip" data-filter-val="en">EN</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <span class="filter-group-label" data-vi="Phong cách viết" data-en="Writing Style">Phong cách viết</span>
+                <div class="filter-chip-row" data-filter-group="writingStyle">
+                  <button type="button" class="filter-chip is-active" data-filter-val="" data-vi="Tất cả" data-en="All">Tất cả</button>
+                  <button type="button" class="filter-chip" data-filter-val="natural" data-vi="Tự nhiên" data-en="Natural">Tự nhiên</button>
+                  <button type="button" class="filter-chip" data-filter-val="professional" data-vi="Chuyên gia" data-en="Professional">Chuyên gia</button>
+                  <button type="button" class="filter-chip" data-filter-val="humorous" data-vi="Hài hước" data-en="Humorous">Hài hước</button>
+                  <button type="button" class="filter-chip" data-filter-val="inspiring" data-vi="Truyền cảm hứng" data-en="Inspiring">Truyền cảm hứng</button>
+                  <button type="button" class="filter-chip" data-filter-val="storytelling" data-vi="Kể chuyện" data-en="Storytelling">Kể chuyện</button>
+                  <button type="button" class="filter-chip" data-filter-val="soft_sell" data-vi="Bán hàng tinh tế" data-en="Soft-sell">Bán hàng tinh tế</button>
+                </div>
+              </div>
+
+              <div class="filter-footer">
+                <button type="button" id="history-clear-filters-btn" class="link-btn" data-vi="Xóa tất cả bộ lọc" data-en="Reset all filters">
+                  Xóa tất cả bộ lọc
+                </button>
+              </div>
+            </div>
+
+            <div id="history-match-bar" class="history-match-bar" hidden aria-hidden="true"></div>
+          </div>
+
+          <div id="history-list-container" class="history-groups"></div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- TAB 3: SETTINGS (iOS GROUPED INSET LIST)                        -->
+        <!-- =============================================================== -->
+        <section id="tab-settings" class="tab-section" hidden aria-hidden="true">
+          <div class="settings-stack">
+            <!-- Group 1: Account, Plan & Security -->
+            <div class="settings-group">
+              <div class="settings-group-title" data-vi="Tài khoản, Gói &amp; Bảo mật" data-en="Account, Plan &amp; Security">
+                Tài khoản, Gói &amp; Bảo mật
+              </div>
+              <div class="settings-card">
+                <div class="settings-row">
+                  <div class="settings-row-left">
+                    <span id="settings-avatar" class="avatar-circle avatar-lg">T</span>
+                    <div>
+                      <div id="settings-display-name" class="settings-row-title">—</div>
+                      <div id="settings-email" class="settings-row-sub">—</div>
+                    </div>
+                  </div>
+                  <span id="settings-plan-badge" class="plan-pill">FREE</span>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Hạn mức tháng hiện tại" data-en="Monthly Quota Usage">
+                      Hạn mức tháng hiện tại
+                    </div>
+                    <div id="settings-quota-detail" class="settings-row-sub">—</div>
+                  </div>
+                  <span id="settings-quota-pill" class="mini-badge">—</span>
+                </div>
+
+                <button type="button" id="settings-2fa-btn" class="settings-row settings-row-pressable">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Bảo mật / Xác thực hai yếu tố (2FA)" data-en="Security / Two-Factor Auth (2FA)">
+                      Bảo mật / Xác thực hai yếu tố (2FA)
+                    </div>
+                    <div id="settings-2fa-sub" class="settings-row-sub">TOTP + 8 Recovery Codes</div>
+                  </div>
+                  <div class="settings-row-right">
+                    <span id="settings-2fa-badge" class="mini-badge">—</span>
+                    <span class="chevron" aria-hidden="true">›</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 2: Language -->
+            <div class="settings-group">
+              <div class="settings-group-title" data-vi="Ngôn ngữ giao diện" data-en="Interface Language">
+                Ngôn ngữ giao diện
+              </div>
+              <div class="settings-card">
+                <div class="settings-row">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Ngôn ngữ hiển thị" data-en="Display Language">
+                      Ngôn ngữ hiển thị
+                    </div>
+                    <div class="settings-row-sub" data-vi="Áp dụng ngay cho toàn bộ Toorex Web" data-en="Applies immediately across Toorex Web">
+                      Áp dụng ngay cho toàn bộ Toorex Web
+                    </div>
+                  </div>
+                  <div class="lang-switch" role="group" aria-label="Settings Language Switcher">
+                    <button type="button" class="lang-btn is-active" data-set-lang="vi" aria-pressed="true">VI</button>
+                    <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Group 3: Legal & Support -->
+            <div class="settings-group">
+              <div class="settings-group-title" data-vi="Pháp lý &amp; Hỗ trợ" data-en="Legal &amp; Support">
+                Pháp lý &amp; Hỗ trợ
+              </div>
+              <div class="settings-card">
+                <a href="/privacy" class="settings-row settings-row-pressable">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Chính sách bảo mật" data-en="Privacy Policy">Chính sách bảo mật</div>
+                    <div class="settings-row-sub">toorex.com.au/privacy</div>
+                  </div>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </a>
+                <a href="/terms" class="settings-row settings-row-pressable">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Điều khoản sử dụng" data-en="Terms of Service">Điều khoản sử dụng</div>
+                    <div class="settings-row-sub">toorex.com.au/terms</div>
+                  </div>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </a>
+                <a href="/support" class="settings-row settings-row-pressable">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Trung tâm hỗ trợ &amp; FAQ" data-en="Support Center &amp; FAQ">Trung tâm hỗ trợ &amp; FAQ</div>
+                    <div class="settings-row-sub">toorex.com.au/support</div>
+                  </div>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </a>
+              </div>
+            </div>
+
+            <!-- Group 4: Session & Account Deletion -->
+            <div class="settings-group">
+              <div class="settings-group-title" data-vi="Phiên đăng nhập &amp; Dữ liệu" data-en="Session &amp; Account Data">
+                Phiên đăng nhập &amp; Dữ liệu
+              </div>
+              <div class="settings-card">
+                <button type="button" id="settings-signout-btn" class="settings-row settings-row-pressable">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title" data-vi="Đăng xuất" data-en="Sign Out">Đăng xuất</div>
+                    <div class="settings-row-sub" data-vi="Xóa phiên đăng nhập trên trình duyệt này" data-en="Clear your session from this browser">
+                      Xóa phiên đăng nhập trên trình duyệt này
+                    </div>
+                  </div>
+                  <span class="chevron" aria-hidden="true">›</span>
+                </button>
+
+                <button type="button" id="settings-delete-btn" class="settings-row settings-row-pressable settings-row-danger">
+                  <div class="settings-row-main">
+                    <div class="settings-row-title is-danger" data-vi="Xóa tài khoản vĩnh viễn" data-en="Delete Account Permanently">
+                      Xóa tài khoản vĩnh viễn
+                    </div>
+                    <div class="settings-row-sub" data-vi="Xóa vĩnh viễn hồ sơ, lịch sử kịch bản, hạn mức và dữ liệu 2FA" data-en="Permanently erase your profile, scripts, quota, and 2FA data">
+                      Xóa vĩnh viễn hồ sơ, lịch sử kịch bản, hạn mức và dữ liệu 2FA
+                    </div>
+                  </div>
+                  <span class="chevron is-danger" aria-hidden="true">›</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Hidden file picker for re-selecting source video when creating dubbed MP4 from History -->
+    <input id="reselect-video-input" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm" hidden />
+
+    <!-- =================================================================== -->
+    <!-- MODAL 1: HISTORY DETAIL MODAL                                       -->
+    <!-- =================================================================== -->
+    <div id="history-detail-modal" class="modal-backdrop" hidden aria-hidden="true">
+      <div class="modal-sheet modal-sheet-wide" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+        <div class="modal-head">
+          <div>
+            <h2 id="detail-modal-title" data-vi="Chi tiết kịch bản" data-en="Script Details">Chi tiết kịch bản</h2>
+            <div id="detail-meta-badges" class="badge-row"></div>
+          </div>
+          <button type="button" id="detail-close-btn" class="icon-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div id="detail-voice-picker" class="voice-picker-box"></div>
+        <div id="detail-status-banner" class="alert-banner alert-info" role="status" hidden aria-hidden="true"></div>
+        <div id="detail-error-banner" class="alert-banner alert-error" role="alert" hidden aria-hidden="true"></div>
+
+        <div class="modal-scroll-body">
+          <div class="output-block">
+            <h3 data-vi="1. Kịch bản Video ngắn" data-en="1. Short Video Script">1. Kịch bản Video ngắn</h3>
+            <div id="detail-script-sections" class="script-sections-stack"></div>
+
+            <div id="detail-audio-wrap" class="audio-player-bar" hidden aria-hidden="true">
+              <span id="detail-audio-caption" class="audio-player-caption"></span>
+              <audio id="detail-audio-el" class="inline-audio" controls></audio>
+            </div>
+
+            <div id="detail-script-actions" class="action-grid-2x2">
+              <button type="button" id="detail-copy-script-btn" class="action-btn action-btn-secondary" data-vi="Copy kịch bản" data-en="Copy Script">Copy kịch bản</button>
+              <button type="button" id="detail-listen-script-btn" class="action-btn action-btn-primary" data-vi="Nghe Audio" data-en="Listen Audio">Nghe Audio</button>
+              <button type="button" id="detail-create-video-btn" class="action-btn action-btn-amber" hidden aria-hidden="true" data-vi="Tạo Video" data-en="Create Video">Tạo Video</button>
+              <button type="button" id="detail-download-audio-btn" class="action-btn action-btn-outline" data-vi="Tải Audio" data-en="Download Audio">Tải Audio</button>
+            </div>
+          </div>
+
+          <div class="output-block">
+            <h3 data-vi="2. Bài đăng mạng xã hội" data-en="2. Social Media Post">2. Bài đăng mạng xã hội</h3>
+            <div id="detail-social-paragraphs" class="social-paragraphs"></div>
+            <div class="action-grid-3">
+              <button type="button" id="detail-copy-social-btn" class="action-btn action-btn-secondary" data-vi="Copy bài đăng" data-en="Copy Post">Copy bài đăng</button>
+              <button type="button" id="detail-listen-social-btn" class="action-btn action-btn-primary" data-vi="Nghe Audio" data-en="Listen Audio">Nghe Audio</button>
+              <button type="button" id="detail-download-social-btn" class="action-btn action-btn-outline" data-vi="Tải Audio" data-en="Download Audio">Tải Audio</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer modal-footer-between">
+          <button type="button" id="detail-delete-btn" class="btn-danger-soft btn-sm" data-vi="Xóa bản ghi" data-en="Delete Entry">
+            Xóa bản ghi
+          </button>
+          <button type="button" id="detail-done-btn" class="btn-outline btn-sm" data-vi="Đóng" data-en="Close">
+            Đóng
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- MODAL 2: TWO-FACTOR AUTHENTICATION (TOTP + 8 RECOVERY CODES)        -->
+    <!-- =================================================================== -->
+    <div id="twofa-modal" class="modal-backdrop" hidden aria-hidden="true">
+      <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="twofa-modal-title">
+        <div class="modal-head">
+          <h2 id="twofa-modal-title" data-vi="Xác thực hai yếu tố (2FA)" data-en="Two-Factor Authentication (2FA)">
+            Xác thực hai yếu tố (2FA)
+          </h2>
+          <button type="button" id="twofa-modal-close" class="icon-close-btn" aria-label="Close">×</button>
+        </div>
+
+        <div id="twofa-modal-error" class="alert-banner alert-error" role="alert" hidden aria-hidden="true"></div>
+        <div id="twofa-modal-success" class="alert-banner alert-success" role="status" hidden aria-hidden="true"></div>
+
+        <!-- 2FA View A: Not Enabled Yet -->
+        <div id="twofa-step-idle" class="app-form">
+          <p class="modal-desc" data-vi="Bảo vệ tài khoản Toorex bằng mã TOTP 6 số (Google Authenticator, Apple Passwords, 1Password) kèm 8 mã khôi phục dùng 1 lần." data-en="Protect your Toorex account with 6-digit TOTP codes (Google Authenticator, Apple Passwords, 1Password) plus 8 one-time recovery codes.">
+            Bảo vệ tài khoản Toorex bằng mã TOTP 6 số (Google Authenticator, Apple Passwords, 1Password) kèm 8 mã khôi phục dùng 1 lần.
+          </p>
+          <button type="button" id="twofa-start-setup-btn" class="btn-primary btn-full" data-vi="Bắt đầu thiết lập TOTP 2FA" data-en="Start TOTP 2FA Setup">
+            Bắt đầu thiết lập TOTP 2FA
+          </button>
+        </div>
+
+        <!-- 2FA View B: Setup Key + Verify 6-digit Code -->
+        <form id="twofa-step-setup" class="app-form" hidden aria-hidden="true">
+          <p class="modal-desc" data-vi="1. Sao chép khóa thiết lập thủ công (hoặc liên kết otpauth://) vào ứng dụng xác thực của bạn, sau đó nhập mã 6 số để kích hoạt." data-en="1. Copy this manual setup key (or otpauth:// URI) into your authenticator app, then enter the 6-digit code to activate.">
+            1. Sao chép khóa thiết lập thủ công (hoặc liên kết otpauth://) vào ứng dụng xác thực của bạn, sau đó nhập mã 6 số để kích hoạt.
+          </p>
+          <div class="secret-key-box">
+            <code id="twofa-manual-key" class="secret-key-code"></code>
+            <button type="button" id="twofa-copy-key-btn" class="btn-outline btn-xs" data-vi="Sao chép khóa" data-en="Copy Key">Sao chép khóa</button>
+          </div>
+          <div class="field-group">
+            <label for="twofa-enroll-code" class="field-label" data-vi="2. Nhập mã 6 số từ ứng dụng xác thực" data-en="2. Enter 6-digit code from authenticator app">
+              2. Nhập mã 6 số từ ứng dụng xác thực
+            </label>
+            <input id="twofa-enroll-code" type="text" inputmode="numeric" maxlength="6" class="text-input otp-input" required placeholder="123456" />
+          </div>
+          <button type="submit" id="twofa-enroll-submit" class="btn-primary btn-full" data-vi="Xác nhận &amp; Bật 2FA" data-en="Verify &amp; Enable 2FA">
+            Xác nhận &amp; Bật 2FA
+          </button>
+        </form>
+
+        <!-- 2FA View C: Show 8 Recovery Codes Once -->
+        <div id="twofa-step-recovery" class="app-form" hidden aria-hidden="true">
+          <p class="modal-desc" data-vi="2FA đã được bật! Hãy lưu ngay 8 Mã khôi phục dùng 1 lần bên dưới ở nơi an toàn (chỉ hiển thị duy nhất 1 lần):" data-en="2FA is now enabled! Save these 8 one-time Recovery Codes somewhere safe (shown only once):">
+            2FA đã được bật! Hãy lưu ngay 8 Mã khôi phục dùng 1 lần bên dưới ở nơi an toàn (chỉ hiển thị duy nhất 1 lần):
+          </p>
+          <div id="twofa-recovery-grid" class="recovery-codes-grid"></div>
+          <div class="modal-footer">
+            <button type="button" id="twofa-copy-recovery-btn" class="btn-outline btn-sm" data-vi="Sao chép 8 mã" data-en="Copy All 8 Codes">Sao chép 8 mã</button>
+            <button type="button" id="twofa-recovery-done-btn" class="btn-primary btn-sm" data-vi="Tôi đã lưu mã" data-en="I Saved My Codes">Tôi đã lưu mã</button>
+          </div>
+        </div>
+
+        <!-- 2FA View D: Enabled -> Disable -->
+        <form id="twofa-step-enabled" class="app-form" hidden aria-hidden="true">
+          <p id="twofa-enabled-info" class="modal-desc"></p>
+          <div class="field-group">
+            <label for="twofa-disable-code" class="field-label" data-vi="Nhập mã TOTP 6 số hoặc Mã khôi phục để tắt 2FA" data-en="Enter 6-digit TOTP or Recovery Code to disable 2FA">
+              Nhập mã TOTP 6 số hoặc Mã khôi phục để tắt 2FA
+            </label>
+            <input id="twofa-disable-code" type="text" class="text-input otp-input" required placeholder="123456" />
+          </div>
+          <button type="submit" id="twofa-disable-submit" class="btn-danger-soft btn-full" data-vi="Tắt xác thực 2FA" data-en="Disable 2FA">
+            Tắt xác thực 2FA
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- MODAL 3: PERMANENT ACCOUNT DELETION CONFIRMATION                    -->
+    <!-- =================================================================== -->
+    <div id="delete-account-modal" class="modal-backdrop" hidden aria-hidden="true">
+      <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+        <div class="modal-head">
+          <h2 id="delete-modal-title" class="is-danger" data-vi="Xóa tài khoản vĩnh viễn?" data-en="Delete Account Permanently?">
+            Xóa tài khoản vĩnh viễn?
+          </h2>
+          <button type="button" id="delete-modal-close" class="icon-close-btn" aria-label="Close">×</button>
+        </div>
+        <div id="delete-modal-error" class="alert-banner alert-error" role="alert" hidden aria-hidden="true"></div>
+        <p
+          class="modal-desc"
+          data-vi="Hành động này không thể hoàn tác. Toàn bộ hồ sơ, lịch sử kịch bản, hạn mức tháng và cấu hình 2FA sẽ bị xóa vĩnh viễn khỏi máy chủ Toorex."
+          data-en="This action cannot be undone. Your profile, script history, monthly quota, and 2FA settings will be permanently erased from Toorex servers."
+        >
+          Hành động này không thể hoàn tác. Toàn bộ hồ sơ, lịch sử kịch bản, hạn mức tháng và cấu hình 2FA sẽ bị xóa vĩnh viễn khỏi máy chủ Toorex.
+        </p>
+        <div class="field-group">
+          <label for="delete-confirm-input" class="field-label" data-vi="Nhập DELETE để xác nhận" data-en="Type DELETE to confirm">
+            Nhập DELETE để xác nhận
+          </label>
+          <input id="delete-confirm-input" type="text" class="text-input" placeholder="DELETE" autocomplete="off" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="delete-cancel-btn" class="btn-outline btn-sm" data-vi="Hủy" data-en="Cancel">Hủy</button>
+          <button type="button" id="delete-confirm-btn" class="btn-danger-solid btn-sm" disabled data-vi="Xóa vĩnh viễn" data-en="Delete Permanently">
+            Xóa vĩnh viễn
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/assets/app-client.js?v=1" defer></script>
+  </body>
+</html>

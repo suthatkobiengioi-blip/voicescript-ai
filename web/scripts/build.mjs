@@ -11,10 +11,13 @@ const REQUIRED_FILES = [
   'privacy.html',
   'terms.html',
   'support.html',
+  'app.html',
   'admin.html',
   '404.html',
   'assets/styles.css',
   'assets/app.js',
+  'assets/app-client.css',
+  'assets/app-client.js',
   'assets/admin.css',
   'assets/admin.js',
   'assets/toorex-logo.png'
@@ -103,6 +106,33 @@ for (const page of PUBLIC_PAGES) {
   }
 }
 
+// Validate index.html exposes /app CTA
+const indexHtml = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+if (!indexHtml.includes('href="/app"')) {
+  errors.push('index.html: missing CTA link href="/app"');
+}
+
+// Validate app.html (Toorex Web App /app)
+const appHtml = fs.readFileSync(path.join(publicDir, 'app.html'), 'utf8');
+if (!appHtml.includes('/assets/app-client.css') || !appHtml.includes('/assets/app-client.js')) {
+  errors.push('app.html: missing /assets/app-client.css or /assets/app-client.js');
+}
+if (!appHtml.includes('data-set-lang="vi"') || !appHtml.includes('data-set-lang="en"')) {
+  errors.push('app.html: missing VI/EN switcher');
+}
+if (/href="\/admin\b/i.test(appHtml)) {
+  errors.push('app.html: MUST NOT expose /admin link');
+}
+for (const step of ['login', 'register', 'email_otp', 'totp_2fa', 'authenticated']) {
+  if (!appHtml.includes(`data-auth-step="${step}"`)) {
+    errors.push(`app.html: missing data-auth-step="${step}" container`);
+  }
+}
+const appClientCss = fs.readFileSync(path.join(publicDir, 'assets/app-client.css'), 'utf8');
+if (!appClientCss.includes('[hidden]') || !appClientCss.includes('.alert-banner:empty')) {
+  errors.push('app-client.css: must enforce [hidden] and .alert-banner:empty display:none guardrails');
+}
+
 // Validate admin.html: noindex meta tag, bilingual switcher, assets, and auth step markers
 const adminHtml = fs.readFileSync(path.join(publicDir, 'admin.html'), 'utf8');
 if (!/<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/?>/i.test(adminHtml)) {
@@ -149,5 +179,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Toorex web build verification PASSED (${REQUIRED_FILES.length} files, routes: /, /privacy, /terms, /support, /admin [noindex]; zero /admin links on public pages; cleanUrls=true).`
+  `Toorex web build verification PASSED (${REQUIRED_FILES.length} files, routes: /, /app, /privacy, /terms, /support, /admin [noindex]; zero /admin links on public pages; cleanUrls=true).`
 );
