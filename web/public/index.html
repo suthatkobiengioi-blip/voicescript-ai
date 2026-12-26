@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title
+      data-vi="Toorex — Tạo kịch bản video ngắn &amp; ghép giọng đọc AI từ Ghi âm, Văn bản, Hình ảnh, Video"
+      data-en="Toorex — Short-Form Video Scripts &amp; AI Voiceover from Voice, Text, Images &amp; Video"
+    >
+      Toorex — Tạo kịch bản video ngắn &amp; ghép giọng đọc AI
+    </title>
+    <meta
+      name="description"
+      content="Toorex biến Ghi âm, Văn bản, Hình ảnh và Video (tối đa 25 MB, khớp thời lượng thực tế) thành kịch bản video ngắn, bài đăng mạng xã hội và video lồng tiếng AI."
+      data-vi="Toorex biến Ghi âm, Văn bản, Hình ảnh và Video (tối đa 25 MB, khớp thời lượng thực tế) thành kịch bản video ngắn, bài đăng mạng xã hội và video lồng tiếng AI."
+      data-en="Turn Voice, Text, Images, and Video (up to 25 MB, synced to real video duration) into short-form scripts, social posts, and AI voiceover MP4s with Toorex."
+    />
+    <meta property="og:title" content="Toorex — Short Video Scripts &amp; AI Voiceover" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/assets/toorex-logo.png" />
+    <link rel="icon" type="image/png" href="/assets/toorex-logo.png" />
+    <link rel="apple-touch-icon" href="/assets/toorex-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="/" class="brand-link" aria-label="Toorex Home">
+          <img
+            src="/assets/toorex-logo.png"
+            alt="Toorex origami penguin logo"
+            class="brand-logo"
+            width="36"
+            height="36"
+          />
+          <span class="wordmark" aria-label="Toorex">
+            <span class="wm-1">To</span><span class="wm-2">or</span><span class="wm-3">ex</span>
+          </span>
+        </a>
+
+        <nav class="site-nav" aria-label="Primary Navigation">
+          <a href="/" class="nav-link" aria-current="page" data-vi="Trang chủ" data-en="Home">Trang chủ</a>
+          <a href="/privacy" class="nav-link" data-vi="Bảo mật" data-en="Privacy">Bảo mật</a>
+          <a href="/terms" class="nav-link" data-vi="Điều khoản" data-en="Terms">Điều khoản</a>
+          <a href="/support" class="nav-link" data-vi="Hỗ trợ" data-en="Support">Hỗ trợ</a>
+        </nav>
+
+        <div class="header-actions">
+          <div class="lang-switch" role="group" aria-label="Language Switcher">
+            <button type="button" class="lang-btn is-active" data-set-lang="vi" aria-pressed="true">VI</button>
+            <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+          </div>
+          <button
+            type="button"
+            id="mobile-menu-toggle"
+            class="menu-toggle"
+            aria-label="Toggle Menu"
+            aria-expanded="false"
+            aria-controls="mobile-drawer"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="mobile-drawer" class="mobile-drawer">
+        <div class="mobile-drawer-links">
+          <a href="/" class="nav-link" aria-current="page" data-vi="Trang chủ" data-en="Home">Trang chủ</a>
+          <a href="/privacy" class="nav-link" data-vi="Chính sách bảo mật" data-en="Privacy Policy">Chính sách bảo mật</a>
+          <a href="/terms" class="nav-link" data-vi="Điều khoản sử dụng" data-en="Terms of Service">Điều khoản sử dụng</a>
+          <a href="/support" class="nav-link" data-vi="Hỗ trợ &amp; FAQ" data-en="Support &amp; FAQ">Hỗ trợ &amp; FAQ</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero Section -->
+      <section class="hero-section">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <h1
+              class="hero-title"
+              data-vi="Biến mọi ý tưởng &amp; video thành kịch bản ngắn kèm giọng đọc AI chuẩn nhịp."
+              data-en="Turn voice, notes, images &amp; video into duration-matched scripts with AI voiceover."
+            >
+              Biến mọi ý tưởng &amp; video thành kịch bản ngắn kèm giọng đọc AI chuẩn nhịp.
+            </h1>
+
+            <p
+              class="hero-subtitle"
+              data-vi="Toorex chuyển Ghi âm, Văn bản, Hình ảnh OCR và Video tải lên (tối đa 25 MB, tự động đo thời lượng thực tế để căn số từ chính xác) thành kịch bản 3 phần sẵn sàng quay, bài đăng 2 đoạn thoáng mắt và video lồng tiếng AI chuẩn iPhone."
+              data-en="Toorex transforms Voice Recordings, Text Notes, Image OCR, and Video Uploads (up to 25 MB, automatically calibrated to exact clip runtime) into structured 3-part short scripts, clean two-paragraph social posts, and dubbed MP4 voiceover videos."
+            >
+              Toorex chuyển Ghi âm, Văn bản, Hình ảnh OCR và Video tải lên (tối đa 25 MB, tự động đo thời lượng thực tế để căn số từ chính xác) thành kịch bản 3 phần sẵn sàng quay, bài đăng 2 đoạn thoáng mắt và video lồng tiếng AI chuẩn iPhone.
+            </p>
+
+            <ul class="hero-highlights">
+              <li>
+                <span class="check-dot" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span data-vi="4 chế độ đầu vào linh hoạt" data-en="4 flexible input modes">4 chế độ đầu vào linh hoạt</span>
+              </li>
+              <li>
+                <span class="check-dot" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span data-vi="Khớp độ dài video thực tế" data-en="Exact video-duration sync">Khớp độ dài video thực tế</span>
+              </li>
+              <li>
+                <span class="check-dot" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span data-vi="Ghép giọng đọc AI 1 chạm" data-en="1-tap AI voiceover merge">Ghép giọng đọc AI 1 chạm</span>
+              </li>
+            </ul>
+
+            <div class="store-cta-group">
+              <button type="button" class="store-btn" id="hero-appstore-btn" data-store-coming-soon="ios">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.61.7-.15 1.85-1 2.95 1.07.08 2.15-.52 2.82-1.33z" />
+                </svg>
+                <span class="store-btn-meta">
+                  <span class="store-btn-kicker" data-vi="Tải trên" data-en="Download on the">Tải trên</span>
+                  <span class="store-btn-name">App Store</span>
+                </span>
+                <span class="store-status-tag" data-vi="Sắp ra mắt" data-en="Coming soon">Sắp ra mắt</span>
+              </button>
+
+              <button type="button" class="store-btn store-btn-secondary" id="hero-playstore-btn" data-store-coming-soon="android">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.198l2.807 1.626a1 1 0 0 1 0 1.73l-2.808 1.626L15.206 12l2.492-2.491zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z" />
+                </svg>
+                <span class="store-btn-meta">
+                  <span class="store-btn-kicker" data-vi="Sẵn sàng trên" data-en="Get it on">Sẵn sàng trên</span>
+                  <span class="store-btn-name">Google Play</span>
+                </span>
+                <span class="store-status-tag" data-vi="Sắp ra mắt" data-en="Coming soon">Sắp ra mắt</span>
+              </button>
+            </div>
+
+            <div id="store-coming-soon-toast" class="coming-soon-toast" role="status" aria-live="polite">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
+              </svg>
+              <span
+                data-vi="Toorex đang trong giai đoạn hoàn thiện phát hành trên App Store &amp; Google Play. Liên hệ support@turex.com.au để đăng ký trải nghiệm sớm."
+                data-en="Toorex is launching soon on the App Store and Google Play. Email support@turex.com.au for early access updates."
+              >
+                Toorex đang trong giai đoạn hoàn thiện phát hành trên App Store &amp; Google Play. Liên hệ support@turex.com.au để đăng ký trải nghiệm sớm.
+              </span>
+            </div>
+          </div>
+
+          <!-- Interactive iOS Light Theme Product Preview -->
+          <div class="phone-showcase" aria-label="Toorex Interactive Mobile Preview">
+            <div class="phone-topbar">
+              <span class="phone-screen-title" data-vi="Trang chủ" data-en="Home">Trang chủ</span>
+              <div class="phone-right-meta">
+                <span class="plan-chip">PRO</span>
+                <span class="avatar-dot" aria-hidden="true">T</span>
+              </div>
+            </div>
+
+            <div class="preview-mode-bar" role="tablist" aria-label="Input mode preview">
+              <button type="button" class="preview-mode-btn" role="tab" aria-selected="false" data-preview-mode="audio" data-vi="Ghi âm" data-en="Record">Ghi âm</button>
+              <button type="button" class="preview-mode-btn" role="tab" aria-selected="false" data-preview-mode="text" data-vi="Văn bản" data-en="Text">Văn bản</button>
+              <button type="button" class="preview-mode-btn" role="tab" aria-selected="false" data-preview-mode="image" data-vi="Hình ảnh" data-en="Image">Hình ảnh</button>
+              <button type="button" class="preview-mode-btn is-active" role="tab" aria-selected="true" data-preview-mode="video" data-vi="Video" data-en="Video">Video</button>
+            </div>
+
+            <div class="preview-card">
+              <div class="preview-meta-row">
+                <span id="preview-badge-primary" class="preview-badge">VIDEO • 00:45</span>
+                <span id="preview-badge-words" class="preview-badge preview-badge-neutral">99 từ</span>
+              </div>
+
+              <div class="preview-script-blocks">
+                <div class="script-block">
+                  <div id="preview-hook-tag" class="script-block-tag">HOOK 0–5s</div>
+                  <p id="preview-hook-text" class="script-block-text">
+                    Chỉ cần tải video sẵn có, Toorex tự đo chính xác từng giây để viết lời đọc khớp nhịp.
+                  </p>
+                </div>
+                <div class="script-block">
+                  <div id="preview-body-tag" class="script-block-tag">NỘI DUNG CHÍNH 6–36s</div>
+                  <p id="preview-body-text" class="script-block-text">
+                    Từng khung hình được chuyển thành câu chữ tự nhiên, không chèn chỉ dẫn sân khấu thừa và ghép thẳng giọng AI chuẩn sắc nét.
+                  </p>
+                </div>
+                <div class="script-block">
+                  <div id="preview-closing-tag" class="script-block-tag is-closing">KẾT MỞ 37–45s</div>
+                  <p id="preview-closing-text" class="script-block-text">
+                    Video dài bao nhiêu, kịch bản vừa vặn bấy nhiêu — xuất MP4 lưu thẳng về Ảnh chỉ với một chạm.
+                  </p>
+                </div>
+              </div>
+
+              <div class="preview-action-grid">
+                <span class="preview-action-pill" data-vi="Copy Kịch bản" data-en="Copy Script">Copy Kịch bản</span>
+                <span class="preview-action-pill is-primary" data-vi="Nghe Audio" data-en="Listen Audio">Nghe Audio</span>
+                <span id="preview-create-video-pill" class="preview-action-pill is-amber" data-vi="Tạo Video" data-en="Create Video">Tạo Video</span>
+                <span class="preview-action-pill is-primary" data-vi="Tải Audio" data-en="Download Audio">Tải Audio</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4 Input Modes Section -->
+      <section class="section" id="features">
+        <div class="container">
+          <div class="section-header">
+            <div class="section-eyebrow" data-vi="4 CHẾ ĐỘ ĐẦU VÀO" data-en="4 INPUT MODES">4 CHẾ ĐỘ ĐẦU VÀO</div>
+            <h2
+              class="section-title"
+              data-vi="Bắt đầu từ bất cứ chất liệu nào bạn có sẵn"
+              data-en="Start from whatever raw material you already have"
+            >
+              Bắt đầu từ bất cứ chất liệu nào bạn có sẵn
+            </h2>
+            <p
+              class="section-desc"
+              data-vi="Dù đang nói nhanh một ý tưởng, dán ghi chú, chụp tài liệu hay tải lên video gốc, Toorex đều xuất ra kịch bản 3 phần rõ nét kèm bài đăng mạng xã hội 2 đoạn tuân thủ chính sách Meta."
+              data-en="Whether you speak a thought aloud, paste rough notes, photograph text, or upload raw footage, Toorex produces a structured 3-part script and a Meta-compliant two-paragraph social post."
+            >
+              Dù đang nói nhanh một ý tưởng, dán ghi chú, chụp tài liệu hay tải lên video gốc, Toorex đều xuất ra kịch bản 3 phần rõ nét kèm bài đăng mạng xã hội 2 đoạn tuân thủ chính sách Meta.
+            </p>
+          </div>
+
+          <div class="modes-grid">
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="23" /><line x1="8" y1="23" x2="16" y2="23" /></svg>
+              </div>
+              <h3 class="feature-title" data-vi="Ghi âm giọng nói" data-en="Voice Recording">Ghi âm giọng nói</h3>
+              <p
+                class="feature-body"
+                data-vi="Chạm nút Micro và nói tự nhiên. Toorex phiên âm sạch và tổ chức lại thành Hook, Nội dung chính và Kết mở mạch lạc."
+                data-en="Tap the microphone and speak freely. Toorex cleans the transcript and structures it into a clear Hook, Main Body, and Soft Closing."
+              >
+                Chạm nút Micro và nói tự nhiên. Toorex phiên âm sạch và tổ chức lại thành Hook, Nội dung chính và Kết mở mạch lạc.
+              </p>
+              <span class="feature-meta" data-vi="Hỗ trợ Tiếng Việt &amp; English" data-en="Vietnamese &amp; English output">Hỗ trợ Tiếng Việt &amp; English</span>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
+              </div>
+              <h3 class="feature-title" data-vi="Gõ &amp; dán văn bản" data-en="Text &amp; Notes">Gõ &amp; dán văn bản</h3>
+              <p
+                class="feature-body"
+                data-vi="Khi không tiện nói, chỉ cần dán ghi chú thô, gạch đầu dòng hoặc ý tưởng bài viết để tạo ngay kịch bản hoàn chỉnh."
+                data-en="When recording isn't convenient, paste bullet points or raw drafts and generate polished short-form scripts in seconds."
+              >
+                Khi không tiện nói, chỉ cần dán ghi chú thô, gạch đầu dòng hoặc ý tưởng bài viết để tạo ngay kịch bản hoàn chỉnh.
+              </p>
+              <span class="feature-meta" data-vi="Tối đa 8.000 ký tự/lần" data-en="Up to 8,000 characters">Tối đa 8.000 ký tự/lần</span>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+              </div>
+              <h3 class="feature-title" data-vi="Đọc chữ từ hình ảnh" data-en="Image OCR">Đọc chữ từ hình ảnh</h3>
+              <p
+                class="feature-body"
+                data-vi="Chụp trang sách, bảng trắng, slide thuyết trình hoặc chọn ảnh từ thư viện — AI tự trích xuất chữ và viết thành kịch bản."
+                data-en="Snap a book page, whiteboard, or slide from camera or library—AI extracts the text and builds ready-to-read narration."
+              >
+                Chụp trang sách, bảng trắng, slide thuyết trình hoặc chọn ảnh từ thư viện — AI tự trích xuất chữ và viết thành kịch bản.
+              </p>
+              <span class="feature-meta" data-vi="JPEG, PNG, WebP ≤ 5 MB" data-en="JPEG, PNG, WebP ≤ 5 MB">JPEG, PNG, WebP ≤ 5 MB</span>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon is-amber" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" /></svg>
+              </div>
+              <h3 class="feature-title" data-vi="Video &amp; ghép Voiceover AI" data-en="Video &amp; AI Voiceover">Video &amp; ghép Voiceover AI</h3>
+              <p
+                class="feature-body"
+                data-vi="Tải video tối đa 25 MB. Toorex tự đo thời lượng thực tế, căn số từ khớp nhịp đọc TTS (~2.4 từ/giây VI, ~2.3 từ/giây EN) và ghép thẳng giọng AI vào video MP4."
+                data-en="Upload video up to 25 MB. Toorex reads exact duration, calibrates word count for natural TTS pacing (~2.4 w/s VI, ~2.3 w/s EN), and merges AI voiceover into an iPhone-ready MP4."
+              >
+                Tải video tối đa 25 MB. Toorex tự đo thời lượng thực tế, căn số từ khớp nhịp đọc TTS (~2.4 từ/giây VI, ~2.3 từ/giây EN) và ghép thẳng giọng AI vào video MP4.
+              </p>
+              <span class="feature-meta is-amber" data-vi="MP4/MOV/WebM ≤ 25 MB • Khớp độ dài" data-en="MP4/MOV/WebM ≤ 25 MB • Runtime Sync">MP4/MOV/WebM ≤ 25 MB • Khớp độ dài</span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workflow & Writing Styles Section -->
+      <section class="section section-grouped">
+        <div class="container">
+          <div class="section-header">
+            <div class="section-eyebrow" data-vi="QUY TRÌNH 3 BƯỚC" data-en="3-STEP WORKFLOW">QUY TRÌNH 3 BƯỚC</div>
+            <h2
+              class="section-title"
+              data-vi="Từ chất liệu thô tới video lồng tiếng hoàn chỉnh chỉ trong một ứng dụng"
+              data-en="From raw idea to voiced MP4 inside a single mobile workflow"
+            >
+              Từ chất liệu thô tới video lồng tiếng hoàn chỉnh chỉ trong một ứng dụng
+            </h2>
+          </div>
+
+          <div class="steps-grid">
+            <div class="step-card">
+              <span class="step-num">1</span>
+              <h3 data-vi="Chọn nguồn &amp; phong cách" data-en="Pick input &amp; style">Chọn nguồn &amp; phong cách</h3>
+              <p
+                data-vi="Ghi âm, dán văn bản, chụp ảnh hoặc tải video. Chọn ngôn ngữ đầu ra (Tiếng Việt / English) và 1 trong 6 phong cách viết nội dung."
+                data-en="Record audio, paste text, scan an image, or pick a video. Select output language (Vietnamese / English) and one of 6 writing styles."
+              >
+                Ghi âm, dán văn bản, chụp ảnh hoặc tải video. Chọn ngôn ngữ đầu ra (Tiếng Việt / English) và 1 trong 6 phong cách viết nội dung.
+              </p>
+            </div>
+
+            <div class="step-card">
+              <span class="step-num">2</span>
+              <h3 data-vi="Nhận kịch bản chuẩn thời lượng" data-en="Get calibrated script">Nhận kịch bản chuẩn thời lượng</h3>
+              <p
+                data-vi="AI tạo kịch bản 3 khối rõ ràng (Hook • Nội dung chính • Kết mở) khớp độ dài thực tế của video, không chỉ dẫn sân khấu thừa và không câu kéo tương tác bị cấm."
+                data-en="AI drafts a clean 3-block script (Hook • Main Body • Soft Closing) matched to real video duration—zero stage cues and compliant with Meta monetization policies."
+              >
+                AI tạo kịch bản 3 khối rõ ràng (Hook • Nội dung chính • Kết mở) khớp độ dài thực tế của video, không chỉ dẫn sân khấu thừa và không câu kéo tương tác bị cấm.
+              </p>
+            </div>
+
+            <div class="step-card">
+              <span class="step-num">3</span>
+              <h3 data-vi="Nghe thử, ghép Video &amp; lưu Ảnh" data-en="Listen, merge &amp; save">Nghe thử, ghép Video &amp; lưu Ảnh</h3>
+              <p
+                data-vi="Nghe ngay bằng giọng đọc AI tự nhiên (hỗ trợ giọng Nam/Nữ Miền Bắc &amp; Miền Nam cho gói Pro), bấm Tạo Video để lồng tiếng hoặc Tải Audio lưu thẳng vào Thư viện ảnh."
+                data-en="Preview with natural AI voices (including Northern/Southern Male &amp; Female Vietnamese studio voices on Pro), tap Create Video to dub your clip, or save straight to Photos."
+              >
+                Nghe ngay bằng giọng đọc AI tự nhiên (hỗ trợ giọng Nam/Nữ Miền Bắc &amp; Miền Nam cho gói Pro), bấm Tạo Video để lồng tiếng hoặc Tải Audio lưu thẳng vào Thư viện ảnh.
+              </p>
+            </div>
+          </div>
+
+          <div class="styles-strip">
+            <span class="styles-strip-label" data-vi="6 phong cách viết tích hợp sẵn:" data-en="6 built-in writing styles:">6 phong cách viết tích hợp sẵn:</span>
+            <div class="styles-pills">
+              <span class="style-pill" data-vi="Tự nhiên" data-en="Natural">Tự nhiên</span>
+              <span class="style-pill" data-vi="Chuyên gia" data-en="Professional">Chuyên gia</span>
+              <span class="style-pill" data-vi="Hài hước" data-en="Humorous">Hài hước</span>
+              <span class="style-pill" data-vi="Truyền cảm hứng" data-en="Inspiring">Truyền cảm hứng</span>
+              <span class="style-pill" data-vi="Kể chuyện" data-en="Storytelling">Kể chuyện</span>
+              <span class="style-pill" data-vi="Bán hàng tinh tế" data-en="Soft-sell">Bán hàng tinh tế</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Free vs Pro Pricing Section -->
+      <section class="section" id="pricing">
+        <div class="container">
+          <div class="section-header">
+            <div class="section-eyebrow" data-vi="SO SÁNH GÓI DỊCH VỤ" data-en="PLANS &amp; PRICING">SO SÁNH GÓI DỊCH VỤ</div>
+            <h2
+              class="section-title"
+              data-vi="Bắt đầu miễn phí, nâng cấp Pro khi cần sáng tạo đều đặn"
+              data-en="Start free, upgrade to Pro when you publish consistently"
+            >
+              Bắt đầu miễn phí, nâng cấp Pro khi cần sáng tạo đều đặn
+            </h2>
+            <p
+              class="section-desc"
+              data-vi="Gói Free giúp bạn trải nghiệm trọn vẹn quy trình tạo kịch bản. Gói Pro mở khóa 100 lượt/tháng, giọng đọc AI phòng thu và trải nghiệm 100% không quảng cáo."
+              data-en="The Free plan lets you try the full script workflow. Pro unlocks 100 generations per month, studio AI voices, and a 100% ad-free workspace."
+            >
+              Gói Free giúp bạn trải nghiệm trọn vẹn quy trình tạo kịch bản. Gói Pro mở khóa 100 lượt/tháng, giọng đọc AI phòng thu và trải nghiệm 100% không quảng cáo.
+            </p>
+          </div>
+
+          <div class="pricing-grid">
+            <!-- Free Plan -->
+            <article class="pricing-card">
+              <div class="pricing-top">
+                <h3 class="plan-name">Toorex Free</h3>
+                <span class="plan-tag" data-vi="Trải nghiệm" data-en="Starter">Trải nghiệm</span>
+              </div>
+              <div class="plan-price-row">
+                <span class="plan-price" data-vi="Miễn phí" data-en="Free">Miễn phí</span>
+              </div>
+              <p class="plan-subtitle" data-vi="Phù hợp dùng thử các chế độ tạo kịch bản cơ bản." data-en="Ideal for testing core script creation modes.">
+                Phù hợp dùng thử các chế độ tạo kịch bản cơ bản.
+              </p>
+              <ul class="plan-list">
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="2 lượt tạo kịch bản / tháng" data-en="2 script generations / month">2 lượt tạo kịch bản / tháng</span>
+                </li>
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="Độ dài tối đa 2 phút / bản ghi hoặc video" data-en="Up to 2 minutes per recording or video">Độ dài tối đa 2 phút / bản ghi hoặc video</span>
+                </li>
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="Đầy đủ 4 chế độ đầu vào &amp; 6 phong cách viết" data-en="All 4 input modes &amp; 6 writing styles">Đầy đủ 4 chế độ đầu vào &amp; 6 phong cách viết</span>
+                </li>
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="Giọng đọc AI tiêu chuẩn + lịch sử lưu trữ đám mây" data-en="Standard AI voice + cloud script history">Giọng đọc AI tiêu chuẩn + lịch sử lưu trữ đám mây</span>
+                </li>
+                <li>
+                  <svg class="icon-muted" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+                  <span data-vi="Có hiển thị quảng cáo Google AdMob" data-en="Supported by Google AdMob ads">Có hiển thị quảng cáo Google AdMob</span>
+                </li>
+              </ul>
+            </article>
+
+            <!-- Pro Plan -->
+            <article class="pricing-card is-pro">
+              <div class="pricing-top">
+                <h3 class="plan-name">Toorex Pro</h3>
+                <span class="plan-tag is-pro" data-vi="Phổ biến" data-en="Recommended">Phổ biến</span>
+              </div>
+              <div class="plan-price-row">
+                <span class="plan-price">A$9.99</span>
+                <span class="plan-period" data-vi="/ tháng" data-en="/ month">/ tháng</span>
+              </div>
+              <p class="plan-subtitle" data-vi="Dành cho nhà sáng tạo nội dung cần tốc độ, giọng đọc tự nhiên và không quảng cáo." data-en="Built for creators who publish regularly with natural voices and zero ads.">
+                Dành cho nhà sáng tạo nội dung cần tốc độ, giọng đọc tự nhiên và không quảng cáo.
+              </p>
+              <ul class="plan-list">
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="100 lượt tạo kịch bản / tháng (Fair Use Policy)" data-en="100 script generations / month (Fair Use Policy)">100 lượt tạo kịch bản / tháng (Fair Use Policy)</span>
+                </li>
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="Độ dài 3–5 phút / bản ghi hoặc video (tối đa 5 phút)" data-en="3–5 minutes per recording or video (5-min max)">Độ dài 3–5 phút / bản ghi hoặc video (tối đa 5 phút)</span>
+                </li>
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="100% không quảng cáo trên toàn bộ ứng dụng" data-en="100% ad-free experience across the app">100% không quảng cáo trên toàn bộ ứng dụng</span>
+                </li>
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="Mở khóa giọng đọc AI cao cấp (Nam/Nữ • Miền Bắc &amp; Miền Nam)" data-en="Unlock Studio AI Voices (Male/Female • North &amp; South Vietnamese)">Mở khóa giọng đọc AI cao cấp (Nam/Nữ • Miền Bắc &amp; Miền Nam)</span>
+                </li>
+                <li>
+                  <svg class="icon-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>
+                  <span data-vi="Ghép giọng đọc AI vào video gốc (Tạo Video MP4) &amp; Tải Audio 1 chạm" data-en="AI voiceover video merge (Create Video MP4) &amp; 1-tap Audio export">Ghép giọng đọc AI vào video gốc (Tạo Video MP4) &amp; Tải Audio 1 chạm</span>
+                </li>
+              </ul>
+            </article>
+          </div>
+
+          <p class="pricing-note" data-vi="Thanh toán gói Pro được xử lý an toàn qua Apple App Store / Google Play In-App Purchase và có thể hủy bất kỳ lúc nào trong phần quản lý gói đăng ký của thiết bị. Xem chi tiết tại Điều khoản sử dụng." data-en="Pro subscriptions are billed securely through Apple App Store or Google Play In-App Purchase and may be cancelled anytime in your device subscription settings. See Terms of Service for details.">
+            Thanh toán gói Pro được xử lý an toàn qua Apple App Store / Google Play In-App Purchase và có thể hủy bất kỳ lúc nào trong phần quản lý gói đăng ký của thiết bị. Xem chi tiết tại Điều khoản sử dụng.
+          </p>
+        </div>
+      </section>
+
+      <!-- Bottom Store CTA Banner -->
+      <section class="section section-grouped">
+        <div class="container">
+          <div class="cta-banner">
+            <div class="cta-banner-copy">
+              <h2 data-vi="Sẵn sàng sản xuất nội dung ngắn nhanh gấp nhiều lần?" data-en="Ready to produce short-form scripts in minutes?">
+                Sẵn sàng sản xuất nội dung ngắn nhanh gấp nhiều lần?
+              </h2>
+              <p
+                data-vi="Ứng dụng Toorex cho iOS &amp; Android sắp ra mắt chính thức. Mọi câu hỏi hợp tác hoặc hỗ trợ kỹ thuật, hãy nhắn tới support@turex.com.au."
+                data-en="Toorex for iOS &amp; Android is launching soon. For early access or support inquiries, write to support@turex.com.au."
+              >
+                Ứng dụng Toorex cho iOS &amp; Android sắp ra mắt chính thức. Mọi câu hỏi hợp tác hoặc hỗ trợ kỹ thuật, hãy nhắn tới support@turex.com.au.
+              </p>
+            </div>
+            <div class="store-cta-group">
+              <a href="/support" class="btn-primary" data-vi="Xem hướng dẫn &amp; Hỗ trợ" data-en="Quick Guide &amp; Support">Xem hướng dẫn &amp; Hỗ trợ</a>
+              <a href="mailto:support@turex.com.au" class="btn-outline">support@turex.com.au</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-inner">
+          <div class="footer-brand">
+            <a href="/" class="brand-link" aria-label="Toorex">
+              <img src="/assets/toorex-logo.png" alt="Toorex logo" class="brand-logo" width="32" height="32" />
+              <span class="wordmark">
+                <span class="wm-1">To</span><span class="wm-2">or</span><span class="wm-3">ex</span>
+              </span>
+            </a>
+            <p class="footer-tagline" data-vi="Trợ lý tạo kịch bản video ngắn &amp; giọng đọc AI." data-en="Short-form video script &amp; AI voiceover studio.">
+              Trợ lý tạo kịch bản video ngắn &amp; giọng đọc AI.
+            </p>
+          </div>
+
+          <div class="footer-links">
+            <a href="/" data-vi="Trang chủ" data-en="Home">Trang chủ</a>
+            <a href="/privacy" data-vi="Chính sách bảo mật" data-en="Privacy Policy">Chính sách bảo mật</a>
+            <a href="/terms" data-vi="Điều khoản sử dụng" data-en="Terms of Service">Điều khoản sử dụng</a>
+            <a href="/support" data-vi="Hỗ trợ" data-en="Support">Hỗ trợ</a>
+            <a href="mailto:support@turex.com.au">support@turex.com.au</a>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>&copy; 2026 Toorex. All rights reserved.</span>
+          <span data-vi="Hạ tầng xử lý tại Google Cloud (australia-southeast1)." data-en="Hosted on Google Cloud (australia-southeast1).">
+            Hạ tầng xử lý tại Google Cloud (australia-southeast1).
+          </span>
+        </div>
+      </div>
+    </footer>
+
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>
