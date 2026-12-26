@@ -240,9 +240,9 @@ export class AuthService {
             error: {
               code: 'ACCOUNT_DISABLED',
               message:
-                'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ support@turex.com.au.',
+                'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ support@toorex.com.au.',
               messageEn:
-                'This account is currently disabled. Please contact support@turex.com.au.'
+                'This account is currently disabled. Please contact support@toorex.com.au.'
             }
           });
           return;

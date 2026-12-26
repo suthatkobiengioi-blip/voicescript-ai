@@ -282,13 +282,13 @@
     if (!btn) return;
     btn.addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText('support@turex.com.au');
+        await navigator.clipboard.writeText('support@toorex.com.au');
       } catch {
         // Fallback when clipboard API is blocked
       }
       const lang = document.documentElement.dataset.activeLang || 'vi';
       const original = btn.getAttribute(`data-${lang}`) || btn.textContent;
-      btn.textContent = lang === 'en' ? 'Copied support@turex.com.au' : 'Đã sao chép support@turex.com.au';
+      btn.textContent = lang === 'en' ? 'Copied support@toorex.com.au' : 'Đã sao chép support@toorex.com.au';
       window.setTimeout(() => {
         btn.textContent = original;
       }, 2200);

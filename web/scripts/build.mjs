@@ -78,8 +78,8 @@ for (const page of PUBLIC_PAGES) {
     errors.push(`${page}: missing Toorex logo reference`);
   }
 
-  if (!html.includes('support@turex.com.au')) {
-    errors.push(`${page}: missing support@turex.com.au contact reference`);
+  if (!html.includes('support@toorex.com.au')) {
+    errors.push(`${page}: missing support@toorex.com.au contact reference`);
   }
 
   if (/href="\/admin\b/i.test(html)) {
