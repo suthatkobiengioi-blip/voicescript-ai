@@ -1712,6 +1712,8 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
    * Phase B — Poll Async Video Job Status:
    * Returns current Firestore `video_jobs/{jobId}` state, progress %, resultScript (when completed),
    * download readiness, or localized error + refund flag (when failed).
+   * Automatically invokes the stale-job watchdog so crashed/OOM'd workers transition to `failed`
+   * and refund credits instead of remaining stuck in `processing`.
    */
   router.get(
     '/video/jobs/:jobId',
@@ -1719,10 +1721,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
       const user = req.authUser!;
       const jobId = String(req.params.jobId || '').trim();
       try {
-        const [job, credits] = await Promise.all([
-          videoJobService.getJobForUser(jobId, user.uid),
-          creditService.getCreditSnapshot(user)
-        ]);
+        const job = await videoJobService.getJobForUser(jobId, user.uid, user);
+        const credits = await creditService.getCreditSnapshot(user);
+        res.setHeader('Cache-Control', 'no-store');
         res.status(200).json({ job, credits });
       } catch (err: unknown) {
         if (respondIfVideoJobError(err, res)) {
@@ -1735,7 +1736,9 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
   /**
    * Phase B — Stream Finished Dubbed MP4 from GCS:
-   * Streams `outputs/{uid}/{jobId}.mp4` directly to the authenticated owner without buffering in RAM.
+   * Streams `outputs/{uid}/{jobId}.mp4` using HTTP/1.1 chunked transfer encoding
+   * (deliberately omitting `Content-Length` so Cloud Run's 32 MiB non-streaming HTTP/1
+   * response cap does NOT abort 50–500 MB dubbed MP4 downloads!).
    */
   router.get(
     '/video/jobs/:jobId/download',
@@ -1748,11 +1751,19 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         res.status(200);
         res.setHeader('Content-Type', streamResult.contentType || 'video/mp4');
+        // Deliberately omit `Content-Length` so Node uses `Transfer-Encoding: chunked`
+        // (unlimited streaming size on Cloud Run; setting Content-Length > 32 MiB triggers HTTP 500!)
         if (
           typeof streamResult.contentLength === 'number' &&
           streamResult.contentLength > 0
         ) {
-          res.setHeader('Content-Length', String(streamResult.contentLength));
+          res.setHeader(
+            'X-Output-Size-Bytes',
+            String(streamResult.contentLength)
+          );
+        }
+        if (job.encodeMode) {
+          res.setHeader('X-Video-Encode-Mode', job.encodeMode);
         }
         res.setHeader(
           'Content-Disposition',
@@ -1765,11 +1776,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         if (job.ttsCacheStatus) {
           res.setHeader('X-TTS-Cache', job.ttsCacheStatus);
         }
+        res.flushHeaders();
 
         await new Promise<void>((resolve, reject) => {
           streamResult.stream.on('error', reject);
           res.on('finish', resolve);
-          res.on('close', resolve);
+          res.on('close', () => {
+            const destroyable = streamResult.stream as NodeJS.ReadableStream & {
+              destroy?: () => void;
+            };
+            destroyable.destroy?.();
+            resolve();
+          });
           streamResult.stream.pipe(res);
         });
       } catch (err: unknown) {

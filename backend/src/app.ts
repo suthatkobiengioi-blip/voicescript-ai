@@ -91,6 +91,7 @@ export interface CreateAppOptions {
   nowMsFn?: () => number;
   rateLimitWindowMs?: number;
   ttsRateLimitMaxRequests?: number;
+  staleVideoJobTimeoutMs?: number;
 }
 
 export interface VoiceScriptAppBundle {
@@ -165,7 +166,8 @@ export function createVoiceScriptApp(
     geminiService,
     ttsService,
     videoVoiceoverService,
-    options.nowFn
+    options.nowFn,
+    options.staleVideoJobTimeoutMs
   );
   const twoFactorService = new TwoFactorService(
     config,
@@ -208,7 +210,9 @@ export function createVoiceScriptApp(
         'X-TTS-Model',
         'X-TTS-Region',
         'X-Credits-Balance',
-        'X-Credits-Charged'
+        'X-Credits-Charged',
+        'X-Output-Size-Bytes',
+        'X-Video-Encode-Mode'
       ]
     })
   );

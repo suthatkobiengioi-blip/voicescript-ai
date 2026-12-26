@@ -108,6 +108,91 @@ export function truncateToUtf8Bytes(
 }
 
 /**
+ * Splits long voiceover scripts (e.g., 4–10 minute videos exceeding 3,500 UTF-8 bytes)
+ * along paragraph/sentence/word boundaries so Cloud TTS synthesizes the full script
+ * without truncation or 400 payload-size errors.
+ */
+export function splitTextIntoTtsChunks(
+  text: string,
+  maxUtf8Bytes = 2400
+): string[] {
+  const cleaned = text.trim();
+  if (!cleaned) return [];
+  if (Buffer.byteLength(cleaned, 'utf8') <= maxUtf8Bytes) {
+    return [cleaned];
+  }
+
+  const chunks: string[] = [];
+  const paragraphs = cleaned
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  let current = '';
+
+  const flushCurrent = () => {
+    if (current.trim()) {
+      chunks.push(current.trim());
+      current = '';
+    }
+  };
+
+  const pushSentence = (sentence: string) => {
+    const s = sentence.trim();
+    if (!s) return;
+    if (Buffer.byteLength(s, 'utf8') > maxUtf8Bytes) {
+      // Split overly long sentence by words
+      flushCurrent();
+      const words = s.split(/\s+/);
+      let piece = '';
+      for (const word of words) {
+        const candidate = piece ? `${piece} ${word}` : word;
+        if (Buffer.byteLength(candidate, 'utf8') <= maxUtf8Bytes) {
+          piece = candidate;
+        } else {
+          if (piece) chunks.push(piece);
+          piece =
+            Buffer.byteLength(word, 'utf8') <= maxUtf8Bytes
+              ? word
+              : truncateToUtf8Bytes(word, maxUtf8Bytes);
+        }
+      }
+      if (piece) chunks.push(piece);
+      return;
+    }
+
+    const candidate = current ? `${current} ${s}` : s;
+    if (Buffer.byteLength(candidate, 'utf8') <= maxUtf8Bytes) {
+      current = candidate;
+    } else {
+      flushCurrent();
+      current = s;
+    }
+  };
+
+  for (const para of paragraphs) {
+    if (Buffer.byteLength(para, 'utf8') <= maxUtf8Bytes) {
+      const candidate = current ? `${current}\n\n${para}` : para;
+      if (Buffer.byteLength(candidate, 'utf8') <= maxUtf8Bytes) {
+        current = candidate;
+      } else {
+        flushCurrent();
+        current = para;
+      }
+      continue;
+    }
+    const sentences = para.match(/[^.!?…\n]+[.!?…]*|\S+/g) || [para];
+    for (const sentence of sentences) {
+      pushSentence(sentence);
+    }
+    flushCurrent();
+  }
+
+  flushCurrent();
+  return chunks;
+}
+
+/**
  * Selects the standard Google Cloud Neural2 voice for Free/default playback,
  * with a WaveNet fallback voice if Neural2 is unavailable.
  */
@@ -523,45 +608,28 @@ export class GoogleCloudTtsService implements TtsGenerator {
       );
     }
 
-    let chosenVoice = desc.voiceName;
-    let modelUsed =
-      desc.tier === 'pro' ? this.config.geminiTtsModel : 'cloud-tts-neural2';
-    let apiResult: {
-      ok: boolean;
-      status: number;
-      audioBuffer?: Buffer;
-      errorText?: string;
-    };
+    const synthesizeSingleChunk = async (
+      chunkText: string
+    ): Promise<{
+      audioBuffer: Buffer;
+      voiceName: string;
+      modelUsed: string;
+    }> => {
+      let chosenVoice = desc.voiceName;
+      let modelUsed =
+        desc.tier === 'pro' ? this.config.geminiTtsModel : 'cloud-tts-neural2';
+      let apiResult: {
+        ok: boolean;
+        status: number;
+        audioBuffer?: Buffer;
+        errorText?: string;
+      };
 
-    if (desc.tier === 'pro' && desc.proVoice) {
-      const safeText = truncateToUtf8Bytes(normalizedText);
-      const pro = desc.proVoice;
+      if (desc.tier === 'pro' && desc.proVoice) {
+        const safeText = truncateToUtf8Bytes(chunkText);
+        const pro = desc.proVoice;
 
-      // 1. Primary: Cloud TTS Gemini-TTS (GA gemini-2.5-flash-tts) with regional prompt & MP3 output
-      apiResult = await this.requestCloudTtsApi(accessToken, {
-        input: {
-          text: safeText,
-          prompt: pro.stylePrompt
-        },
-        voice: {
-          languageCode: pro.languageCode,
-          name: pro.voiceName,
-          modelName: pro.modelName
-        },
-        audioConfig: {
-          audioEncoding: 'MP3'
-        }
-      });
-
-      // 2. Fallback on 429 quota / transient error: Gemini-TTS Lite (separate quota bucket)
-      if (
-        !apiResult.ok &&
-        pro.modelName !== FALLBACK_GEMINI_TTS_MODEL
-      ) {
-        console.warn(
-          `[VoiceScript AI TTS] Primary ${pro.modelName} failed (HTTP ${apiResult.status}); retrying with ${FALLBACK_GEMINI_TTS_MODEL}`
-        );
-        modelUsed = FALLBACK_GEMINI_TTS_MODEL;
+        // 1. Primary: Cloud TTS Gemini-TTS (GA gemini-2.5-flash-tts) with regional prompt & MP3 output
         apiResult = await this.requestCloudTtsApi(accessToken, {
           input: {
             text: safeText,
@@ -570,39 +638,79 @@ export class GoogleCloudTtsService implements TtsGenerator {
           voice: {
             languageCode: pro.languageCode,
             name: pro.voiceName,
-            modelName: FALLBACK_GEMINI_TTS_MODEL
+            modelName: pro.modelName
           },
           audioConfig: {
             audioEncoding: 'MP3'
           }
         });
-      }
 
-      // 3. Fallback to Cloud TTS Chirp 3 HD (exact same voice persona, no Vertex RPM cap)
-      if (!apiResult.ok) {
-        console.warn(
-          `[VoiceScript AI TTS] Gemini-TTS fallback failed (HTTP ${apiResult.status}); falling back to ${pro.chirp3FallbackVoice}`
-        );
-        chosenVoice = pro.chirp3FallbackVoice;
-        modelUsed = 'cloud-tts-chirp3-hd';
-        apiResult = await this.requestCloudTtsApi(accessToken, {
-          input: { text: safeText },
-          voice: {
-            languageCode: pro.languageCode,
-            name: pro.chirp3FallbackVoice
-          },
-          audioConfig: {
-            audioEncoding: 'MP3'
-          }
-        });
-      }
+        // 2. Fallback on 429 quota / transient error: Gemini-TTS Lite (separate quota bucket)
+        if (
+          !apiResult.ok &&
+          pro.modelName !== FALLBACK_GEMINI_TTS_MODEL
+        ) {
+          console.warn(
+            `[VoiceScript AI TTS] Primary ${pro.modelName} failed (HTTP ${apiResult.status}); retrying with ${FALLBACK_GEMINI_TTS_MODEL}`
+          );
+          modelUsed = FALLBACK_GEMINI_TTS_MODEL;
+          apiResult = await this.requestCloudTtsApi(accessToken, {
+            input: {
+              text: safeText,
+              prompt: pro.stylePrompt
+            },
+            voice: {
+              languageCode: pro.languageCode,
+              name: pro.voiceName,
+              modelName: FALLBACK_GEMINI_TTS_MODEL
+            },
+            audioConfig: {
+              audioEncoding: 'MP3'
+            }
+          });
+        }
 
-      // 4. Final safety net: Neural2
-      if (!apiResult.ok) {
-        chosenVoice = desc.standardVoice.primaryVoice;
-        modelUsed = 'cloud-tts-neural2';
+        // 3. Fallback to Cloud TTS Chirp 3 HD (exact same voice persona, no Vertex RPM cap)
+        if (!apiResult.ok) {
+          console.warn(
+            `[VoiceScript AI TTS] Gemini-TTS fallback failed (HTTP ${apiResult.status}); falling back to ${pro.chirp3FallbackVoice}`
+          );
+          chosenVoice = pro.chirp3FallbackVoice;
+          modelUsed = 'cloud-tts-chirp3-hd';
+          apiResult = await this.requestCloudTtsApi(accessToken, {
+            input: { text: safeText },
+            voice: {
+              languageCode: pro.languageCode,
+              name: pro.chirp3FallbackVoice
+            },
+            audioConfig: {
+              audioEncoding: 'MP3'
+            }
+          });
+        }
+
+        // 4. Final safety net: Neural2
+        if (!apiResult.ok) {
+          chosenVoice = desc.standardVoice.primaryVoice;
+          modelUsed = 'cloud-tts-neural2';
+          apiResult = await this.requestCloudTtsApi(accessToken, {
+            input: { text: safeText },
+            voice: {
+              languageCode: desc.standardVoice.languageCode,
+              name: desc.standardVoice.primaryVoice,
+              ssmlGender: desc.standardVoice.ssmlGender
+            },
+            audioConfig: {
+              audioEncoding: 'MP3',
+              speakingRate: 1.0,
+              pitch: 0.0
+            }
+          });
+        }
+      } else {
+        // Standard Free voice: Google Cloud Neural2 with WaveNet fallback
         apiResult = await this.requestCloudTtsApi(accessToken, {
-          input: { text: safeText },
+          input: { text: chunkText },
           voice: {
             languageCode: desc.standardVoice.languageCode,
             name: desc.standardVoice.primaryVoice,
@@ -614,66 +722,79 @@ export class GoogleCloudTtsService implements TtsGenerator {
             pitch: 0.0
           }
         });
-      }
-    } else {
-      // Standard Free voice: Google Cloud Neural2 with WaveNet fallback
-      apiResult = await this.requestCloudTtsApi(accessToken, {
-        input: { text: normalizedText },
-        voice: {
-          languageCode: desc.standardVoice.languageCode,
-          name: desc.standardVoice.primaryVoice,
-          ssmlGender: desc.standardVoice.ssmlGender
-        },
-        audioConfig: {
-          audioEncoding: 'MP3',
-          speakingRate: 1.0,
-          pitch: 0.0
+
+        if (!apiResult.ok && apiResult.status === 400) {
+          chosenVoice = desc.standardVoice.fallbackVoice;
+          modelUsed = 'cloud-tts-wavenet';
+          apiResult = await this.requestCloudTtsApi(accessToken, {
+            input: { text: chunkText },
+            voice: {
+              languageCode: desc.standardVoice.languageCode,
+              name: desc.standardVoice.fallbackVoice,
+              ssmlGender: desc.standardVoice.ssmlGender
+            },
+            audioConfig: {
+              audioEncoding: 'MP3',
+              speakingRate: 1.0,
+              pitch: 0.0
+            }
+          });
         }
-      });
-
-      if (!apiResult.ok && apiResult.status === 400) {
-        chosenVoice = desc.standardVoice.fallbackVoice;
-        modelUsed = 'cloud-tts-wavenet';
-        apiResult = await this.requestCloudTtsApi(accessToken, {
-          input: { text: normalizedText },
-          voice: {
-            languageCode: desc.standardVoice.languageCode,
-            name: desc.standardVoice.fallbackVoice,
-            ssmlGender: desc.standardVoice.ssmlGender
-          },
-          audioConfig: {
-            audioEncoding: 'MP3',
-            speakingRate: 1.0,
-            pitch: 0.0
-          }
-        });
       }
+
+      if (!apiResult.ok || !apiResult.audioBuffer) {
+        throw new Error(
+          `Google Cloud TTS failed (HTTP ${apiResult.status}): ${apiResult.errorText || 'Unknown error'}`
+        );
+      }
+
+      return {
+        audioBuffer: apiResult.audioBuffer,
+        voiceName: chosenVoice,
+        modelUsed
+      };
+    };
+
+    const chunks =
+      Buffer.byteLength(normalizedText, 'utf8') > 3200
+        ? splitTextIntoTtsChunks(normalizedText, 2400)
+        : [normalizedText];
+
+    const audioBuffers: Buffer[] = [];
+    let finalVoice = desc.voiceName;
+    let finalModel =
+      desc.tier === 'pro' ? this.config.geminiTtsModel : 'cloud-tts-neural2';
+
+    for (const chunk of chunks) {
+      const synthesized = await synthesizeSingleChunk(chunk);
+      audioBuffers.push(synthesized.audioBuffer);
+      finalVoice = synthesized.voiceName;
+      finalModel = synthesized.modelUsed;
     }
 
-    if (!apiResult.ok || !apiResult.audioBuffer) {
-      throw new Error(
-        `Google Cloud TTS failed (HTTP ${apiResult.status}): ${apiResult.errorText || 'Unknown error'}`
-      );
-    }
+    const combinedAudio =
+      audioBuffers.length === 1
+        ? audioBuffers[0]
+        : Buffer.concat(audioBuffers);
 
     this.putCache(desc.cacheKey, {
-      audioBuffer: apiResult.audioBuffer,
-      voiceName: chosenVoice,
+      audioBuffer: combinedAudio,
+      voiceName: finalVoice,
       languageCode: desc.languageCode,
       voiceTier: desc.tier,
       voiceRegion: desc.region,
-      modelUsed,
+      modelUsed: finalModel,
       expiresAt: this.nowMsFn() + this.ttlMs
     });
 
     return {
-      audioBuffer: apiResult.audioBuffer,
+      audioBuffer: combinedAudio,
       contentType: 'audio/mpeg',
-      voiceName: chosenVoice,
+      voiceName: finalVoice,
       languageCode: desc.languageCode,
       voiceTier: desc.tier,
       voiceRegion: desc.region,
-      modelUsed,
+      modelUsed: finalModel,
       cacheHit: false,
       cacheKey: desc.cacheKey
     };

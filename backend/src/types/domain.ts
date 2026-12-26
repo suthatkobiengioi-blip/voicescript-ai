@@ -253,6 +253,7 @@ export interface VideoJobRecord {
   wordCount?: number;
   outputObjectPath?: string | null;
   outputSizeBytes?: number | null;
+  encodeMode?: 'stream_copy' | 'reencode' | null;
   ttsVoiceName?: string | null;
   ttsCacheStatus?: 'HIT' | 'MISS' | null;
   errorCode?: string | null;
@@ -286,6 +287,7 @@ export type ApiErrorCode =
   | 'RATE_LIMITED'
   | 'AI_PROCESSING_FAILED'
   | 'JOB_NOT_READY'
+  | 'JOB_TIMEOUT'
   | 'STORAGE_UNAVAILABLE'
   | 'TWO_FACTOR_REQUIRED'
   | 'TWO_FACTOR_INVALID_CODE'

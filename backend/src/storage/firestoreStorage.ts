@@ -1031,6 +1031,46 @@ export class FirestoreStorageRepository implements StorageRepository {
     };
   }
 
+  async failVideoJobIfNotTerminal(
+    jobId: string,
+    uid: string,
+    patch: Partial<VideoJobRecord>
+  ): Promise<{ transitioned: boolean; job: VideoJobRecord | null }> {
+    const ref = this.videoJobsCol().doc(jobId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        return { transitioned: false, job: null };
+      }
+      const existing = snap.data() as VideoJobRecord;
+      if (existing.uid !== uid) {
+        return { transitioned: false, job: null };
+      }
+      if (existing.status === 'completed' || existing.status === 'failed') {
+        return { transitioned: false, job: existing };
+      }
+      const cleanedPatch: Record<string, unknown> = {
+        status: 'failed',
+        stage: 'failed',
+        updatedAt: patch.updatedAt ?? new Date().toISOString()
+      };
+      for (const [key, value] of Object.entries(patch)) {
+        if (key === 'id' || key === 'uid' || value === undefined) continue;
+        cleanedPatch[key] = value;
+      }
+      tx.set(ref, cleanedPatch, { merge: true });
+      return {
+        transitioned: true,
+        job: {
+          ...existing,
+          ...(cleanedPatch as Partial<VideoJobRecord>),
+          status: 'failed',
+          stage: 'failed'
+        }
+      };
+    });
+  }
+
   async listVideoJobsByUser(
     uid: string,
     limit = 30

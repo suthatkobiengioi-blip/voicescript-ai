@@ -6,7 +6,7 @@ import {
   ALLOWED_VIDEO_MIME_TYPES,
   AppConfig,
   getPlanVideoUploadLimits,
-  MAX_TTS_TEXT_CHARS,
+  MAX_LONG_VIDEO_TTS_CHARS,
   UNLIMITED_MAX_DURATION_SECONDS
 } from '../config/env';
 import { StorageRepository } from '../storage/storageRepository';
@@ -37,6 +37,8 @@ import {
 } from './ttsService';
 import { probeVideoDurationFromFile } from './videoDurationService';
 import { VideoVoiceoverRenderer } from './videoVoiceoverService';
+
+export const DEFAULT_STALE_PROCESSING_TIMEOUT_MS = 6 * 60 * 1000; // 6 minutes without heartbeat
 
 export class VideoJobError extends Error {
   constructor(
@@ -142,6 +144,8 @@ function sanitizeFileName(raw?: string): string {
 }
 
 export class VideoJobService {
+  private readonly staleProcessingTimeoutMs: number;
+
   constructor(
     private readonly config: AppConfig,
     private readonly storage: StorageRepository,
@@ -151,8 +155,27 @@ export class VideoJobService {
     private readonly geminiService: GeminiGenerator,
     private readonly ttsService: TtsGenerator,
     private readonly videoVoiceoverService: VideoVoiceoverRenderer,
-    private readonly nowFn: () => Date = () => new Date()
-  ) {}
+    private readonly nowFn: () => Date = () => new Date(),
+    staleProcessingTimeoutMs: number = DEFAULT_STALE_PROCESSING_TIMEOUT_MS
+  ) {
+    this.staleProcessingTimeoutMs = Math.max(1000, staleProcessingTimeoutMs);
+  }
+
+  private logStage(
+    job: Pick<VideoJobRecord, 'id' | 'jobType'>,
+    stage: string,
+    extra: Record<string, unknown> = {}
+  ): void {
+    console.info(
+      JSON.stringify({
+        tag: 'video_job',
+        jobId: job.id,
+        jobType: job.jobType,
+        stage,
+        ...extra
+      })
+    );
+  }
 
   isDirectUploadEnabled(): boolean {
     return this.videoStorage.isConfigured();
@@ -454,12 +477,12 @@ export class VideoJobService {
         'Please provide script text for AI voiceover.'
       );
     }
-    if (normalizedText.length > MAX_TTS_TEXT_CHARS) {
+    if (normalizedText.length > MAX_LONG_VIDEO_TTS_CHARS) {
       throw new VideoJobError(
         400,
         'INVALID_INPUT',
-        `Nội dung lời đọc tối đa ${MAX_TTS_TEXT_CHARS.toLocaleString('en-US')} ký tự.`,
-        `Voiceover script exceeds the ${MAX_TTS_TEXT_CHARS.toLocaleString('en-US')}-character limit.`
+        `Nội dung lời đọc cho video dài tối đa ${MAX_LONG_VIDEO_TTS_CHARS.toLocaleString('en-US')} ký tự.`,
+        `Voiceover script exceeds the ${MAX_LONG_VIDEO_TTS_CHARS.toLocaleString('en-US')}-character ceiling for long videos.`
       );
     }
 
@@ -578,7 +601,90 @@ export class VideoJobService {
     };
   }
 
-  async getJobForUser(jobId: string, uid: string): Promise<VideoJobRecord> {
+  /**
+   * Atomically transitions a non-terminal job to `failed` and refunds credits ONCE
+   * (guarded by `failVideoJobIfNotTerminal` so worker errors and watchdog timeouts
+   * can NEVER double-refund credits).
+   */
+  private async failJobAtomicallyAndRefund(
+    job: VideoJobRecord,
+    user: UserAccount,
+    errorInfo: {
+      code: string;
+      messageVi: string;
+      messageEn: string;
+    }
+  ): Promise<VideoJobRecord> {
+    const failIso = this.nowFn().toISOString();
+    const { transitioned, job: transitionedJob } =
+      await this.storage.failVideoJobIfNotTerminal(job.id, user.uid, {
+        progressPercent: job.progressPercent,
+        errorCode: errorInfo.code,
+        errorMessageVi: errorInfo.messageVi,
+        errorMessageEn: errorInfo.messageEn,
+        completedAt: failIso,
+        updatedAt: failIso
+      });
+
+    if (!transitioned) {
+      return transitionedJob ?? job;
+    }
+
+    const creditAction =
+      job.jobType === 'voiceover' ? 'dubbed_video' : 'video_script';
+    let refunded = false;
+    if (job.chargedCredits > 0 && !job.creditRefunded) {
+      try {
+        await this.creditService.refundCredits(
+          user,
+          job.chargedCredits,
+          creditAction,
+          { reason: errorInfo.code, jobId: job.id },
+          job.chargedCostUsd
+        );
+        refunded = true;
+      } catch (refundErr) {
+        console.error(
+          `[Toorex Backend] Credit refund error for VideoJob ${job.id}:`,
+          refundErr
+        );
+      }
+    }
+
+    if (job.reservedMonthKey) {
+      await this.quotaService
+        .releaseQuota(user.uid, job.reservedMonthKey)
+        .catch(() => {});
+    }
+
+    const finalJob =
+      (await this.storage.updateVideoJob(job.id, {
+        creditRefunded: refunded,
+        updatedAt: this.nowFn().toISOString()
+      })) ?? {
+        ...(transitionedJob ?? job),
+        status: 'failed' as const,
+        stage: 'failed' as const,
+        creditRefunded: refunded,
+        errorCode: errorInfo.code,
+        errorMessageVi: errorInfo.messageVi,
+        errorMessageEn: errorInfo.messageEn
+      };
+
+    this.logStage(job, 'failed', {
+      errorCode: errorInfo.code,
+      creditRefunded: refunded,
+      chargedCredits: job.chargedCredits
+    });
+
+    return finalJob;
+  }
+
+  async getJobForUser(
+    jobId: string,
+    uid: string,
+    userForWatchdog?: UserAccount
+  ): Promise<VideoJobRecord> {
     const job = await this.storage.getVideoJob(jobId);
     if (!job) {
       throw new VideoJobError(
@@ -596,6 +702,30 @@ export class VideoJobService {
         'You do not have permission to view this video job.'
       );
     }
+
+    // Stale-job watchdog: recover jobs whose Cloud Run worker crashed/OOM'd/timed out mid-flight
+    if (job.status === 'processing') {
+      const lastBeatIso = job.updatedAt || job.startedAt || job.createdAt;
+      const lastBeatMs = Date.parse(lastBeatIso);
+      const nowMs = this.nowFn().getTime();
+      if (
+        Number.isFinite(lastBeatMs) &&
+        nowMs - lastBeatMs >= this.staleProcessingTimeoutMs
+      ) {
+        const owner =
+          userForWatchdog ?? (await this.storage.getUser(job.uid));
+        if (owner) {
+          return this.failJobAtomicallyAndRefund(job, owner, {
+            code: 'JOB_TIMEOUT',
+            messageVi:
+              'Tác vụ xử lý video bị gián đoạn hoặc quá thời gian chờ trên máy chủ. Credit của bạn đã được hoàn lại tự động — bạn có thể bấm Thử lại.',
+            messageEn:
+              'Video processing timed out or was interrupted on the server. Your credits were automatically refunded — you can click Retry.'
+          });
+        }
+      }
+    }
+
     return job;
   }
 
@@ -633,8 +763,9 @@ export class VideoJobService {
   }
 
   /**
-   * Executes a queued video job idempotently with atomic claim, `/tmp` streaming
-   * cleanup in `finally`, and automatic atomic credit refund on any error.
+   * Executes a queued video job idempotently with atomic claim, per-stage structured
+   * telemetry, live ffmpeg progress heartbeats, `/tmp` streaming cleanup in `finally`,
+   * and atomic credit refund on any error.
    */
   async processJob(
     jobId: string,
@@ -644,7 +775,7 @@ export class VideoJobService {
     credits: CreditSnapshot;
     alreadyHandled: boolean;
   }> {
-    const existing = await this.getJobForUser(jobId, user.uid);
+    const existing = await this.getJobForUser(jobId, user.uid, user);
     if (existing.status !== 'queued') {
       const credits = await this.creditService.getCreditSnapshot(user);
       return { job: existing, credits, alreadyHandled: true };
@@ -656,11 +787,12 @@ export class VideoJobService {
       this.nowFn().toISOString()
     );
     if (!claimed) {
-      const latest = await this.getJobForUser(jobId, user.uid);
+      const latest = await this.getJobForUser(jobId, user.uid, user);
       const credits = await this.creditService.getCreditSnapshot(user);
       return { job: latest, credits, alreadyHandled: true };
     }
 
+    const jobStartedMs = Date.now();
     const tempDir = await fsp.mkdtemp(
       path.join(os.tmpdir(), 'toorex-video-job-')
     );
@@ -668,19 +800,31 @@ export class VideoJobService {
     const inputFilePath = path.join(tempDir, `input${inputExt}`);
 
     try {
-      await this.videoStorage.downloadObjectToFile(
+      const dlStart = Date.now();
+      const downloadedBytes = await this.videoStorage.downloadObjectToFile(
         claimed.objectPath,
         inputFilePath
       );
+      this.logStage(claimed, 'gcs_download', {
+        status: 'ok',
+        bytes: downloadedBytes,
+        durationMs: Date.now() - dlStart
+      });
 
       if (claimed.jobType === 'script') {
         const effectivePlan = this.quotaService.resolveEffectivePlan(user);
+        const probeStart = Date.now();
         const probedDuration = await probeVideoDurationFromFile(inputFilePath);
         const effectiveDuration =
           probedDuration ??
           (claimed.durationSeconds && claimed.durationSeconds > 0
             ? Math.round(claimed.durationSeconds)
             : 60);
+        this.logStage(claimed, 'ffprobe', {
+          status: 'ok',
+          durationSeconds: effectiveDuration,
+          durationMs: Date.now() - probeStart
+        });
 
         if (effectiveDuration > UNLIMITED_MAX_DURATION_SECONDS) {
           throw new QuotaError(
@@ -718,6 +862,7 @@ export class VideoJobService {
           throw new Error('Video AI generation is not available on this Gemini service.');
         }
 
+        const aiStart = Date.now();
         const aiResult = await this.geminiService.generateFromVideo({
           gcsUri: gsUri,
           videoBuffer,
@@ -725,6 +870,12 @@ export class VideoJobService {
           outputLanguage: claimed.outputLanguage,
           writingStyle,
           durationSeconds: effectiveDuration
+        });
+        this.logStage(claimed, 'vertex_ai', {
+          status: 'ok',
+          model: aiResult.modelUsed,
+          wordCount: aiResult.wordCount,
+          durationMs: Date.now() - aiStart
         });
 
         const item: GeneratedScriptItem = {
@@ -764,6 +915,11 @@ export class VideoJobService {
             resultScript: item
           };
 
+        this.logStage(claimed, 'completed', {
+          totalDurationMs: Date.now() - jobStartedMs,
+          scriptId: item.id
+        });
+
         const credits = await this.creditService.getCreditSnapshot(user);
         return { job: completed, credits, alreadyHandled: false };
       }
@@ -771,9 +927,11 @@ export class VideoJobService {
       // jobType === 'voiceover'
       await this.storage.updateVideoJob(claimed.id, {
         stage: 'synthesizing_tts',
-        progressPercent: 35
+        progressPercent: 35,
+        updatedAt: this.nowFn().toISOString()
       });
 
+      const ttsStart = Date.now();
       const ttsInput = {
         text: claimed.voiceText || '',
         language: claimed.outputLanguage,
@@ -784,22 +942,51 @@ export class VideoJobService {
       const cachedTts = this.ttsService.getCached(ttsInput);
       const ttsResult =
         cachedTts ?? (await this.ttsService.synthesize(ttsInput));
+      this.logStage(claimed, 'tts', {
+        status: 'ok',
+        voiceName: ttsResult.voiceName,
+        cacheHit: ttsResult.cacheHit,
+        textChars: (claimed.voiceText || '').length,
+        audioBytes: ttsResult.audioBuffer.length,
+        durationMs: Date.now() - ttsStart
+      });
 
       await this.storage.updateVideoJob(claimed.id, {
         stage: 'merging_video',
         progressPercent: 60,
         ttsVoiceName: ttsResult.voiceName,
-        ttsCacheStatus: ttsResult.cacheHit ? 'HIT' : 'MISS'
+        ttsCacheStatus: ttsResult.cacheHit ? 'HIT' : 'MISS',
+        updatedAt: this.nowFn().toISOString()
       });
 
+      const encodeStart = Date.now();
+      let lastDbHeartbeatAt = Date.now();
+      let encodeMode: 'stream_copy' | 'reencode' = 'stream_copy';
       const outputFilePath = path.join(tempDir, 'dubbed-output.mp4');
+
       if (this.videoVoiceoverService.renderVideoWithVoiceoverFromFile) {
-        await this.videoVoiceoverService.renderVideoWithVoiceoverFromFile({
-          inputVideoPath: inputFilePath,
-          videoMimeType: claimed.mimeType,
-          audioBuffer: ttsResult.audioBuffer,
-          outputVideoPath: outputFilePath
-        });
+        const rendered =
+          await this.videoVoiceoverService.renderVideoWithVoiceoverFromFile({
+            inputVideoPath: inputFilePath,
+            videoMimeType: claimed.mimeType,
+            audioBuffer: ttsResult.audioBuffer,
+            outputVideoPath: outputFilePath,
+            expectedDurationSeconds: claimed.durationSeconds,
+            onProgress: async (fraction) => {
+              const now = Date.now();
+              if (now - lastDbHeartbeatAt < 2500) return;
+              lastDbHeartbeatAt = now;
+              const pct = Math.min(84, Math.max(61, 60 + Math.round(fraction * 24)));
+              await this.storage
+                .updateVideoJob(claimed.id, {
+                  stage: 'merging_video',
+                  progressPercent: pct,
+                  updatedAt: this.nowFn().toISOString()
+                })
+                .catch(() => {});
+            }
+          });
+        encodeMode = rendered.encodeMode ?? 'stream_copy';
       } else {
         const videoBuf = await fsp.readFile(inputFilePath);
         const rendered =
@@ -811,17 +998,35 @@ export class VideoJobService {
         await fsp.writeFile(outputFilePath, rendered.videoBuffer);
       }
 
-      await this.storage.updateVideoJob(claimed.id, {
-        stage: 'uploading_output',
-        progressPercent: 85
+      const outStat = await fsp.stat(outputFilePath);
+      this.logStage(claimed, 'ffmpeg_encode', {
+        status: 'ok',
+        encodeMode,
+        inputBytes: downloadedBytes,
+        outputBytes: outStat.size,
+        durationMs: Date.now() - encodeStart
       });
 
+      await this.storage.updateVideoJob(claimed.id, {
+        stage: 'uploading_output',
+        progressPercent: 86,
+        encodeMode,
+        updatedAt: this.nowFn().toISOString()
+      });
+
+      const uploadStart = Date.now();
       const outputObjectPath = `outputs/${user.uid}/${claimed.id}.mp4`;
       const uploaded = await this.videoStorage.uploadFileToObject(
         outputFilePath,
         outputObjectPath,
         'video/mp4'
       );
+      this.logStage(claimed, 'gcs_upload', {
+        status: 'ok',
+        outputObjectPath,
+        outputBytes: uploaded.sizeBytes,
+        durationMs: Date.now() - uploadStart
+      });
 
       const doneIso = this.nowFn().toISOString();
       const completed =
@@ -829,6 +1034,7 @@ export class VideoJobService {
           status: 'completed',
           stage: 'completed',
           progressPercent: 100,
+          encodeMode,
           outputObjectPath,
           outputSizeBytes: uploaded.sizeBytes,
           completedAt: doneIso,
@@ -838,9 +1044,16 @@ export class VideoJobService {
           status: 'completed' as const,
           stage: 'completed' as const,
           progressPercent: 100,
+          encodeMode,
           outputObjectPath,
           outputSizeBytes: uploaded.sizeBytes
         };
+
+      this.logStage(claimed, 'completed', {
+        totalDurationMs: Date.now() - jobStartedMs,
+        encodeMode,
+        outputBytes: uploaded.sizeBytes
+      });
 
       const credits = await this.creditService.getCreditSnapshot(user);
       return { job: completed, credits, alreadyHandled: false };
@@ -863,6 +1076,19 @@ export class VideoJobService {
         errorCode = err.code;
         errorMessageVi = err.messageVi;
         errorMessageEn = err.messageEn;
+      } else if (
+        err instanceof Error &&
+        /timed out|timeout/i.test(err.message)
+      ) {
+        errorCode = 'JOB_TIMEOUT';
+        errorMessageVi =
+          'Quá thời gian xử lý video trên máy chủ. Credit của bạn đã được hoàn lại tự động — vui lòng thử lại.';
+        errorMessageEn =
+          'Video processing timed out on the server. Your credits were automatically refunded — please try again.';
+        console.error(
+          `[Toorex Backend] VideoJob ${claimed.id} (${claimed.jobType}) timed out:`,
+          err.message
+        );
       } else {
         console.error(
           `[Toorex Backend] VideoJob ${claimed.id} (${claimed.jobType}) failed:`,
@@ -870,55 +1096,11 @@ export class VideoJobService {
         );
       }
 
-      const creditAction =
-        claimed.jobType === 'voiceover' ? 'dubbed_video' : 'video_script';
-      let refunded = false;
-      if (claimed.chargedCredits > 0) {
-        try {
-          await this.creditService.refundCredits(
-            user,
-            claimed.chargedCredits,
-            creditAction,
-            { reason: errorCode, jobId: claimed.id },
-            claimed.chargedCostUsd
-          );
-          refunded = true;
-        } catch (refundErr) {
-          console.error(
-            `[Toorex Backend] Credit refund error for VideoJob ${claimed.id}:`,
-            refundErr
-          );
-        }
-      }
-
-      if (claimed.reservedMonthKey) {
-        await this.quotaService
-          .releaseQuota(user.uid, claimed.reservedMonthKey)
-          .catch(() => {});
-      }
-
-      const failIso = this.nowFn().toISOString();
-      const failed =
-        (await this.storage.updateVideoJob(claimed.id, {
-          status: 'failed',
-          stage: 'failed',
-          progressPercent: 100,
-          creditRefunded: refunded,
-          errorCode,
-          errorMessageVi,
-          errorMessageEn,
-          completedAt: failIso,
-          updatedAt: failIso
-        })) ?? {
-          ...claimed,
-          status: 'failed' as const,
-          stage: 'failed' as const,
-          progressPercent: 100,
-          creditRefunded: refunded,
-          errorCode,
-          errorMessageVi,
-          errorMessageEn
-        };
+      const failed = await this.failJobAtomicallyAndRefund(claimed, user, {
+        code: errorCode,
+        messageVi: errorMessageVi,
+        messageEn: errorMessageEn
+      });
 
       const credits = await this.creditService.getCreditSnapshot(user);
       return { job: failed, credits, alreadyHandled: false };

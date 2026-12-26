@@ -211,6 +211,11 @@ export interface StorageRepository {
     jobId: string,
     patch: Partial<VideoJobRecord>
   ): Promise<VideoJobRecord | null>;
+  failVideoJobIfNotTerminal(
+    jobId: string,
+    uid: string,
+    patch: Partial<VideoJobRecord>
+  ): Promise<{ transitioned: boolean; job: VideoJobRecord | null }>;
   listVideoJobsByUser(uid: string, limit?: number): Promise<VideoJobRecord[]>;
 
   deleteAllUserData(uid: string): Promise<void>;

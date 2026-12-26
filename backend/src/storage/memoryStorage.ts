@@ -980,6 +980,47 @@ export class MemoryStorageRepository implements StorageRepository {
     };
   }
 
+  async failVideoJobIfNotTerminal(
+    jobId: string,
+    uid: string,
+    patch: Partial<VideoJobRecord>
+  ): Promise<{ transitioned: boolean; job: VideoJobRecord | null }> {
+    const existing = this.videoJobs.get(jobId);
+    if (!existing || existing.uid !== uid) {
+      return { transitioned: false, job: null };
+    }
+    if (existing.status === 'completed' || existing.status === 'failed') {
+      return {
+        transitioned: false,
+        job: {
+          ...existing,
+          ...(existing.resultScript
+            ? { resultScript: { ...existing.resultScript } }
+            : {})
+        }
+      };
+    }
+    const updated: VideoJobRecord = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      uid: existing.uid,
+      status: 'failed',
+      stage: 'failed',
+      updatedAt: patch.updatedAt ?? new Date().toISOString()
+    };
+    this.videoJobs.set(jobId, updated);
+    return {
+      transitioned: true,
+      job: {
+        ...updated,
+        ...(updated.resultScript
+          ? { resultScript: { ...updated.resultScript } }
+          : {})
+      }
+    };
+  }
+
   async listVideoJobsByUser(
     uid: string,
     limit = 30

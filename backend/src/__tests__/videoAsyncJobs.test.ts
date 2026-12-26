@@ -9,7 +9,12 @@ import {
 import { AppConfig } from '../config/env';
 import { GeminiGenerator } from '../services/geminiService';
 import { InMemoryVideoObjectStorage } from '../services/gcsVideoStorageService';
-import { VideoVoiceoverRenderer } from '../services/videoVoiceoverService';
+import { splitTextIntoTtsChunks } from '../services/ttsService';
+import {
+  canUseFastH264StreamCopy,
+  parseFfmpegStreamInfo,
+  VideoVoiceoverRenderer
+} from '../services/videoVoiceoverService';
 
 function createPhaseBHarness(overrides?: {
   videoStorage?: InMemoryVideoObjectStorage;
@@ -18,6 +23,7 @@ function createPhaseBHarness(overrides?: {
   videoVoiceoverService?: VideoVoiceoverRenderer;
   maintenanceMode?: boolean;
   costBudget?: CostBudgetConfig;
+  staleVideoJobTimeoutMs?: number;
 }) {
   let nowMs = new Date('2026-12-26T08:00:00.000Z').getTime();
   const videoStorage =
@@ -60,7 +66,8 @@ function createPhaseBHarness(overrides?: {
     geminiService: overrides?.geminiService,
     videoVoiceoverService: overrides?.videoVoiceoverService,
     nowFn: () => new Date(nowMs),
-    nowMsFn: () => nowMs
+    nowMsFn: () => nowMs,
+    staleVideoJobTimeoutMs: overrides?.staleVideoJobTimeoutMs
   });
 
   return {
@@ -518,5 +525,184 @@ describe('Phase B — Direct-to-GCS upload & Asynchronous Video Jobs', () => {
       });
     expect(capRes.status).toBe(402);
     expect(capRes.body.error.code).toBe('COST_CAP_EXCEEDED');
+  });
+
+  it('recovers stale stuck processing jobs via watchdog -> failed (JOB_TIMEOUT) with single atomic credit refund', async () => {
+    const h = createPhaseBHarness({ staleVideoJobTimeoutMs: 60_000 });
+    const user = await createSession(h.app, 'stale-watchdog@example.com');
+
+    const initRes = await request(h.app)
+      .post('/api/video/uploads/init')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        fileName: 'long-4min.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: FAKE_MP4_BYTES.length,
+        durationSeconds: 110
+      });
+    const objectPath = initRes.body.objectPath as string;
+    h.inMemoryVideoStorage.seedObject(objectPath, FAKE_MP4_BYTES, 'video/mp4');
+
+    const createRes = await request(h.app)
+      .post('/api/video/jobs')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        jobType: 'voiceover',
+        objectPath,
+        outputLanguage: 'vi',
+        text: 'Lời thoại mẫu cho video dài bị gián đoạn giữa chừng.',
+        voiceGender: 'female',
+        voiceTier: 'standard'
+      });
+    expect(createRes.status).toBe(202);
+    expect(createRes.body.credits.balance).toBe(15 - CREDIT_COSTS.dubbed_video);
+    const jobId = createRes.body.jobId as string;
+
+    // Simulate a worker crashing mid-ffmpeg while stuck at 60%
+    await h.storage.updateVideoJob(jobId, {
+      status: 'processing',
+      stage: 'merging_video',
+      progressPercent: 60,
+      startedAt: '2026-12-26T08:00:00.000Z',
+      updatedAt: '2026-12-26T08:00:00.000Z'
+    });
+
+    // Advance clock past staleVideoJobTimeoutMs (75s > 60s)
+    h.advanceSeconds(75);
+
+    const poll1 = await request(h.app)
+      .get(`/api/video/jobs/${jobId}`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(poll1.status).toBe(200);
+    expect(poll1.headers['cache-control']).toBe('no-store');
+    expect(poll1.body.job.status).toBe('failed');
+    expect(poll1.body.job.errorCode).toBe('JOB_TIMEOUT');
+    expect(poll1.body.job.creditRefunded).toBe(true);
+    expect(poll1.body.credits.balance).toBe(15); // Restored!
+
+    // Polling again MUST NOT double-refund credits
+    const poll2 = await request(h.app)
+      .get(`/api/video/jobs/${jobId}`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(poll2.status).toBe(200);
+    expect(poll2.body.credits.balance).toBe(15);
+  });
+
+  it('handles ffmpeg timeout during voiceover cleanly (-> failed + JOB_TIMEOUT + refund) and streams completed /download chunked without Content-Length', async () => {
+    const timingOutRenderer: VideoVoiceoverRenderer = {
+      renderVideoWithVoiceover: async () => {
+        throw new Error('ffmpeg (reencode) timed out after 480s');
+      },
+      renderVideoWithVoiceoverFromFile: async () => {
+        throw new Error('ffmpeg (reencode) timed out after 480s');
+      }
+    };
+
+    const h = createPhaseBHarness({ videoVoiceoverService: timingOutRenderer });
+    const user = await createSession(h.app, 'ffmpeg-timeout@example.com');
+    const initRes = await request(h.app)
+      .post('/api/video/uploads/init')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        fileName: 'clip.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: FAKE_MP4_BYTES.length,
+        durationSeconds: 90
+      });
+    const objectPath = initRes.body.objectPath as string;
+    h.inMemoryVideoStorage.seedObject(objectPath, FAKE_MP4_BYTES, 'video/mp4');
+
+    const createRes = await request(h.app)
+      .post('/api/video/jobs')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        jobType: 'voiceover',
+        objectPath,
+        outputLanguage: 'vi',
+        text: 'Thử nghiệm timeout ffmpeg trên video dài.',
+        voiceGender: 'female',
+        voiceTier: 'standard'
+      });
+    expect(createRes.status).toBe(202);
+    expect(createRes.body.credits.balance).toBe(15 - CREDIT_COSTS.dubbed_video);
+
+    const procRes = await request(h.app)
+      .post(`/api/video/jobs/${createRes.body.jobId}/process`)
+      .set('Authorization', `Bearer ${user.token}`);
+    expect(procRes.status).toBe(200);
+    expect(procRes.body.status).toBe('failed');
+    expect(procRes.body.job.errorCode).toBe('JOB_TIMEOUT');
+    expect(procRes.body.job.creditRefunded).toBe(true);
+    expect(procRes.body.credits.balance).toBe(15);
+
+    // Verify chunked streaming download (omits Content-Length to bypass Cloud Run 32 MiB cap)
+    const okHarness = createPhaseBHarness();
+    const okUser = await createSession(okHarness.app, 'chunked-dl@example.com');
+    const okInit = await request(okHarness.app)
+      .post('/api/video/uploads/init')
+      .set('Authorization', `Bearer ${okUser.token}`)
+      .send({
+        fileName: 'big.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: FAKE_MP4_BYTES.length
+      });
+    okHarness.inMemoryVideoStorage.seedObject(
+      okInit.body.objectPath,
+      FAKE_MP4_BYTES,
+      'video/mp4'
+    );
+    const okCreate = await request(okHarness.app)
+      .post('/api/video/jobs')
+      .set('Authorization', `Bearer ${okUser.token}`)
+      .send({
+        jobType: 'voiceover',
+        objectPath: okInit.body.objectPath,
+        outputLanguage: 'vi',
+        text: 'Kiểm tra header chunked streaming.',
+        voiceGender: 'female',
+        voiceTier: 'standard'
+      });
+    await request(okHarness.app)
+      .post(`/api/video/jobs/${okCreate.body.jobId}/process`)
+      .set('Authorization', `Bearer ${okUser.token}`);
+
+    const dl = await request(okHarness.app)
+      .get(`/api/video/jobs/${okCreate.body.jobId}/download`)
+      .set('Authorization', `Bearer ${okUser.token}`);
+    expect(dl.status).toBe(200);
+    expect(dl.headers['content-length']).toBeUndefined();
+    expect(Number(dl.headers['x-output-size-bytes'])).toBeGreaterThan(0);
+    expect(dl.headers['x-video-encode-mode']).toBe('stream_copy');
+  });
+
+  it('splits long 4-5 minute Vietnamese scripts into safe TTS UTF-8 chunks and detects H.264 stream-copy eligibility', () => {
+    const longVietnameseScript = Array.from(
+      { length: 45 },
+      (_, idx) =>
+        `Đoạn ${idx + 1}: Hôm nay chúng ta cùng khám phá hành trình dài tại Melbourne với những góc quay tự nhiên và câu chuyện đầy cảm hứng.`
+    ).join('\n\n');
+
+    expect(Buffer.byteLength(longVietnameseScript, 'utf8')).toBeGreaterThan(5000);
+    const chunks = splitTextIntoTtsChunks(longVietnameseScript, 2400);
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    for (const chunk of chunks) {
+      expect(Buffer.byteLength(chunk, 'utf8')).toBeLessThanOrEqual(2400);
+    }
+    expect(chunks.join(' ')).toContain('Đoạn 45:');
+
+    const h264Stderr =
+      'Duration: 00:04:30.50, start: 0.000000\nStream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709), 1920x1080, 1450 kb/s, 30 fps';
+    const h264Info = parseFfmpegStreamInfo(h264Stderr);
+    expect(h264Info.videoCodec).toBe('h264');
+    expect(h264Info.pixFmt).toBe('yuv420p');
+    expect(Math.round(h264Info.durationSeconds ?? 0)).toBe(271);
+    expect(canUseFastH264StreamCopy('video/mp4', h264Info)).toBe(true);
+    expect(canUseFastH264StreamCopy('video/webm', h264Info)).toBe(false);
+
+    const hevcStderr =
+      'Duration: 00:02:10.00\nStream #0:0: Video: hevc (Main 10), yuv420p10le, 1920x1080';
+    const hevcInfo = parseFfmpegStreamInfo(hevcStderr);
+    expect(hevcInfo.videoCodec).toBe('hevc');
+    expect(canUseFastH264StreamCopy('video/quicktime', hevcInfo)).toBe(false);
   });
 });

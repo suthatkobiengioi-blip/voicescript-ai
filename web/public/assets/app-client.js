@@ -103,6 +103,10 @@
       stageUploadingOutput: 'Đang hoàn tất tệp video MP4...',
       downloadingVideoStep: 'Đang tải tệp video MP4 về máy...',
       processingStep: 'Đang tạo nội dung...',
+      processingFailed: 'Xử lý video không thành công',
+      pollConnectionLost: 'Mất kết nối trong lúc theo dõi tiến trình xử lý video. Nếu tác vụ bị lỗi, credit sẽ tự động được hoàn lại — bạn có thể bấm Thử lại.',
+      retryReuseCloud: 'Video gốc đã có sẵn trên đám mây — bấm Thử lại để chạy ngay mà không cần tải lên lại.',
+      retryReupload: 'Bạn có thể bấm Thử lại ngay bên cạnh.',
       doneStep: 'Hoàn tất!',
       copiedScript: 'Đã sao chép kịch bản!',
       copiedPost: 'Đã sao chép bài đăng!',
@@ -181,6 +185,10 @@
       stageUploadingOutput: 'Finalizing dubbed MP4 video...',
       downloadingVideoStep: 'Downloading dubbed MP4 video...',
       processingStep: 'Creating your content...',
+      processingFailed: 'Video processing failed',
+      pollConnectionLost: 'Lost connection while tracking video processing. If the job failed, your credits will be refunded automatically — click Retry to try again.',
+      retryReuseCloud: 'Your video is already uploaded to the cloud — click Retry to run again without re-uploading.',
+      retryReupload: 'You can click Retry to try again.',
       doneStep: 'Done!',
       copiedScript: 'Video script copied!',
       copiedPost: 'Social post copied!',
@@ -284,6 +292,8 @@
     voiceRegion: 'north',
     activeDetailScript: null,
     pendingVideoRenderTarget: null, // { script, context: 'result' | 'detail' }
+    lastFailedVideoScript: null, // { file, objectPath, contentType, durationSeconds }
+    lastFailedVideoDub: null, // { script, sourceFile, context, objectPath }
 
     // History
     historyItems: [],
@@ -777,6 +787,8 @@
     state.pending2faEmail = '';
     state.currentResult = null;
     state.historyItems = [];
+    state.lastFailedVideoScript = null;
+    state.lastFailedVideoDub = null;
     sourceVideoByScriptId.clear();
     objectPathByScriptId.clear();
     ttsBlobCache.clear();
@@ -1583,10 +1595,55 @@
           : job.errorMessageVi || job.errorMessageEn || t().networkError;
       const err = new Error(msg);
       err.code = job.errorCode || 'AI_PROCESSING_FAILED';
+      err.job = job;
       return err;
     };
 
-    const startPolling = () => {
+    const pollUntilTerminal = async () => {
+      let consecutiveErrors = 0;
+      const MAX_CONSECUTIVE_POLL_ERRORS = 5;
+      for (let i = 0; i < 300; i += 1) {
+        await new Promise((r) => window.setTimeout(r, 2000));
+        try {
+          const snap = await apiJson(`/api/video/jobs/${encodeURIComponent(jobId)}`);
+          consecutiveErrors = 0;
+          if (snap?.credits) {
+            state.credits = snap.credits;
+            renderQuotaAndHeader();
+            renderSettings();
+          }
+          if (snap?.job) {
+            if (typeof onProgress === 'function') {
+              onProgress(
+                snap.job.progressPercent || 50,
+                formatVideoJobStageLabel(snap.job.stage),
+                snap.job
+              );
+            }
+            if (snap.job.status === 'completed') return snap;
+            if (snap.job.status === 'failed') throw extractJobFailure(snap.job);
+          }
+        } catch (pollErr) {
+          if (pollErr && pollErr.job && pollErr.job.status === 'failed') {
+            throw pollErr;
+          }
+          if (pollErr && (pollErr.status === 401 || pollErr.status === 403 || pollErr.status === 404)) {
+            throw pollErr;
+          }
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= MAX_CONSECUTIVE_POLL_ERRORS) {
+            const err = new Error(t().pollConnectionLost);
+            err.code = 'POLL_NETWORK_LOST';
+            throw err;
+          }
+        }
+      }
+      const timeoutErr = new Error(t().pollConnectionLost);
+      timeoutErr.code = 'POLL_TIMEOUT';
+      throw timeoutErr;
+    };
+
+    const startLivePollOverlay = () => {
       pollTimer = window.setInterval(async () => {
         if (settled) return;
         try {
@@ -1604,25 +1661,51 @@
             );
           }
         } catch {
-          // Transient poll hiccup; active /process request remains authoritative
+          // Transient poll hiccup; handled cleanly if /process drops
         }
-      }, 1500);
+      }, 2000);
     };
 
-    startPolling();
+    startLivePollOverlay();
     try {
-      const proc = await apiJson(
-        `/api/video/jobs/${encodeURIComponent(jobId)}/process`,
-        { method: 'POST' }
-      );
+      let proc = null;
+      try {
+        proc = await apiJson(
+          `/api/video/jobs/${encodeURIComponent(jobId)}/process`,
+          { method: 'POST' }
+        );
+      } catch (procErr) {
+        // If /process HTTP connection dropped (network glitch / proxy timeout / 502 / 504),
+        // seamlessly switch to authoritative polling instead of hanging or failing prematurely!
+        const isTransient =
+          !procErr ||
+          procErr.status === 0 ||
+          procErr.status === 502 ||
+          procErr.status === 503 ||
+          procErr.status === 504;
+        if (!isTransient) {
+          throw procErr;
+        }
+        settled = true;
+        if (pollTimer) {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        return await pollUntilTerminal();
+      }
+
       settled = true;
+      if (pollTimer) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
       if (proc?.credits) {
         state.credits = proc.credits;
         renderQuotaAndHeader();
         renderSettings();
       }
       if (!proc?.job) {
-        throw new Error(t().networkError);
+        return await pollUntilTerminal();
       }
       if (proc.job.status === 'failed') {
         throw extractJobFailure(proc.job);
@@ -1630,27 +1713,7 @@
       if (proc.job.status === 'completed') {
         return proc;
       }
-      // If another request already claimed it and is still running, poll until terminal state
-      for (let i = 0; i < 180; i += 1) {
-        await new Promise((r) => window.setTimeout(r, 1500));
-        const snap = await apiJson(`/api/video/jobs/${encodeURIComponent(jobId)}`);
-        if (snap?.credits) {
-          state.credits = snap.credits;
-          renderQuotaAndHeader();
-        }
-        if (snap?.job) {
-          if (typeof onProgress === 'function') {
-            onProgress(
-              snap.job.progressPercent || 50,
-              formatVideoJobStageLabel(snap.job.stage),
-              snap.job
-            );
-          }
-          if (snap.job.status === 'completed') return snap;
-          if (snap.job.status === 'failed') throw extractJobFailure(snap.job);
-        }
-      }
-      throw new Error(t().networkError);
+      return await pollUntilTerminal();
     } finally {
       settled = true;
       if (pollTimer) {
@@ -1671,7 +1734,15 @@
     state.isProcessing = true;
     currentPct = 6;
     setProcessingButtonsDisabled(true);
-    setVisible($('processing-box'), true);
+    const box = $('processing-box');
+    if (box) box.classList.remove('is-failed');
+    setVisible($('processing-retry-row'), false);
+    const sub = $('processing-sub');
+    if (sub) {
+      sub.textContent =
+        sub.getAttribute(`data-${state.lang}`) || sub.textContent;
+    }
+    setVisible(box, true);
     updateProgressUi(6, labelText || t().processingStep);
 
     if (progressTimerId) window.clearInterval(progressTimerId);
@@ -1693,7 +1764,7 @@
     if (labelText) $('processing-label').textContent = labelText;
   }
 
-  function finishProgress(success) {
+  function finishProgress(success, failedOptions) {
     if (progressTimerId) {
       window.clearInterval(progressTimerId);
       progressTimerId = null;
@@ -1701,15 +1772,33 @@
     state.isProcessing = false;
     setProcessingButtonsDisabled(false);
 
+    const box = $('processing-box');
     if (success) {
+      if (box) box.classList.remove('is-failed');
+      setVisible($('processing-retry-row'), false);
       updateProgressUi(100, t().doneStep);
       window.setTimeout(() => {
         if (!state.isProcessing) {
-          setVisible($('processing-box'), false);
+          setVisible(box, false);
         }
       }, 650);
+    } else if (failedOptions && failedOptions.showRetry) {
+      if (box) box.classList.add('is-failed');
+      setVisible(box, true);
+      updateProgressUi(currentPct, t().processingFailed);
+      const sub = $('processing-sub');
+      if (sub) sub.textContent = failedOptions.message || t().networkError;
+      const note = $('processing-retry-note');
+      if (note) {
+        note.textContent = failedOptions.reuseCloud
+          ? t().retryReuseCloud
+          : t().retryReupload;
+      }
+      setVisible($('processing-retry-row'), true);
     } else {
-      setVisible($('processing-box'), false);
+      if (box) box.classList.remove('is-failed');
+      setVisible($('processing-retry-row'), false);
+      setVisible(box, false);
     }
   }
 
@@ -1720,9 +1809,12 @@
     $('video-generate-btn').disabled = disabled || !state.videoFile;
   }
 
-  async function runGeneration(mode) {
+  async function runGeneration(mode, retryOptions) {
     if (state.isProcessing) return;
     showGlobalError('');
+
+    let uploadedObjectPathForRetry = retryOptions?.objectPath || '';
+    let uploadedContentTypeForRetry = retryOptions?.contentType || '';
 
     try {
       let data;
@@ -1767,43 +1859,84 @@
           updateProgressUi(currentPct, frac < 1 ? t().uploadingStep : t().processingStep);
         });
       } else if (mode === 'video') {
-        if (!state.videoFile) return;
-        const uploadedVideoFile = state.videoFile;
+        const uploadedVideoFile = retryOptions?.file || state.videoFile;
+        if (!uploadedVideoFile) return;
+        const durationForJob =
+          retryOptions?.durationSeconds ?? state.videoDurationSeconds;
         const limits = getVideoLimits();
+        state.lastFailedVideoScript = null;
 
         if (limits.directUploadEnabled) {
           // Phase B: Direct-to-GCS resumable upload + Firestore async video job
-          startProgress(t().uploadingCloudStep(0));
+          startProgress(
+            uploadedObjectPathForRetry ? t().stageQueued : t().uploadingCloudStep(0)
+          );
           if (progressTimerId) {
             window.clearInterval(progressTimerId);
             progressTimerId = null;
           }
 
-          const { objectPath, contentType } = await uploadVideoDirectToGcs(
-            uploadedVideoFile,
-            state.videoDurationSeconds,
-            (frac) => {
-              const upPct = Math.round(frac * 100);
-              currentPct = Math.max(currentPct, 5 + frac * 43);
-              updateProgressUi(currentPct, t().uploadingCloudStep(upPct));
-            }
-          );
+          let objectPath = uploadedObjectPathForRetry;
+          let contentType = uploadedContentTypeForRetry || uploadedVideoFile.type || 'video/mp4';
+
+          if (!objectPath) {
+            const uploaded = await uploadVideoDirectToGcs(
+              uploadedVideoFile,
+              durationForJob,
+              (frac) => {
+                const upPct = Math.round(frac * 100);
+                currentPct = Math.max(currentPct, 5 + frac * 43);
+                updateProgressUi(currentPct, t().uploadingCloudStep(upPct));
+              }
+            );
+            objectPath = uploaded.objectPath;
+            contentType = uploaded.contentType;
+            uploadedObjectPathForRetry = objectPath;
+            uploadedContentTypeForRetry = contentType;
+          } else {
+            currentPct = 48;
+            updateProgressUi(48, t().stageQueued);
+          }
+
+          const createJobWithPath = (targetPath) =>
+            apiJson('/api/video/jobs', {
+              method: 'POST',
+              body: {
+                jobType: 'script',
+                objectPath: targetPath,
+                fileName: uploadedVideoFile.name,
+                mimeType: contentType,
+                outputLanguage: state.outputLanguage,
+                writingStyle: state.writingStyle,
+                ...(durationForJob > 0 ? { durationSeconds: durationForJob } : {})
+              }
+            });
 
           updateProgressUi(50, t().stageQueued);
-          const created = await apiJson('/api/video/jobs', {
-            method: 'POST',
-            body: {
-              jobType: 'script',
-              objectPath,
-              fileName: uploadedVideoFile.name,
-              mimeType: contentType,
-              outputLanguage: state.outputLanguage,
-              writingStyle: state.writingStyle,
-              ...(state.videoDurationSeconds > 0
-                ? { durationSeconds: state.videoDurationSeconds }
-                : {})
+          let created;
+          try {
+            created = await createJobWithPath(objectPath);
+          } catch (createErr) {
+            // If cached GCS object expired, re-upload seamlessly once
+            if (createErr.status === 400 && retryOptions?.objectPath) {
+              const reuploaded = await uploadVideoDirectToGcs(
+                uploadedVideoFile,
+                durationForJob,
+                (frac) => {
+                  const upPct = Math.round(frac * 100);
+                  currentPct = Math.max(currentPct, 5 + frac * 43);
+                  updateProgressUi(currentPct, t().uploadingCloudStep(upPct));
+                }
+              );
+              objectPath = reuploaded.objectPath;
+              contentType = reuploaded.contentType;
+              uploadedObjectPathForRetry = objectPath;
+              uploadedContentTypeForRetry = contentType;
+              created = await createJobWithPath(objectPath);
+            } else {
+              throw createErr;
             }
-          });
+          }
 
           if (created?.credits) state.credits = created.credits;
           if (created?.quota) state.quota = created.quota;
@@ -1878,7 +2011,25 @@
       }
       finishProgress(true);
     } catch (err) {
-      finishProgress(false);
+      if (mode === 'video' && state.authStep === 'authenticated') {
+        const fileForRetry = retryOptions?.file || state.videoFile;
+        state.lastFailedVideoScript = fileForRetry
+          ? {
+              file: fileForRetry,
+              objectPath: uploadedObjectPathForRetry,
+              contentType: uploadedContentTypeForRetry,
+              durationSeconds:
+                retryOptions?.durationSeconds ?? state.videoDurationSeconds
+            }
+          : null;
+        finishProgress(false, {
+          showRetry: Boolean(fileForRetry),
+          reuseCloud: Boolean(uploadedObjectPathForRetry),
+          message: err.message || t().networkError
+        });
+      } else {
+        finishProgress(false);
+      }
       if (state.authStep === 'authenticated') {
         if (err.status === 402 || err.code === 'INSUFFICIENT_CREDITS') {
           void loadCreditLedger();
@@ -2066,6 +2217,7 @@
     setVisible($('result-audio-player-wrap'), false);
     setVisible($('result-social-audio-wrap'), false);
     setBannerMessage($('result-video-render-status'), '');
+    setVisible($('result-video-retry-row'), false);
 
     const isVideo = script.inputType === 'video';
     setVisible($('res-create-video-btn'), isVideo);
@@ -2163,6 +2315,10 @@
   async function renderDubbedVideo(script, sourceFile, context, preuploadedObjectPath) {
     const statusBanner =
       context === 'detail' ? $('detail-status-banner') : $('result-video-render-status');
+    const retryRow =
+      context === 'detail' ? $('detail-video-retry-row') : $('result-video-retry-row');
+    const retryNote =
+      context === 'detail' ? $('detail-video-retry-note') : $('result-video-retry-note');
     const errorHandler =
       context === 'detail'
         ? (m) => setBannerMessage($('detail-error-banner'), m)
@@ -2171,15 +2327,18 @@
       context === 'detail' ? $('detail-create-video-btn') : $('res-create-video-btn');
 
     errorHandler('');
+    setVisible(retryRow, false);
     setBannerMessage(statusBanner, t().renderingVideo);
     btn.disabled = true;
+
+    let activeObjectPath = preuploadedObjectPath || objectPathByScriptId.get(script.id) || '';
 
     try {
       const ttsPayload = buildTtsPayload(script.videoScript60s, script.outputLanguage);
       const limits = getVideoLimits();
 
       if (limits.directUploadEnabled) {
-        let objectPath = preuploadedObjectPath || objectPathByScriptId.get(script.id) || '';
+        let objectPath = activeObjectPath;
         let contentType = sourceFile?.type || 'video/mp4';
 
         if (!objectPath) {
@@ -2196,6 +2355,7 @@
           );
           objectPath = uploaded.objectPath;
           contentType = uploaded.contentType;
+          activeObjectPath = objectPath;
           objectPathByScriptId.set(script.id, objectPath);
         }
 
@@ -2233,6 +2393,7 @@
             );
             objectPath = reuploaded.objectPath;
             contentType = reuploaded.contentType;
+            activeObjectPath = objectPath;
             objectPathByScriptId.set(script.id, objectPath);
             created = await createVoiceoverJob(objectPath);
           } else {
@@ -2258,6 +2419,8 @@
 
         triggerBrowserDownload(res.blob, `toorex-voiceover-${script.id}.mp4`);
         setBannerMessage(statusBanner, '');
+        setVisible(retryRow, false);
+        state.lastFailedVideoDub = null;
         showGlobalToast(t().videoDownloaded);
         return;
       }
@@ -2281,10 +2444,25 @@
 
       triggerBrowserDownload(res.blob, `toorex-voiceover-${script.id}.mp4`);
       setBannerMessage(statusBanner, '');
+      setVisible(retryRow, false);
+      state.lastFailedVideoDub = null;
       showGlobalToast(t().videoDownloaded);
     } catch (err) {
       setBannerMessage(statusBanner, '');
-      errorHandler(err.message || t().networkError);
+      const errMsg = err.message || t().networkError;
+      errorHandler(errMsg);
+      state.lastFailedVideoDub = {
+        script,
+        sourceFile: sourceFile || sourceVideoByScriptId.get(script.id) || null,
+        context,
+        objectPath: activeObjectPath || objectPathByScriptId.get(script.id) || ''
+      };
+      if (retryNote) {
+        retryNote.textContent = state.lastFailedVideoDub.objectPath
+          ? `${errMsg} — ${t().retryReuseCloud}`
+          : errMsg;
+      }
+      setVisible(retryRow, true);
     } finally {
       btn.disabled = false;
     }
@@ -2491,6 +2669,7 @@
     state.activeDetailScript = script;
     setBannerMessage($('detail-status-banner'), '');
     setBannerMessage($('detail-error-banner'), '');
+    setVisible($('detail-video-retry-row'), false);
     setVisible($('detail-audio-wrap'), false);
     $('detail-audio-el').pause();
     renderDetailModalContent(script);
@@ -3034,6 +3213,39 @@
     });
     $('res-create-video-btn').addEventListener('click', () => {
       startCreateVideoFlow(state.currentResult, 'result');
+    });
+    $('processing-retry-btn')?.addEventListener('click', () => {
+      if (state.lastFailedVideoScript) {
+        void runGeneration('video', state.lastFailedVideoScript);
+      } else if (state.videoFile) {
+        void runGeneration('video');
+      }
+    });
+    $('res-retry-video-btn')?.addEventListener('click', () => {
+      const failed = state.lastFailedVideoDub;
+      if (failed && failed.script) {
+        void renderDubbedVideo(
+          failed.script,
+          failed.sourceFile,
+          'result',
+          failed.objectPath
+        );
+      } else if (state.currentResult) {
+        startCreateVideoFlow(state.currentResult, 'result');
+      }
+    });
+    $('detail-retry-video-btn')?.addEventListener('click', () => {
+      const failed = state.lastFailedVideoDub;
+      if (failed && failed.script) {
+        void renderDubbedVideo(
+          failed.script,
+          failed.sourceFile,
+          'detail',
+          failed.objectPath
+        );
+      } else if (state.activeDetailScript) {
+        startCreateVideoFlow(state.activeDetailScript, 'detail');
+      }
     });
     $('res-download-audio-btn').addEventListener('click', () => {
       if (state.currentResult) {

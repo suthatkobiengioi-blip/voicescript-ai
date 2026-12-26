@@ -27,7 +27,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/app-client.css?v=4" />
+    <link rel="stylesheet" href="/assets/app-client.css?v=5" />
   </head>
   <body class="webapp-body" data-auth-step="login">
     <!-- TOP BAR (1 ROW) -->
@@ -631,9 +631,15 @@
                 <div class="progress-track">
                   <div id="processing-bar" class="progress-fill" style="width: 0%"></div>
                 </div>
-                <p class="processing-sub" data-vi="Vui lòng chờ trong giây lát, hệ thống đang xử lý kịch bản &amp; bài đăng." data-en="Please wait a moment while we craft your script and social post.">
+                <p id="processing-sub" class="processing-sub" data-vi="Vui lòng chờ trong giây lát, hệ thống đang xử lý kịch bản &amp; bài đăng." data-en="Please wait a moment while we craft your script and social post.">
                   Vui lòng chờ trong giây lát, hệ thống đang xử lý kịch bản &amp; bài đăng.
                 </p>
+                <div id="processing-retry-row" class="retry-action-row" hidden aria-hidden="true">
+                  <span id="processing-retry-note" class="retry-action-note"></span>
+                  <button type="button" id="processing-retry-btn" class="btn-primary btn-xs" data-vi="Thử lại" data-en="Retry">
+                    Thử lại
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -679,8 +685,14 @@
                     <audio id="result-audio-el" class="inline-audio" controls></audio>
                   </div>
 
-                  <!-- Video Render Status -->
+                  <!-- Video Render Status & Retry -->
                   <div id="result-video-render-status" class="alert-banner alert-info" role="status" hidden aria-hidden="true"></div>
+                  <div id="result-video-retry-row" class="retry-action-row" hidden aria-hidden="true">
+                    <span id="result-video-retry-note" class="retry-action-note"></span>
+                    <button type="button" id="res-retry-video-btn" class="btn-primary btn-xs" data-vi="Thử lại" data-en="Retry">
+                      Thử lại
+                    </button>
+                  </div>
 
                   <!-- 2x2 Action Grid -->
                   <div id="result-script-actions" class="action-grid-2x2">
@@ -1001,6 +1013,12 @@
         <div id="detail-voice-picker" class="voice-picker-box"></div>
         <div id="detail-status-banner" class="alert-banner alert-info" role="status" hidden aria-hidden="true"></div>
         <div id="detail-error-banner" class="alert-banner alert-error" role="alert" hidden aria-hidden="true"></div>
+        <div id="detail-video-retry-row" class="retry-action-row" hidden aria-hidden="true">
+          <span id="detail-video-retry-note" class="retry-action-note"></span>
+          <button type="button" id="detail-retry-video-btn" class="btn-primary btn-xs" data-vi="Thử lại" data-en="Retry">
+            Thử lại
+          </button>
+        </div>
 
         <div class="modal-scroll-body">
           <div class="output-block">
@@ -1149,6 +1167,6 @@
       </div>
     </div>
 
-    <script src="/assets/app-client.js?v=5" defer></script>
+    <script src="/assets/app-client.js?v=6" defer></script>
   </body>
 </html>
