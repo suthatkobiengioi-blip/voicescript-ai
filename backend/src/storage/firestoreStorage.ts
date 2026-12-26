@@ -962,15 +962,25 @@ export class FirestoreStorageRepository implements StorageRepository {
         this.creditLedgerCol().where('uid', '==', uid).limit(250).get()
       ]);
 
-    const batch = this.db.batch();
-    scriptsSnap.docs.forEach((doc) => batch.delete(doc.ref));
-    quotasSnap.docs.forEach((doc) => batch.delete(doc.ref));
-    securitySnap.docs.forEach((doc) => batch.delete(doc.ref));
-    ledgerSnap.docs.forEach((doc) => batch.delete(doc.ref));
-    batch.delete(this.userDoc(uid));
-    batch.set(this.db.collection('deleted_users').doc(uid), {
-      deletedAt: new Date().toISOString()
-    });
-    await batch.commit();
+    const refsToDelete = [
+      ...scriptsSnap.docs.map((doc) => doc.ref),
+      ...quotasSnap.docs.map((doc) => doc.ref),
+      ...securitySnap.docs.map((doc) => doc.ref),
+      ...ledgerSnap.docs.map((doc) => doc.ref),
+      this.userDoc(uid)
+    ];
+
+    const BATCH_LIMIT = 400;
+    for (let i = 0; i < refsToDelete.length; i += BATCH_LIMIT) {
+      const chunk = refsToDelete.slice(i, i + BATCH_LIMIT);
+      const batch = this.db.batch();
+      chunk.forEach((ref) => batch.delete(ref));
+      if (i + BATCH_LIMIT >= refsToDelete.length) {
+        batch.set(this.db.collection('deleted_users').doc(uid), {
+          deletedAt: new Date().toISOString()
+        });
+      }
+      await batch.commit();
+    }
   }
 }

@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import { z } from 'zod';
-import { AppConfig, PLAN_POLICIES } from '../config/env';
+import { AppConfig, isAdminTestEmail, PLAN_POLICIES } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
 import { requireAdmin } from '../middleware/requireAdmin';
+import { AccountService } from '../services/accountService';
 import {
   AdminAssistantError,
   AdminAssistantRateLimiter,
@@ -19,6 +20,8 @@ import {
   PlanTier,
   UserAccount
 } from '../types/domain';
+
+export const MAX_ADMIN_BULK_DELETE_UIDS = 50;
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>
@@ -46,6 +49,14 @@ const adminAssistantRequestSchema = z.object({
     .optional(),
   actionId: z.string().trim().min(1).max(80).optional(),
   confirm: z.boolean().optional()
+});
+
+const bulkDeleteUsersSchema = z.object({
+  uids: z
+    .array(z.string().trim().min(1).max(160))
+    .min(1)
+    .max(MAX_ADMIN_BULK_DELETE_UIDS),
+  confirmText: z.string().trim()
 });
 
 const patchAdminUserSchema = z
@@ -86,6 +97,7 @@ export interface AdminUserSummary {
   verified: boolean;
   twoFactorEnabled: boolean;
   disabled: boolean;
+  isProtectedAdmin: boolean;
   usageCount: number;
   quotaLimit: number;
   creditBalance: number;
@@ -106,6 +118,7 @@ export interface AdminRouterDeps {
   quotaService: QuotaService;
   creditService: CreditService;
   twoFactorService: TwoFactorService;
+  accountService?: AccountService;
   adminAssistantService?: AdminAssistantService;
   adminAssistantRateLimiter?: AdminAssistantRateLimiter;
   nowFn?: () => Date;
@@ -127,6 +140,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     quotaService,
     creditService,
     twoFactorService,
+    accountService,
     nowFn = () => new Date()
   } = deps;
   const adminAssistantService =
@@ -137,12 +151,23 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       quotaService,
       creditService,
       twoFactorService,
+      accountService,
       nowFn
     });
   const adminAssistantRateLimiter =
     deps.adminAssistantRateLimiter ?? new AdminAssistantRateLimiter();
 
   router.use(...requireAdmin(authService, config));
+
+  async function performAccountDeletion(uid: string): Promise<void> {
+    if (accountService) {
+      await accountService.deleteAccount(uid);
+      return;
+    }
+    await storage.deleteAllUserData(uid);
+    twoFactorService.clearUserRateLimit(uid);
+    await authService.deleteAuthProviderUser(uid);
+  }
 
   async function buildAdminUserSummary(
     user: UserAccount,
@@ -163,6 +188,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       verified: Boolean(user.emailVerified),
       twoFactorEnabled: Boolean(twoFactor.enabled),
       disabled: Boolean(user.disabled),
+      isProtectedAdmin: isAdminTestEmail(user.email, config.adminTestEmails),
       usageCount: quotaRec.usedCount,
       quotaLimit: PLAN_POLICIES[effectivePlan].monthlyLimit,
       creditBalance: creditSnap.balance,
@@ -501,6 +527,247 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       const summary = await buildAdminUserSummary(updatedUser, monthKey);
       res.status(200).json({
         user: summary,
+        auditLog: auditEntry
+      });
+    })
+  );
+
+  /**
+   * POST /api/admin/users/bulk-delete
+   * Permanently deletes up to 50 user accounts in one request.
+   * Requires `confirmText: "DELETE"` and strictly rejects the signed-in admin
+   * (`CANNOT_DELETE_SELF`) or any account in `ADMIN_TEST_EMAILS` (`PROTECTED_ADMIN_ACCOUNT`)
+   * BEFORE deleting any account.
+   */
+  router.post(
+    '/users/bulk-delete',
+    asyncHandler(async (req: Request, res: Response) => {
+      const adminUser = req.authUser!;
+      const parsed = bulkDeleteUsersSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: `Vui lòng cung cấp danh sách từ 1 đến ${MAX_ADMIN_BULK_DELETE_UIDS} tài khoản và chuỗi xác nhận confirmText: "DELETE".`,
+            messageEn: `Provide between 1 and ${MAX_ADMIN_BULK_DELETE_UIDS} user UIDs and confirmText: "DELETE".`
+          }
+        });
+        return;
+      }
+
+      if (parsed.data.confirmText !== 'DELETE') {
+        res.status(400).json({
+          error: {
+            code: 'CONFIRMATION_REQUIRED',
+            message: 'Bắt buộc nhập chính xác "DELETE" để xác nhận xóa tài khoản hàng loạt.',
+            messageEn: 'Exact confirmation text "DELETE" is required for bulk account deletion.'
+          }
+        });
+        return;
+      }
+
+      const uniqueUids = Array.from(
+        new Set(parsed.data.uids.map((u) => u.trim()).filter(Boolean))
+      );
+
+      // Fast-fail self UID check before reading DB
+      if (uniqueUids.includes(adminUser.uid)) {
+        res.status(403).json({
+          error: {
+            code: 'CANNOT_DELETE_SELF',
+            message: 'Không thể tự xóa tài khoản quản trị viên đang đăng nhập.',
+            messageEn: 'You cannot delete your own signed-in administrator account.'
+          }
+        });
+        return;
+      }
+
+      // Pre-validate every UID before deleting anything so protected accounts abort atomically
+      const targetsToDelete: UserAccount[] = [];
+      const notFoundUids: string[] = [];
+      const adminEmailLower = adminUser.email.trim().toLowerCase();
+
+      for (const uid of uniqueUids) {
+        const user = await storage.getUser(uid);
+        if (!user) {
+          notFoundUids.push(uid);
+          continue;
+        }
+        if (
+          user.uid === adminUser.uid ||
+          user.email.trim().toLowerCase() === adminEmailLower
+        ) {
+          res.status(403).json({
+            error: {
+              code: 'CANNOT_DELETE_SELF',
+              message: 'Không thể tự xóa tài khoản quản trị viên đang đăng nhập.',
+              messageEn: 'You cannot delete your own signed-in administrator account.'
+            }
+          });
+          return;
+        }
+        if (isAdminTestEmail(user.email, config.adminTestEmails)) {
+          res.status(403).json({
+            error: {
+              code: 'PROTECTED_ADMIN_ACCOUNT',
+              message: `Tài khoản ${user.email} thuộc danh sách quản trị viên được bảo vệ (ADMIN_TEST_EMAILS) và không thể bị xóa.`,
+              messageEn: `Account ${user.email} is in the protected administrator list (ADMIN_TEST_EMAILS) and cannot be deleted.`,
+              details: { protectedEmail: user.email, protectedUid: user.uid }
+            }
+          });
+          return;
+        }
+        targetsToDelete.push(user);
+      }
+
+      if (targetsToDelete.length === 0) {
+        res.status(404).json({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Không tìm thấy tài khoản nào hợp lệ để xóa.',
+            messageEn: 'None of the requested user accounts were found.'
+          }
+        });
+        return;
+      }
+
+      const deletedUsers: Array<{ uid: string; email: string }> = [];
+      for (const target of targetsToDelete) {
+        await performAccountDeletion(target.uid);
+        deletedUsers.push({ uid: target.uid, email: target.email });
+      }
+
+      const emailSummary = deletedUsers.map((u) => u.email).join(', ');
+      const auditEntry: AdminAuditLogRecord = {
+        id: `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        adminUid: adminUser.uid,
+        adminEmail: adminUser.email,
+        targetUid:
+          deletedUsers.length === 1
+            ? deletedUsers[0].uid
+            : `bulk:${deletedUsers.length}`,
+        targetEmail:
+          emailSummary.length > 220
+            ? `${emailSummary.slice(0, 217)}...`
+            : emailSummary,
+        changes: {
+          action: 'bulk_delete_users',
+          deletedCount: deletedUsers.length,
+          deletedUsers,
+          ...(notFoundUids.length > 0 ? { notFoundUids } : {})
+        },
+        source: 'admin_ui',
+        createdAt: nowFn().toISOString()
+      };
+
+      await storage.addAdminAuditLog(auditEntry);
+
+      res.status(200).json({
+        deletedCount: deletedUsers.length,
+        deletedUsers,
+        notFoundUids,
+        auditLog: auditEntry
+      });
+    })
+  );
+
+  /**
+   * DELETE /api/admin/users/:uid
+   * Permanently deletes a single user account using the same safe cleanup flow as
+   * DELETE /api/account and records the mutation in `admin_audit_logs`.
+   * Strictly blocks deleting the signed-in admin (`CANNOT_DELETE_SELF`) or any
+   * account matching `ADMIN_TEST_EMAILS` (`PROTECTED_ADMIN_ACCOUNT`).
+   */
+  router.delete(
+    '/users/:uid',
+    asyncHandler(async (req: Request, res: Response) => {
+      const adminUser = req.authUser!;
+      const targetUid = String(req.params.uid || '').trim();
+      if (!targetUid) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Thiếu mã người dùng (uid).',
+            messageEn: 'Missing target user uid.'
+          }
+        });
+        return;
+      }
+
+      if (targetUid === adminUser.uid) {
+        res.status(403).json({
+          error: {
+            code: 'CANNOT_DELETE_SELF',
+            message: 'Không thể tự xóa tài khoản quản trị viên đang đăng nhập.',
+            messageEn: 'You cannot delete your own signed-in administrator account.'
+          }
+        });
+        return;
+      }
+
+      const targetUser = await storage.getUser(targetUid);
+      if (!targetUser) {
+        res.status(404).json({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Không tìm thấy tài khoản người dùng.',
+            messageEn: 'User account not found.'
+          }
+        });
+        return;
+      }
+
+      if (
+        targetUser.uid === adminUser.uid ||
+        targetUser.email.trim().toLowerCase() ===
+          adminUser.email.trim().toLowerCase()
+      ) {
+        res.status(403).json({
+          error: {
+            code: 'CANNOT_DELETE_SELF',
+            message: 'Không thể tự xóa tài khoản quản trị viên đang đăng nhập.',
+            messageEn: 'You cannot delete your own signed-in administrator account.'
+          }
+        });
+        return;
+      }
+
+      if (isAdminTestEmail(targetUser.email, config.adminTestEmails)) {
+        res.status(403).json({
+          error: {
+            code: 'PROTECTED_ADMIN_ACCOUNT',
+            message: `Tài khoản ${targetUser.email} thuộc danh sách quản trị viên được bảo vệ (ADMIN_TEST_EMAILS) và không thể bị xóa.`,
+            messageEn: `Account ${targetUser.email} is in the protected administrator list (ADMIN_TEST_EMAILS) and cannot be deleted.`
+          }
+        });
+        return;
+      }
+
+      await performAccountDeletion(targetUser.uid);
+
+      const auditEntry: AdminAuditLogRecord = {
+        id: `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        adminUid: adminUser.uid,
+        adminEmail: adminUser.email,
+        targetUid: targetUser.uid,
+        targetEmail: targetUser.email,
+        changes: {
+          action: 'delete_user',
+          deleted: true,
+          previousPlan: targetUser.plan
+        },
+        source: 'admin_ui',
+        createdAt: nowFn().toISOString()
+      };
+
+      await storage.addAdminAuditLog(auditEntry);
+
+      res.status(200).json({
+        deleted: true,
+        deletedUser: {
+          uid: targetUser.uid,
+          email: targetUser.email
+        },
         auditLog: auditEntry
       });
     })

@@ -7,7 +7,7 @@ import {
   Part,
   Type
 } from '@google/genai';
-import { AppConfig, PLAN_POLICIES } from '../config/env';
+import { AppConfig, isAdminTestEmail, PLAN_POLICIES } from '../config/env';
 import { StorageRepository } from '../storage/storageRepository';
 import {
   AdminAuditLogRecord,
@@ -15,12 +15,14 @@ import {
   PlanTier,
   UserAccount
 } from '../types/domain';
+import { AccountService } from './accountService';
 import { CreditError, CreditService } from './creditService';
 import { getMonthKey, QuotaService } from './quotaService';
 import { TwoFactorService } from './twoFactorService';
 
 export const MAX_ASSISTANT_CREDIT_DELTA = 5000;
 export const MAX_ASSISTANT_COST_CAP_USD = 250;
+export const MAX_ASSISTANT_DELETE_USERS = 50;
 export const PENDING_ACTION_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const MAX_TOOL_ROUNDS = 4;
 
@@ -36,7 +38,8 @@ export type AdminWriteToolName =
   | 'propose_adjust_user_credits'
   | 'propose_set_user_disabled'
   | 'propose_update_user_cost_budget'
-  | 'propose_reset_user_quota';
+  | 'propose_reset_user_quota'
+  | 'propose_delete_users';
 
 export interface PendingAdminAction {
   actionId: string;
@@ -125,6 +128,7 @@ export interface AdminAssistantDeps {
   quotaService: QuotaService;
   creditService: CreditService;
   twoFactorService: TwoFactorService;
+  accountService?: AccountService;
   nowFn?: () => Date;
 }
 
@@ -141,7 +145,8 @@ const WRITE_TOOLS = new Set<AdminWriteToolName>([
   'propose_adjust_user_credits',
   'propose_set_user_disabled',
   'propose_update_user_cost_budget',
-  'propose_reset_user_quota'
+  'propose_reset_user_quota',
+  'propose_delete_users'
 ]);
 
 const ADMIN_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
@@ -351,6 +356,26 @@ const ADMIN_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
       },
       required: ['emailOrUid']
     }
+  },
+  {
+    name: 'propose_delete_users',
+    description:
+      'WRITE (HIGH RISK — REQUIRES HUMAN CONFIRMATION): Proposes permanently deleting one or more end-user accounts (max 50). Automatically filters out and strictly refuses deleting the signed-in admin or any protected ADMIN_TEST_EMAILS account. Does NOT execute immediately.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        emailsOrUids: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'List of 1 to 50 target user emails or UIDs to delete.'
+        },
+        reason: {
+          type: Type.STRING,
+          description: 'Optional short reason for audit log.'
+        }
+      },
+      required: ['emailsOrUids']
+    }
   }
 ];
 
@@ -373,10 +398,11 @@ function buildSystemInstruction(lang: AdminAssistantLang, adminEmail: string): s
     langRule,
     'STRICT SECURITY & GOVERNANCE RULES:',
     '1. NEVER invent user emails, balances, spend numbers, or audit logs — ALWAYS call the appropriate READ tool first.',
-    '2. For ANY state-changing request (changing plan, adding/subtracting/setting/resetting credits, locking/unlocking accounts, changing cost cap, resetting quota), ALWAYS call the matching `propose_*` tool so the human admin sees a Confirmation Card and clicks Approve before execution.',
-    '3. NEVER claim a write action has already been executed during planning; clearly explain that it is awaiting admin confirmation.',
-    '4. NEVER expose raw password hashes, salts, encryption keys, or tokens.',
-    '5. Keep responses practical, accurate, and directly tied to Toorex Credit Wallet & PRO Hard Cost Cap operations.'
+    '2. For ANY state-changing request (changing plan, adding/subtracting/setting/resetting credits, locking/unlocking accounts, changing cost cap, resetting quota, or deleting accounts), ALWAYS call the matching `propose_*` tool so the human admin sees a Confirmation Card and clicks Approve before execution.',
+    '3. NEVER propose deleting the signed-in administrator or any ADMIN_TEST_EMAILS protected account; explain clearly that admin accounts are strictly protected.',
+    '4. NEVER claim a write action has already been executed during planning; clearly explain that it is awaiting admin confirmation.',
+    '5. NEVER expose raw password hashes, salts, encryption keys, or tokens.',
+    '6. Keep responses practical, accurate, and directly tied to Toorex Credit Wallet & PRO Hard Cost Cap operations.'
   ].join('\n');
 }
 
@@ -638,6 +664,156 @@ export class AdminAssistantService {
     errorMessage?: string;
   }> {
     this.pruneExpiredActions();
+    const nowIso = this.nowFn().toISOString();
+    const expiresAt = new Date(
+      this.nowFn().getTime() + PENDING_ACTION_TTL_MS
+    ).toISOString();
+    const actionId = `act_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+
+    if (toolName === 'propose_delete_users') {
+      const rawInputs: string[] = [];
+      if (Array.isArray(args.emailsOrUids)) {
+        for (const item of args.emailsOrUids) {
+          const val = String(item ?? '').trim();
+          if (val) rawInputs.push(val);
+        }
+      } else if (typeof args.emailOrUid === 'string' && args.emailOrUid.trim()) {
+        rawInputs.push(args.emailOrUid.trim());
+      }
+
+      const uniqueRefs = Array.from(new Set(rawInputs));
+      if (uniqueRefs.length === 0) {
+        return {
+          ok: false,
+          errorMessage:
+            'Vui lòng chỉ định ít nhất 1 email hoặc UID tài khoản cần xóa. / Please specify at least 1 email or UID to delete.'
+        };
+      }
+      if (uniqueRefs.length > MAX_ASSISTANT_DELETE_USERS) {
+        return {
+          ok: false,
+          errorMessage: `Giới hạn tối đa ${MAX_ASSISTANT_DELETE_USERS} tài khoản mỗi lần xóa hàng loạt. / Maximum ${MAX_ASSISTANT_DELETE_USERS} accounts per bulk deletion.`
+        };
+      }
+
+      const deletable: UserAccount[] = [];
+      const seenUids = new Set<string>();
+      const blockedSelf: string[] = [];
+      const blockedProtected: string[] = [];
+      const notFound: string[] = [];
+
+      for (const ref of uniqueRefs) {
+        const user = await this.resolveTargetUser(ref);
+        if (!user) {
+          notFound.push(ref);
+          continue;
+        }
+        if (seenUids.has(user.uid)) continue;
+        seenUids.add(user.uid);
+
+        if (this.isSelfTarget(adminUser, user)) {
+          blockedSelf.push(user.email);
+          continue;
+        }
+        if (isAdminTestEmail(user.email, this.deps.config.adminTestEmails)) {
+          blockedProtected.push(user.email);
+          continue;
+        }
+        deletable.push(user);
+      }
+
+      if (deletable.length === 0) {
+        if (blockedSelf.length > 0) {
+          return {
+            ok: false,
+            errorMessage:
+              'Chặn an toàn (CANNOT_DELETE_SELF): Quản trị viên không thể tự xóa tài khoản của chính mình. / Safety block (CANNOT_DELETE_SELF): Administrators cannot delete their own account.'
+          };
+        }
+        if (blockedProtected.length > 0) {
+          return {
+            ok: false,
+            errorMessage: `Chặn an toàn (PROTECTED_ADMIN_ACCOUNT): Không thể xóa tài khoản quản trị được bảo vệ (ADMIN_TEST_EMAILS): ${blockedProtected.join(', ')}.`
+          };
+        }
+        return {
+          ok: false,
+          errorMessage: `Không tìm thấy tài khoản nào hợp lệ để xóa (${notFound.join(', ')}). / No matching accounts found to delete.`
+        };
+      }
+
+      const reason = String(args.reason ?? '').trim().slice(0, 200);
+      const targetList = deletable.map((u) => ({ uid: u.uid, email: u.email }));
+      const skippedProtected = [...blockedSelf, ...blockedProtected];
+      const emailsPreview = targetList
+        .slice(0, 5)
+        .map((t) => t.email)
+        .join(', ');
+      const extraCount =
+        targetList.length > 5 ? ` (+${targetList.length - 5})` : '';
+
+      const riskWarningsVi = [
+        'RỦI RO CAO: Xóa vĩnh viễn tài khoản, lịch sử kịch bản, 2FA và sổ cái credit — không thể hoàn tác!'
+      ];
+      const riskWarningsEn = [
+        'HIGH RISK: Permanently deletes user account(s), scripts, 2FA security records, and credit ledger — irreversible!'
+      ];
+      if (skippedProtected.length > 0) {
+        riskWarningsVi.push(
+          `Đã tự động loại bỏ tài khoản quản trị được bảo vệ: ${skippedProtected.join(', ')}.`
+        );
+        riskWarningsEn.push(
+          `Automatically excluded protected admin account(s): ${skippedProtected.join(', ')}.`
+        );
+      }
+      if (notFound.length > 0) {
+        riskWarningsVi.push(
+          `Không tìm thấy ${notFound.length} mục: ${notFound.slice(0, 3).join(', ')}.`
+        );
+        riskWarningsEn.push(
+          `${notFound.length} target(s) not found: ${notFound.slice(0, 3).join(', ')}.`
+        );
+      }
+
+      const pending: PendingAdminAction = {
+        actionId,
+        toolName: 'propose_delete_users',
+        adminUid: adminUser.uid,
+        adminEmail: adminUser.email,
+        targetUid:
+          targetList.length === 1
+            ? targetList[0].uid
+            : `bulk:${targetList.length}`,
+        targetEmail:
+          targetList.length === 1
+            ? targetList[0].email
+            : `${targetList.length} accounts`,
+        params: {
+          targets: targetList,
+          ...(skippedProtected.length > 0 ? { skippedProtected } : {}),
+          ...(notFound.length > 0 ? { notFound } : {}),
+          ...(reason ? { reason } : {})
+        },
+        promptSummary: promptSummary.slice(0, 240),
+        impactSummaryVi:
+          targetList.length === 1
+            ? `XÓA VĨNH VIỄN tài khoản ${targetList[0].email} (${targetList[0].uid}).`
+            : `XÓA VĨNH VIỄN ${targetList.length} tài khoản: ${emailsPreview}${extraCount}.`,
+        impactSummaryEn:
+          targetList.length === 1
+            ? `PERMANENTLY DELETE account ${targetList[0].email} (${targetList[0].uid}).`
+            : `PERMANENTLY DELETE ${targetList.length} accounts: ${emailsPreview}${extraCount}.`,
+        riskLevel: 'high',
+        riskWarningsVi,
+        riskWarningsEn,
+        createdAt: nowIso,
+        expiresAt
+      };
+
+      this.pendingActions.set(actionId, pending);
+      return { ok: true, pendingAction: pending };
+    }
+
     const emailOrUid = String(args.emailOrUid ?? '').trim();
     const targetUser = await this.resolveTargetUser(emailOrUid);
     if (!targetUser) {
@@ -649,11 +825,6 @@ export class AdminAssistantService {
 
     const monthKey = getMonthKey(this.nowFn());
     const currentSnap = await this.deps.creditService.getCreditSnapshot(targetUser);
-    const nowIso = this.nowFn().toISOString();
-    const expiresAt = new Date(
-      this.nowFn().getTime() + PENDING_ACTION_TTL_MS
-    ).toISOString();
-    const actionId = `act_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
 
     let params: Record<string, unknown> = {};
     let impactSummaryVi = '';
@@ -882,12 +1053,53 @@ export class AdminAssistantService {
   ): Promise<AdminAssistantPlanResponse> {
     const trimmed = message.trim();
     const lower = trimmed.toLowerCase();
-    const emailMatch = trimmed.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-    const uidMatch = trimmed.match(/\b(?:local|usr|uid)_[a-zA-Z0-9_-]{4,}\b/);
-    const targetRef = emailMatch?.[0] ?? uidMatch?.[0] ?? '';
+    const allEmailMatches = Array.from(
+      trimmed.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g),
+      (m) => m[0]
+    );
+    const allUidMatches = Array.from(
+      trimmed.matchAll(/\b(?:local|usr|uid)_[a-zA-Z0-9_-]{4,}\b/g),
+      (m) => m[0]
+    );
+    const allTargetRefs = Array.from(
+      new Set([...allEmailMatches, ...allUidMatches])
+    );
+    const targetRef = allTargetRefs[0] ?? '';
     const toolsUsed: string[] = [];
 
     // 1. Check WRITE intents first (always produce pendingAction, never mutate directly!)
+    const isDelete =
+      /(?:^|\s)(?:xóa|xoa|delete|remove|purge)(?=$|\s)/iu.test(lower);
+    if (isDelete && allTargetRefs.length > 0) {
+      toolsUsed.push('propose_delete_users');
+      const prep = await this.preparePendingWriteAction(
+        'propose_delete_users',
+        { emailsOrUids: allTargetRefs },
+        adminUser,
+        trimmed
+      );
+      if (!prep.ok || !prep.pendingAction) {
+        return {
+          mode: 'plan',
+          reply: prep.errorMessage || 'Cannot propose account deletion.',
+          modelUsed: `${this.deps.config.geminiModel} (deterministic-guard)`,
+          toolsUsed,
+          pendingAction: null
+        };
+      }
+      const publicPending = this.toPublicPendingAction(prep.pendingAction)!;
+      return {
+        mode: 'plan',
+        reply:
+          lang === 'en'
+            ? `Prepared high-risk deletion awaiting your explicit approval: ${publicPending.impactSummaryEn}`
+            : `Đã tạo đề xuất XÓA VĨNH VIỄN (rủi ro cao) chờ bạn xác nhận: ${publicPending.impactSummaryVi}`,
+        modelUsed: `${this.deps.config.geminiModel} (deterministic-guard)`,
+        toolsUsed,
+        pendingAction: publicPending
+      };
+    }
+
     const isUnlock =
       /(?:^|\s)(?:mở khóa|mo khoa|unlock|re-?enable|enable)(?=$|\s)/iu.test(
         lower
@@ -1377,6 +1589,127 @@ export class AdminAssistantService {
         'Lệnh chờ duyệt này thuộc về một quản trị viên khác.',
         'This pending action belongs to a different administrator.'
       );
+    }
+
+    if (pending.toolName === 'propose_delete_users') {
+      const rawTargets = Array.isArray(pending.params.targets)
+        ? (pending.params.targets as Array<{ uid?: string; email?: string }>)
+        : [];
+      const uids = Array.from(
+        new Set(
+          rawTargets
+            .map((item) => String(item?.uid ?? '').trim())
+            .filter(Boolean)
+        )
+      );
+
+      if (uids.length === 0) {
+        this.pendingActions.delete(pending.actionId);
+        throw new AdminAssistantError(
+          404,
+          'NOT_FOUND',
+          'Không có tài khoản hợp lệ nào để xóa.',
+          'No valid target accounts found to delete.'
+        );
+      }
+
+      const verifiedTargets: UserAccount[] = [];
+      for (const uid of uids) {
+        if (uid === params.adminUser.uid) {
+          this.pendingActions.delete(pending.actionId);
+          throw new AdminAssistantError(
+            403,
+            'CANNOT_DELETE_SELF',
+            'Không thể tự xóa tài khoản quản trị viên đang đăng nhập.',
+            'You cannot delete your own signed-in administrator account.'
+          );
+        }
+        const user = await this.deps.storage.getUser(uid);
+        if (!user) continue;
+        if (this.isSelfTarget(params.adminUser, user)) {
+          this.pendingActions.delete(pending.actionId);
+          throw new AdminAssistantError(
+            403,
+            'CANNOT_DELETE_SELF',
+            'Không thể tự xóa tài khoản quản trị viên đang đăng nhập.',
+            'You cannot delete your own signed-in administrator account.'
+          );
+        }
+        if (isAdminTestEmail(user.email, this.deps.config.adminTestEmails)) {
+          this.pendingActions.delete(pending.actionId);
+          throw new AdminAssistantError(
+            403,
+            'PROTECTED_ADMIN_ACCOUNT',
+            `Tài khoản ${user.email} thuộc danh sách quản trị viên được bảo vệ (ADMIN_TEST_EMAILS) và không thể bị xóa.`,
+            `Account ${user.email} is in the protected administrator list (ADMIN_TEST_EMAILS) and cannot be deleted.`
+          );
+        }
+        verifiedTargets.push(user);
+      }
+
+      if (verifiedTargets.length === 0) {
+        this.pendingActions.delete(pending.actionId);
+        throw new AdminAssistantError(
+          404,
+          'NOT_FOUND',
+          'Các tài khoản mục tiêu không còn tồn tại để xóa.',
+          'Target accounts no longer exist.'
+        );
+      }
+
+      const deletedUsers: Array<{ uid: string; email: string }> = [];
+      for (const target of verifiedTargets) {
+        if (this.deps.accountService) {
+          await this.deps.accountService.deleteAccount(target.uid);
+        } else {
+          await this.deps.storage.deleteAllUserData(target.uid);
+          this.deps.twoFactorService.clearUserRateLimit(target.uid);
+        }
+        deletedUsers.push({ uid: target.uid, email: target.email });
+      }
+
+      this.pendingActions.delete(pending.actionId);
+
+      const emailSummary = deletedUsers.map((u) => u.email).join(', ');
+      const auditEntry: AdminAuditLogRecord = {
+        id: `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        adminUid: params.adminUser.uid,
+        adminEmail: params.adminUser.email,
+        targetUid:
+          deletedUsers.length === 1
+            ? deletedUsers[0].uid
+            : `bulk:${deletedUsers.length}`,
+        targetEmail:
+          emailSummary.length > 220
+            ? `${emailSummary.slice(0, 217)}...`
+            : emailSummary,
+        changes: {
+          action:
+            deletedUsers.length === 1 ? 'delete_user' : 'bulk_delete_users',
+          deletedCount: deletedUsers.length,
+          deletedUsers,
+          ...(pending.params.reason ? { reason: pending.params.reason } : {})
+        },
+        source: 'admin_ai_assistant',
+        actionId: pending.actionId,
+        promptSummary: pending.promptSummary,
+        createdAt: this.nowFn().toISOString()
+      };
+
+      await this.deps.storage.addAdminAuditLog(auditEntry);
+
+      return {
+        mode: 'execute',
+        executed: true,
+        actionId: pending.actionId,
+        reply:
+          params.lang === 'en'
+            ? `Executed successfully (${auditEntry.id}): ${pending.impactSummaryEn}`
+            : `Đã thực thi thành công (${auditEntry.id}): ${pending.impactSummaryVi}`,
+        changes: auditEntry.changes,
+        auditLog: auditEntry,
+        targetUid: auditEntry.targetUid
+      };
     }
 
     const targetUser = await this.deps.storage.getUser(pending.targetUid);

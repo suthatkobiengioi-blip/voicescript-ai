@@ -228,6 +228,7 @@ export function createVoiceScriptApp(
     quotaService,
     creditService,
     twoFactorService,
+    accountService,
     nowFn: options.nowFn
   });
   const adminAssistantRateLimiter = new AdminAssistantRateLimiter(
@@ -245,6 +246,7 @@ export function createVoiceScriptApp(
       quotaService,
       creditService,
       twoFactorService,
+      accountService,
       adminAssistantService,
       adminAssistantRateLimiter,
       nowFn: options.nowFn

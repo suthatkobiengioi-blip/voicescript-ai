@@ -19,7 +19,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/admin.css?v=7" />
+    <link rel="stylesheet" href="/assets/admin.css?v=8" />
   </head>
   <body class="admin-body">
     <header class="site-header">
@@ -352,11 +352,43 @@
             </div>
           </div>
 
+          <div id="users-bulk-bar" class="bulk-action-bar" hidden aria-hidden="true">
+            <span id="users-bulk-count" class="bulk-action-count">Đã chọn 0 tài khoản</span>
+            <div class="bulk-action-btns">
+              <button
+                type="button"
+                id="users-bulk-delete-btn"
+                class="btn-danger-solid"
+              >
+                Xóa đã chọn (0)
+              </button>
+              <button
+                type="button"
+                id="users-bulk-clear-btn"
+                class="btn-outline btn-sm"
+                data-vi="Bỏ chọn"
+                data-en="Clear selection"
+              >
+                Bỏ chọn
+              </button>
+            </div>
+          </div>
+
           <div class="table-scroll">
             <table class="admin-table users-table">
               <thead>
                 <tr>
-                  <th data-vi="Người dùng" data-en="User">Người dùng</th>
+                  <th>
+                    <label class="select-all-head">
+                      <input
+                        type="checkbox"
+                        id="users-select-all"
+                        class="row-select-checkbox"
+                        aria-label="Chọn tất cả"
+                      />
+                      <span data-vi="Người dùng" data-en="User">Người dùng</span>
+                    </label>
+                  </th>
                   <th data-vi="Gói &amp; Trạng thái" data-en="Plan &amp; Status">Gói &amp; Trạng thái</th>
                   <th data-vi="Credit &amp; Chi phí kỳ" data-en="Credits &amp; Period Cost">Credit &amp; Chi phí kỳ</th>
                   <th data-vi="Bảo mật" data-en="Security">Bảo mật</th>
@@ -507,6 +539,60 @@
       </div>
     </div>
 
+    <!-- DELETE ACCOUNT CONFIRMATION MODAL (SINGLE & BULK) -->
+    <div id="admin-delete-backdrop" class="modal-backdrop" hidden aria-hidden="true">
+      <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+        <h2 id="delete-modal-title" data-vi="Xóa tài khoản vĩnh viễn" data-en="Permanently Delete Account">
+          Xóa tài khoản vĩnh viễn
+        </h2>
+        <p id="delete-modal-desc" class="modal-desc"></p>
+
+        <div id="delete-modal-protected-warn" class="delete-protected-warn" hidden aria-hidden="true"></div>
+        <div id="delete-modal-list" class="delete-target-list"></div>
+
+        <div class="field-group">
+          <label
+            for="delete-confirm-input"
+            class="field-label"
+            data-vi='Nhập chính xác "DELETE" để bật nút xác nhận xóa'
+            data-en='Type "DELETE" exactly to enable deletion'
+          >
+            Nhập chính xác "DELETE" để bật nút xác nhận xóa
+          </label>
+          <input
+            id="delete-confirm-input"
+            type="text"
+            class="text-input"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="DELETE"
+          />
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            id="delete-modal-cancel-btn"
+            class="btn-outline btn-sm"
+            data-vi="Hủy"
+            data-en="Cancel"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            id="delete-modal-confirm-btn"
+            class="btn-danger-solid"
+            disabled
+            data-vi="Xác nhận xóa"
+            data-en="Confirm Delete"
+          >
+            Xác nhận xóa
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- ADMIN AI ASSISTANT DRAWER (ONLY ACCESSIBLE AFTER ADMIN SIGN-IN) -->
     <div id="admin-ai-drawer" class="ai-drawer-backdrop" hidden aria-hidden="true">
       <aside class="ai-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="admin-ai-title">
@@ -616,6 +702,6 @@
       </aside>
     </div>
 
-    <script src="/assets/admin.js?v=7" defer></script>
+    <script src="/assets/admin.js?v=8" defer></script>
   </body>
 </html>

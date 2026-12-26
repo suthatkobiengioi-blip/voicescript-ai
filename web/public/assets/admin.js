@@ -45,6 +45,8 @@
     searchQuery: '',
     activeTab: 'users',
     users: [],
+    selectedUids: new Set(),
+    deleteModalTargets: [],
     auditLogs: [],
     modalAction: null,
     aiOpen: false,
@@ -72,6 +74,22 @@
       resetQuota: 'Quota',
       lock: 'Khóa',
       unlock: 'Mở khóa',
+      deleteUser: 'Xóa tài khoản',
+      selfCheckboxTitle: 'Không thể chọn tài khoản quản trị đang đăng nhập',
+      bulkSelectedCount: (n) => `Đã chọn ${n} tài khoản`,
+      bulkDeleteBtn: (n) => `Xóa đã chọn (${n})`,
+      deleteModalTitleSingle: 'Xóa tài khoản vĩnh viễn',
+      deleteModalTitleBulk: (n) => `Xóa vĩnh viễn ${n} tài khoản`,
+      deleteModalDescSingle:
+        'Tài khoản sau cùng toàn bộ lịch sử kịch bản, 2FA và sổ cái Credit sẽ bị xóa vĩnh viễn và không thể khôi phục:',
+      deleteModalDescBulk: (n) =>
+        `${n} tài khoản sau cùng toàn bộ lịch sử kịch bản, 2FA và sổ cái Credit sẽ bị xóa vĩnh viễn và không thể khôi phục:`,
+      deleteProtectedWarn: (emails) =>
+        `Cảnh báo bảo vệ: Danh sách có tài khoản thuộc ADMIN_TEST_EMAILS (${emails}). Backend luôn chặn xóa các tài khoản quản trị được bảo vệ (HTTP 403).`,
+      removeProtectedBtn: 'Loại tài khoản bảo vệ khỏi danh sách',
+      protectedBadge: 'ADMIN_TEST_EMAILS',
+      deleteSuccessSingle: (email) => `Đã xóa vĩnh viễn tài khoản ${email}.`,
+      deleteSuccessBulk: (count) => `Đã xóa vĩnh viễn ${count} tài khoản thành công.`,
       selfTag: '(Bạn)',
       noUsers: 'Không tìm thấy người dùng phù hợp.',
       noLogs: 'Chưa có nhật ký thao tác quản trị nào.',
@@ -126,6 +144,22 @@
       resetQuota: 'Quota',
       lock: 'Lock',
       unlock: 'Unlock',
+      deleteUser: 'Delete Account',
+      selfCheckboxTitle: 'Cannot select your own signed-in admin account',
+      bulkSelectedCount: (n) => `${n} account(s) selected`,
+      bulkDeleteBtn: (n) => `Delete selected (${n})`,
+      deleteModalTitleSingle: 'Permanently Delete Account',
+      deleteModalTitleBulk: (n) => `Permanently Delete ${n} Accounts`,
+      deleteModalDescSingle:
+        'The following account and all its scripts, 2FA records, and credit ledger will be permanently erased:',
+      deleteModalDescBulk: (n) =>
+        `The following ${n} accounts and all their scripts, 2FA records, and credit ledger will be permanently erased:`,
+      deleteProtectedWarn: (emails) =>
+        `Protection Warning: Selection includes ADMIN_TEST_EMAILS account(s) (${emails}). The backend strictly blocks deleting protected admin accounts (HTTP 403).`,
+      removeProtectedBtn: 'Remove protected admins from list',
+      protectedBadge: 'ADMIN_TEST_EMAILS',
+      deleteSuccessSingle: (email) => `Permanently deleted account ${email}.`,
+      deleteSuccessBulk: (count) => `Permanently deleted ${count} accounts.`,
       selfTag: '(You)',
       noUsers: 'No matching users found.',
       noLogs: 'No admin audit logs recorded yet.',
@@ -350,8 +384,12 @@
     state.pendingOtpEmail = '';
     state.pending2faToken = '';
     state.pending2faEmail = '';
+    state.selectedUids.clear();
+    state.deleteModalTargets = [];
     state.aiMessages = [];
     setAiDrawerOpen(false);
+    setVisible($('admin-delete-backdrop'), false);
+    setVisible($('users-bulk-bar'), false);
     try {
       window.sessionStorage.removeItem(TOKEN_SESSION_KEY);
       window.sessionStorage.removeItem(EMAIL_SESSION_KEY);
@@ -520,6 +558,200 @@
     };
   }
 
+  function isSelfUser(user) {
+    return (
+      Boolean(user?.email) &&
+      user.email.toLowerCase() === state.adminEmail.toLowerCase()
+    );
+  }
+
+  function syncSelectionUi() {
+    const visibleUids = new Set(
+      state.users.filter((u) => !isSelfUser(u)).map((u) => u.uid)
+    );
+    for (const uid of Array.from(state.selectedUids)) {
+      if (!visibleUids.has(uid)) {
+        state.selectedUids.delete(uid);
+      }
+    }
+
+    const selectableUsers = state.users.filter((u) => !isSelfUser(u));
+    const selectedCount = state.selectedUids.size;
+
+    const selectAllEl = $('users-select-all');
+    if (selectAllEl) {
+      selectAllEl.disabled = selectableUsers.length === 0;
+      selectAllEl.checked =
+        selectableUsers.length > 0 && selectedCount === selectableUsers.length;
+      selectAllEl.indeterminate =
+        selectedCount > 0 && selectedCount < selectableUsers.length;
+    }
+
+    const bulkBar = $('users-bulk-bar');
+    const bulkCount = $('users-bulk-count');
+    const bulkDeleteBtn = $('users-bulk-delete-btn');
+    if (bulkCount) {
+      bulkCount.textContent = t().bulkSelectedCount(selectedCount);
+    }
+    if (bulkDeleteBtn) {
+      bulkDeleteBtn.textContent = t().bulkDeleteBtn(selectedCount);
+      bulkDeleteBtn.disabled = selectedCount === 0;
+    }
+    setVisible(bulkBar, selectedCount >= 1);
+  }
+
+  function clearSelectedUsers() {
+    state.selectedUids.clear();
+    renderUsersTable();
+  }
+
+  function updateDeleteConfirmButtonState() {
+    const input = $('delete-confirm-input');
+    const confirmBtn = $('delete-modal-confirm-btn');
+    if (!input || !confirmBtn) return;
+    const hasProtected = state.deleteModalTargets.some((u) =>
+      Boolean(u.isProtectedAdmin || isSelfUser(u))
+    );
+    const typedDelete = input.value.trim() === 'DELETE';
+    confirmBtn.disabled =
+      state.deleteModalTargets.length === 0 || hasProtected || !typedDelete;
+  }
+
+  function renderDeleteModalContent() {
+    const targets = state.deleteModalTargets;
+    const titleEl = $('delete-modal-title');
+    const descEl = $('delete-modal-desc');
+    const listEl = $('delete-modal-list');
+    const warnEl = $('delete-modal-protected-warn');
+    if (!titleEl || !descEl || !listEl || !warnEl) return;
+
+    titleEl.textContent =
+      targets.length <= 1
+        ? t().deleteModalTitleSingle
+        : t().deleteModalTitleBulk(targets.length);
+    descEl.textContent =
+      targets.length <= 1
+        ? t().deleteModalDescSingle
+        : t().deleteModalDescBulk(targets.length);
+
+    listEl.replaceChildren();
+    const protectedUsers = [];
+    for (const u of targets) {
+      const isProtected = Boolean(u.isProtectedAdmin || isSelfUser(u));
+      if (isProtected) protectedUsers.push(u);
+
+      const item = document.createElement('div');
+      item.className = `delete-target-item${isProtected ? ' is-protected' : ''}`;
+
+      const info = document.createElement('div');
+      info.className = 'delete-target-info';
+      const emailEl = document.createElement('div');
+      emailEl.className = 'delete-target-email';
+      emailEl.textContent = u.email;
+      const uidEl = document.createElement('div');
+      uidEl.className = 'delete-target-uid';
+      uidEl.textContent = u.uid;
+      info.append(emailEl, uidEl);
+      item.appendChild(info);
+
+      if (isProtected) {
+        item.appendChild(makePill(t().protectedBadge, 'is-amber'));
+      }
+      listEl.appendChild(item);
+    }
+
+    warnEl.replaceChildren();
+    if (protectedUsers.length > 0) {
+      const warnText = document.createElement('div');
+      warnText.textContent = t().deleteProtectedWarn(
+        protectedUsers.map((u) => u.email).join(', ')
+      );
+      warnEl.appendChild(warnText);
+
+      const remaining = targets.filter(
+        (u) => !(u.isProtectedAdmin || isSelfUser(u))
+      );
+      if (remaining.length > 0) {
+        const excludeBtn = document.createElement('button');
+        excludeBtn.type = 'button';
+        excludeBtn.className = 'btn-outline btn-sm';
+        excludeBtn.textContent = t().removeProtectedBtn;
+        excludeBtn.addEventListener('click', () => {
+          for (const pu of protectedUsers) {
+            state.selectedUids.delete(pu.uid);
+          }
+          state.deleteModalTargets = remaining;
+          syncSelectionUi();
+          renderDeleteModalContent();
+        });
+        warnEl.appendChild(excludeBtn);
+      }
+      setVisible(warnEl, true);
+    } else {
+      setVisible(warnEl, false);
+    }
+
+    updateDeleteConfirmButtonState();
+  }
+
+  function openDeleteModal(users) {
+    const clean = Array.isArray(users) ? users.filter(Boolean) : [];
+    if (!clean.length) return;
+    state.deleteModalTargets = clean;
+    const input = $('delete-confirm-input');
+    if (input) input.value = '';
+    renderDeleteModalContent();
+    setVisible($('admin-delete-backdrop'), true);
+    if (input) input.focus();
+  }
+
+  function closeDeleteModal() {
+    state.deleteModalTargets = [];
+    const input = $('delete-confirm-input');
+    if (input) input.value = '';
+    setVisible($('admin-delete-backdrop'), false);
+  }
+
+  async function submitDeleteModal() {
+    const targets = state.deleteModalTargets.slice();
+    if (!targets.length) return;
+    const confirmInput = $('delete-confirm-input');
+    if (!confirmInput || confirmInput.value.trim() !== 'DELETE') return;
+
+    const confirmBtn = $('delete-modal-confirm-btn');
+    confirmBtn.disabled = true;
+    showDashError('');
+
+    try {
+      if (targets.length === 1) {
+        const target = targets[0];
+        await apiRequest(`/api/admin/users/${encodeURIComponent(target.uid)}`, {
+          method: 'DELETE'
+        });
+        state.selectedUids.delete(target.uid);
+        closeDeleteModal();
+        showDashToast(t().deleteSuccessSingle(target.email));
+      } else {
+        const uids = targets.map((u) => u.uid);
+        const resp = await apiRequest('/api/admin/users/bulk-delete', {
+          method: 'POST',
+          body: { uids, confirmText: 'DELETE' }
+        });
+        for (const uid of uids) {
+          state.selectedUids.delete(uid);
+        }
+        closeDeleteModal();
+        showDashToast(t().deleteSuccessBulk(resp.deletedCount ?? uids.length));
+      }
+      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+    } catch (err) {
+      closeDeleteModal();
+      showDashError(err.message || t().networkError);
+    } finally {
+      updateDeleteConfirmButtonState();
+    }
+  }
+
   function renderUsersTable() {
     const tbody = $('users-table-body');
     if (!tbody) return;
@@ -533,17 +765,40 @@
       td.textContent = t().noUsers;
       tr.appendChild(td);
       tbody.appendChild(tr);
+      syncSelectionUi();
       return;
     }
 
     for (const user of state.users) {
       const tr = document.createElement('tr');
-      const isSelf =
-        user.email.toLowerCase() === state.adminEmail.toLowerCase();
+      const isSelf = isSelfUser(user);
       const isUnlimited = Boolean(user.isUnlimited || user.plan === 'unlimited');
 
-      // 1. User col: Email (bold) + UID (muted) + Created date (dd/MM/yyyy • HH:mm)
+      // 1. User col: Selection checkbox + Email (bold) + UID (muted) + Created date (dd/MM/yyyy • HH:mm)
       const tdUser = document.createElement('td');
+      const userRow = document.createElement('div');
+      userRow.className = 'user-cell-row';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'row-select-checkbox';
+      checkbox.setAttribute('aria-label', user.email);
+      if (isSelf) {
+        checkbox.disabled = true;
+        checkbox.checked = false;
+        checkbox.title = t().selfCheckboxTitle;
+      } else {
+        checkbox.checked = state.selectedUids.has(user.uid);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) {
+            state.selectedUids.add(user.uid);
+          } else {
+            state.selectedUids.delete(user.uid);
+          }
+          syncSelectionUi();
+        });
+      }
+
       const userWrap = document.createElement('div');
       userWrap.className = 'user-cell';
 
@@ -560,7 +815,8 @@
       createdDiv.textContent = formatCompactDate(user.createdAt);
 
       userWrap.append(emailDiv, uidDiv, createdDiv);
-      tdUser.appendChild(userWrap);
+      userRow.append(checkbox, userWrap);
+      tdUser.appendChild(userRow);
 
       // 2. Plan & Status col: Plan pill + Status pill (● Hoạt động / ● Đã khóa)
       const tdPlanStatus = document.createElement('td');
@@ -677,7 +933,7 @@
       );
       tdSec.appendChild(secWrap);
 
-      // 5. Actions col: compact 2x2 grid (Đổi gói | Credit, Quota | Khóa/Mở)
+      // 5. Actions col: compact 2x2 grid (Đổi gói | Credit, Quota | Khóa/Mở) + Delete button (hidden for self)
       const tdActions = document.createElement('td');
       tdActions.className = 'col-actions';
       const actWrap = document.createElement('div');
@@ -714,11 +970,23 @@
       }
 
       actWrap.append(planBtn, creditBtn, quotaBtn, lockBtn);
+
+      if (!isSelf) {
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'btn-danger-soft row-delete-btn';
+        deleteBtn.textContent = t().deleteUser;
+        deleteBtn.addEventListener('click', () => openDeleteModal([user]));
+        actWrap.appendChild(deleteBtn);
+      }
+
       tdActions.appendChild(actWrap);
 
       tr.append(tdUser, tdPlanStatus, tdCreditCost, tdSec, tdActions);
       tbody.appendChild(tr);
     }
+
+    syncSelectionUi();
   }
 
   function renderAuditTable() {
@@ -1102,6 +1370,41 @@
       void submitActionModal();
     });
 
+    // Selection & Bulk Delete controls
+    $('users-select-all').addEventListener('change', (e) => {
+      const checked = Boolean(e.target.checked);
+      state.selectedUids.clear();
+      if (checked) {
+        for (const u of state.users) {
+          if (!isSelfUser(u)) {
+            state.selectedUids.add(u.uid);
+          }
+        }
+      }
+      renderUsersTable();
+    });
+    $('users-bulk-clear-btn').addEventListener('click', clearSelectedUsers);
+    $('users-bulk-delete-btn').addEventListener('click', () => {
+      const selected = state.users.filter(
+        (u) => !isSelfUser(u) && state.selectedUids.has(u.uid)
+      );
+      if (selected.length > 0) {
+        openDeleteModal(selected);
+      }
+    });
+
+    // Delete Confirmation Modal controls
+    $('delete-confirm-input').addEventListener('input', updateDeleteConfirmButtonState);
+    $('delete-modal-cancel-btn').addEventListener('click', closeDeleteModal);
+    $('admin-delete-backdrop').addEventListener('click', (e) => {
+      if (e.target === $('admin-delete-backdrop')) {
+        closeDeleteModal();
+      }
+    });
+    $('delete-modal-confirm-btn').addEventListener('click', () => {
+      void submitDeleteModal();
+    });
+
     // Admin AI Assistant Drawer controls
     $('admin-ai-toggle-btn').addEventListener('click', () => {
       setAiDrawerOpen(true);
@@ -1402,6 +1705,8 @@
   document.addEventListener('DOMContentLoaded', () => {
     setAuthStep('credentials');
     setVisible($('admin-modal-backdrop'), false);
+    setVisible($('admin-delete-backdrop'), false);
+    setVisible($('users-bulk-bar'), false);
     setVisible($('tab-users-panel'), true);
     setVisible($('tab-audit-panel'), false);
     bindEvents();
