@@ -3,25 +3,30 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import {
-  formatQuotaStatusLabel,
-  getQuotaUsageRatio
-} from '../services/quotaHelpers';
-import { QuotaSnapshot, UiLanguage } from '../types/models';
+  formatCreditSummaryLabel,
+  getCreditRemainingRatio,
+  resolveCreditSnapshot
+} from '../services/creditHelpers';
+import { CreditSnapshot, QuotaSnapshot, UiLanguage } from '../types/models';
 
 interface QuotaBannerProps {
   quota: QuotaSnapshot;
+  credits?: CreditSnapshot | null;
   uiLang: UiLanguage;
   onPressUpgrade: () => void;
 }
 
 export function QuotaBanner({
   quota,
+  credits,
   uiLang,
   onPressUpgrade
 }: QuotaBannerProps) {
   const t = getStrings(uiLang);
-  const ratio = getQuotaUsageRatio(quota);
-  const label = formatQuotaStatusLabel(quota, uiLang);
+  const wallet = resolveCreditSnapshot(credits, quota);
+  const ratio = getCreditRemainingRatio(wallet);
+  const label = formatCreditSummaryLabel(wallet, uiLang);
+  const isLowOrEmpty = !wallet.isUnlimited && wallet.balance <= 2;
 
   return (
     <View style={styles.card}>
@@ -35,7 +40,9 @@ export function QuotaBanner({
                 : 'FREE'}
           </Text>
         </View>
-        <Text style={styles.statusText}>{label}</Text>
+        <Text style={styles.statusText} numberOfLines={1} adjustsFontSizeToFit>
+          {label}
+        </Text>
       </View>
 
       <View style={styles.track}>
@@ -44,7 +51,12 @@ export function QuotaBanner({
             styles.fill,
             {
               width: `${Math.round(ratio * 100)}%`,
-              backgroundColor: quota.isExhausted ? THEME.danger : THEME.accent
+              backgroundColor:
+                wallet.balance <= 0
+                  ? THEME.danger
+                  : isLowOrEmpty
+                    ? THEME.warning
+                    : THEME.accent
             }
           ]}
         />
@@ -52,8 +64,8 @@ export function QuotaBanner({
 
       {quota.plan === 'free' && (
         <View style={styles.footerRow}>
-          <Text style={styles.hintText}>
-            {t.home.maxDurationHint(Math.round(quota.maxDurationSeconds / 60))}
+          <Text style={styles.hintText} numberOfLines={1} adjustsFontSizeToFit>
+            {t.home.creditRatesHint}
           </Text>
           <TouchableOpacity
             onPress={onPressUpgrade}

@@ -1,6 +1,8 @@
 import { APP_CONFIG } from '../config/appConfig';
 import {
   ApiErrorInfo,
+  CreditLedgerResponse,
+  CreditSnapshot,
   EmailLoginResponse,
   EmailRegisterResponse,
   EmailResendOtpResponse,
@@ -159,12 +161,24 @@ export class VoiceScriptApiClient {
   async getMe(): Promise<{
     user: UserAccount;
     quota: QuotaSnapshot;
+    credits?: CreditSnapshot;
     twoFactor?: TwoFactorAccountStatus;
     legal: LegalLinks;
   }> {
     const res = await fetch(`${this.baseUrl}/api/me`, {
       headers: this.authHeaders()
     });
+    return this.parseJsonOrThrow(res);
+  }
+
+  async getCreditsLedger(limit = 20): Promise<CreditLedgerResponse> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    const res = await fetch(
+      `${this.baseUrl}/api/credits/ledger?limit=${safeLimit}`,
+      {
+        headers: this.authHeaders()
+      }
+    );
     return this.parseJsonOrThrow(res);
   }
 
@@ -377,7 +391,11 @@ export class VoiceScriptApiClient {
     writingStyle?: WritingStyle;
     demoTranscript?: string;
     onUploadProgress?: (loaded: number, total: number) => void;
-  }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+  }): Promise<{
+    script: GeneratedScriptItem;
+    quota: QuotaSnapshot;
+    credits?: CreditSnapshot;
+  }> {
     const formData = new FormData();
     formData.append('outputLanguage', params.outputLanguage);
     if (params.writingStyle) {
@@ -458,7 +476,11 @@ export class VoiceScriptApiClient {
     text: string;
     outputLanguage: OutputLanguage;
     writingStyle?: WritingStyle;
-  }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+  }): Promise<{
+    script: GeneratedScriptItem;
+    quota: QuotaSnapshot;
+    credits?: CreditSnapshot;
+  }> {
     const bodyPayload: Record<string, unknown> = {
       text: params.text,
       outputLanguage: params.outputLanguage
@@ -485,7 +507,11 @@ export class VoiceScriptApiClient {
     outputLanguage: OutputLanguage;
     writingStyle?: WritingStyle;
     onUploadProgress?: (loaded: number, total: number) => void;
-  }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+  }): Promise<{
+    script: GeneratedScriptItem;
+    quota: QuotaSnapshot;
+    credits?: CreditSnapshot;
+  }> {
     const endpoint = `${this.baseUrl}/api/content/process`;
     const formData = new FormData();
     formData.append('outputLanguage', params.outputLanguage);
@@ -573,7 +599,11 @@ export class VoiceScriptApiClient {
     outputLanguage: OutputLanguage;
     writingStyle?: WritingStyle;
     onUploadProgress?: (loaded: number, total: number) => void;
-  }): Promise<{ script: GeneratedScriptItem; quota: QuotaSnapshot }> {
+  }): Promise<{
+    script: GeneratedScriptItem;
+    quota: QuotaSnapshot;
+    credits?: CreditSnapshot;
+  }> {
     const endpoint = `${this.baseUrl}/api/video/process`;
     const formData = new FormData();
     formData.append('outputLanguage', params.outputLanguage);
@@ -985,7 +1015,11 @@ export class VoiceScriptApiClient {
     provider: 'apple' | 'google' | 'revenuecat' | 'sandbox';
     plan: PlanTier;
     entitlementId?: string;
-  }): Promise<{ user: UserAccount; quota: QuotaSnapshot }> {
+  }): Promise<{
+    user: UserAccount;
+    quota: QuotaSnapshot;
+    credits?: CreditSnapshot;
+  }> {
     const res = await fetch(`${this.baseUrl}/api/subscription/sync`, {
       method: 'POST',
       headers: {

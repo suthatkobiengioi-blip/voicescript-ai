@@ -58,6 +58,7 @@ import {
 import { DEFAULT_WRITING_STYLE } from './src/services/writingStyleHelpers';
 import { AuthFormMode } from './src/services/authFlowHelpers';
 import {
+  CreditSnapshot,
   EmailVerificationChallenge,
   GeneratedScriptItem,
   LanguagePreferenceMode,
@@ -97,6 +98,7 @@ export default function App() {
 
   const [user, setUser] = useState<UserAccount | null>(null);
   const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
+  const [credits, setCredits] = useState<CreditSnapshot | null>(null);
   const [legal, setLegal] = useState<LegalLinks>(() => resolveLegalLinks());
   const [savedVoicePref, setSavedVoicePref] = useState<VoicePreference | null>(
     null
@@ -201,6 +203,22 @@ export default function App() {
     }
   }, [api]);
 
+  const refreshAccountSnapshot = useCallback(async () => {
+    try {
+      const me = await api.getMe();
+      setUser(me.user);
+      setQuota(me.quota);
+      if (me.credits) {
+        setCredits(me.credits);
+      }
+      if (me.twoFactor) {
+        handleChangeTwoFactorStatus(me.twoFactor);
+      }
+    } catch {
+      // Non-fatal background sync
+    }
+  }, [api, handleChangeTwoFactorStatus]);
+
   useEffect(() => {
     const bootstrap = async () => {
       try {
@@ -231,6 +249,7 @@ export default function App() {
           const me = await api.getMe();
           setUser(me.user);
           setQuota(me.quota);
+          setCredits(me.credits ?? null);
           setLegal(resolveLegalLinks(me.legal));
 
           const resolved2fa = me.twoFactor
@@ -249,6 +268,7 @@ export default function App() {
         await clearAuthToken();
         await clearAccountTwoFactorStatus();
         api.setToken(null);
+        setCredits(null);
         setTwoFactorStatus(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
         setTwoFactorChallengePending(false);
       } finally {
@@ -275,6 +295,7 @@ export default function App() {
     setPendingEmailVerification(null);
     setUser(session.user);
     setQuota(session.quota);
+    setCredits(session.credits ?? null);
     setLegal(resolveLegalLinks(session.legal));
 
     const resolved2fa = session.twoFactor
@@ -402,9 +423,15 @@ export default function App() {
 
   const handleResultReady = (
     script: GeneratedScriptItem,
-    updatedQuota: QuotaSnapshot
+    updatedQuota: QuotaSnapshot,
+    updatedCredits?: CreditSnapshot
   ) => {
     setQuota(updatedQuota);
+    if (updatedCredits) {
+      setCredits(updatedCredits);
+    } else {
+      void refreshAccountSnapshot();
+    }
     setHistoryItems((prev) => [script, ...prev]);
 
     void presentPostGenerationInterstitial({
@@ -448,12 +475,17 @@ export default function App() {
       const result = await purchaseProMonthly(api);
       setUser(result.user);
       setQuota(result.quota);
+      if (result.credits) {
+        setCredits(result.credits);
+      } else {
+        void refreshAccountSnapshot();
+      }
       setUpgradeModalVisible(false);
       Alert.alert(
         uiLang === 'vi' ? 'Nâng cấp thành công!' : 'Upgrade Successful!',
         uiLang === 'vi'
-          ? 'Tài khoản của bạn đã lên gói Pro (100 bản ghi/tháng, tối đa 5 phút/bản).'
-          : 'Your account is now on Pro (100 recordings/month, up to 5 mins each).'
+          ? 'Tài khoản của bạn đã lên gói Pro (250 credits/tháng, tối đa 5 phút/bản, không quảng cáo).'
+          : 'Your account is now on Pro (250 credits/month, up to 5 mins each, ad-free).'
       );
     } catch (err: unknown) {
       const msg =
@@ -474,6 +506,11 @@ export default function App() {
       const restored = await restorePurchases(api);
       setUser(restored.user);
       setQuota(restored.quota);
+      if (restored.credits) {
+        setCredits(restored.credits);
+      } else {
+        void refreshAccountSnapshot();
+      }
       Alert.alert(
         uiLang === 'vi' ? 'Đã đồng bộ' : 'Restored',
         uiLang === 'vi'
@@ -499,6 +536,7 @@ export default function App() {
     api.setToken(null);
     setUser(null);
     setQuota(null);
+    setCredits(null);
     setTwoFactorStatus(DEFAULT_TWO_FACTOR_ACCOUNT_STATUS);
     setTwoFactorChallengePending(false);
     setPendingEmailVerification(null);
@@ -547,6 +585,7 @@ export default function App() {
             onVerifyEmailOtp={handleVerifyEmailOtp}
             onResendEmailOtp={handleResendEmailOtp}
             onChangeEmail={handleChangeAuthEmail}
+            onClearError={() => setAuthError(null)}
           />
         ) : selectedScript ? (
           <ResultScreen
@@ -557,7 +596,10 @@ export default function App() {
             voicePreference={effectiveVoicePreference}
             onChangeVoicePreference={handleChangeVoicePreference}
             onOpenUpgrade={() => setUpgradeModalVisible(true)}
-            onBack={() => setSelectedScript(null)}
+            onBack={() => {
+              setSelectedScript(null);
+              void refreshAccountSnapshot();
+            }}
           />
         ) : (
           <View style={styles.mainWrapper}>
@@ -565,6 +607,7 @@ export default function App() {
               activeTab={activeTab}
               user={user}
               quota={quota}
+              credits={credits}
               uiLang={uiLang}
               onPressUpgrade={() => setUpgradeModalVisible(true)}
               onPressAvatar={() => setActiveTab('settings')}
@@ -575,6 +618,7 @@ export default function App() {
                 <HomeScreen
                   api={api}
                   quota={quota}
+                  credits={credits}
                   uiLang={uiLang}
                   writingStyle={writingStyle}
                   onChangeWritingStyle={handleChangeWritingStyle}
@@ -594,7 +638,10 @@ export default function App() {
                   onChangeVoicePreference={handleChangeVoicePreference}
                   onOpenUpgrade={() => setUpgradeModalVisible(true)}
                   refreshing={refreshingHistory}
-                  onRefresh={refreshHistory}
+                  onRefresh={() => {
+                    void refreshHistory();
+                    void refreshAccountSnapshot();
+                  }}
                   onOpenItem={(item) => setSelectedScript(item)}
                   onDeleteItem={handleDeleteHistoryItem}
                 />
@@ -605,6 +652,7 @@ export default function App() {
                   api={api}
                   user={user}
                   quota={quota}
+                  credits={credits}
                   legal={legal}
                   uiLang={uiLang}
                   languageMode={languageMode}
@@ -661,12 +709,7 @@ export default function App() {
                       if (tab.key === 'history') {
                         void refreshHistory();
                       } else if (tab.key === 'settings') {
-                        void api
-                          .getTwoFactorStatus()
-                          .then((res) =>
-                            handleChangeTwoFactorStatus(res.twoFactor)
-                          )
-                          .catch(() => undefined);
+                        void refreshAccountSnapshot();
                       }
                     }}
                   >

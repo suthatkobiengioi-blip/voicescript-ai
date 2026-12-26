@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Linking,
   Modal,
@@ -18,10 +19,16 @@ import { APP_CONFIG } from '../config/appConfig';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
-import { formatQuotaStatusLabel } from '../services/quotaHelpers';
+import {
+  formatCreditLedgerReason,
+  formatCreditSummaryLabel,
+  resolveCreditSnapshot
+} from '../services/creditHelpers';
 import { matchesSettingsSearch } from '../services/settingsHelpers';
 import { openSystemLanguageSettings } from '../services/systemLanguageService';
 import {
+  CreditLedgerEntry,
+  CreditSnapshot,
   LanguagePreferenceMode,
   LegalLinks,
   QuotaSnapshot,
@@ -34,6 +41,7 @@ interface SettingsScreenProps {
   api: VoiceScriptApiClient;
   user: UserAccount;
   quota: QuotaSnapshot;
+  credits?: CreditSnapshot | null;
   legal: LegalLinks;
   uiLang: UiLanguage;
   languageMode: LanguagePreferenceMode;
@@ -52,6 +60,7 @@ export function SettingsScreen({
   api,
   user,
   quota,
+  credits,
   legal,
   uiLang,
   languageMode,
@@ -75,6 +84,39 @@ export function SettingsScreen({
   const [twoFactorModalOpen, setTwoFactorModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [ledgerItems, setLedgerItems] = useState<CreditLedgerEntry[]>([]);
+  const [ledgerCredits, setLedgerCredits] = useState<CreditSnapshot | null>(
+    null
+  );
+  const [loadingLedger, setLoadingLedger] = useState(false);
+
+  useEffect(() => {
+    if (activeSheet !== 'plan') return;
+    let cancelled = false;
+    setLoadingLedger(true);
+    void api
+      .getCreditsLedger(15)
+      .then((res) => {
+        if (cancelled) return;
+        setLedgerItems(res.items ?? []);
+        if (res.credits) {
+          setLedgerCredits(res.credits);
+        }
+      })
+      .catch(() => {
+        // Keep existing wallet snapshot if ledger fetch fails
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingLedger(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSheet, api]);
+
+  const wallet = resolveCreditSnapshot(ledgerCredits ?? credits, quota, user);
 
   const fullPlanBadgeLabel = isUnlimited
     ? t.settings.unlimitedBadge
@@ -96,7 +138,7 @@ export function SettingsScreen({
     .charAt(0)
     .toUpperCase();
 
-  const quotaSummary = formatQuotaStatusLabel(quota, uiLang);
+  const quotaSummary = formatCreditSummaryLabel(wallet, uiLang);
   const adShortLabel = isPro ? t.settings.adFreeShort : t.settings.freeAdsShort;
   const currentLanguageLabel = uiLang === 'vi' ? 'Tiếng Việt' : 'English';
 
@@ -126,6 +168,12 @@ export function SettingsScreen({
       t.settings.adFreeProActive,
       t.settings.freeAdsNotice,
       'goi',
+      'credit',
+      'credits',
+      'vi',
+      'so du',
+      'wallet',
+      'ledger',
       'quang cao',
       'han muc',
       'plan',
@@ -812,7 +860,11 @@ export function SettingsScreen({
               </TouchableOpacity>
             </View>
 
-            <View style={styles.sheetBody}>
+            <ScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetBody}
+              showsVerticalScrollIndicator={false}
+            >
               <View style={styles.sheetGroupedCard}>
                 {activeSheet === 'account' ? (
                   <>
@@ -883,6 +935,59 @@ export function SettingsScreen({
                   <Text style={styles.sheetInfoValue}>{quotaSummary}</Text>
                 </View>
 
+                {!wallet.isUnlimited ? (
+                  <>
+                    <View style={styles.sheetDivider} />
+                    <View style={styles.sheetInfoRow}>
+                      <Text style={styles.sheetInfoLabel}>
+                        {t.settings.creditPlanMonthlyLabel}
+                      </Text>
+                      <Text style={styles.sheetInfoValue}>
+                        {wallet.planCredits}/{wallet.monthlyAllowance} cr
+                      </Text>
+                    </View>
+                    {wallet.bonusCredits > 0 ? (
+                      <>
+                        <View style={styles.sheetDivider} />
+                        <View style={styles.sheetInfoRow}>
+                          <Text style={styles.sheetInfoLabel}>
+                            {t.settings.creditBonusLabel}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.sheetInfoValue,
+                              styles.sheetSuccessText
+                            ]}
+                          >
+                            +{wallet.bonusCredits} cr
+                          </Text>
+                        </View>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+
+                {quota.plan === 'pro' &&
+                typeof wallet.periodCostUsagePercent === 'number' ? (
+                  <>
+                    <View style={styles.sheetDivider} />
+                    <View style={styles.sheetInfoRow}>
+                      <Text style={styles.sheetInfoLabel}>
+                        {t.settings.creditBudgetLabel}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.sheetInfoValue,
+                          wallet.periodCostUsagePercent >= 80 &&
+                            styles.sheetWarningText
+                        ]}
+                      >
+                        {wallet.periodCostUsagePercent}%
+                      </Text>
+                    </View>
+                  </>
+                ) : null}
+
                 <View style={styles.sheetDivider} />
 
                 <View style={styles.sheetInfoRow}>
@@ -899,6 +1004,133 @@ export function SettingsScreen({
                   </Text>
                 </View>
               </View>
+
+              {activeSheet === 'plan' ? (
+                <>
+                  {/* Compact Credit Pricing Table */}
+                  <View style={styles.sheetSubSection}>
+                    <Text style={styles.sheetSubSectionTitle}>
+                      {t.settings.creditCostTableTitle}
+                    </Text>
+                    <View style={styles.sheetGroupedCard}>
+                      {[
+                        {
+                          label: t.settings.creditCostText,
+                          value: `${wallet.costs.text} cr`
+                        },
+                        {
+                          label: t.settings.creditCostImage,
+                          value: `${wallet.costs.image} cr`
+                        },
+                        {
+                          label: t.settings.creditCostAudio,
+                          value: `${wallet.costs.audio} / ${wallet.costs.audioExtended} cr`
+                        },
+                        {
+                          label: t.settings.creditCostVideo,
+                          value: `${wallet.costs.video_script} cr`
+                        },
+                        {
+                          label: t.settings.creditCostVoiceover,
+                          value: `${wallet.costs.video_voiceover} cr`
+                        },
+                        {
+                          label: t.settings.creditCostTts,
+                          value: `${wallet.costs.tts_pro} cr`
+                        }
+                      ].map((row, idx) => (
+                        <React.Fragment key={row.label}>
+                          {idx > 0 ? <View style={styles.sheetDivider} /> : null}
+                          <View style={styles.sheetCompactRow}>
+                            <Text style={styles.sheetInfoLabel}>
+                              {row.label}
+                            </Text>
+                            <Text style={styles.sheetInfoValue}>
+                              {row.value}
+                            </Text>
+                          </View>
+                        </React.Fragment>
+                      ))}
+                    </View>
+                  </View>
+
+                  {/* Recent Credit Ledger */}
+                  <View style={styles.sheetSubSection}>
+                    <Text style={styles.sheetSubSectionTitle}>
+                      {t.settings.creditLedgerTitle}
+                    </Text>
+                    <View style={styles.sheetGroupedCard}>
+                      {loadingLedger ? (
+                        <View style={styles.ledgerEmptyBox}>
+                          <ActivityIndicator
+                            size="small"
+                            color={THEME.primary}
+                          />
+                          <Text style={styles.ledgerEmptyText}>
+                            {t.settings.creditLedgerLoading}
+                          </Text>
+                        </View>
+                      ) : ledgerItems.length === 0 ? (
+                        <View style={styles.ledgerEmptyBox}>
+                          <Text style={styles.ledgerEmptyText}>
+                            {t.settings.creditLedgerEmpty}
+                          </Text>
+                        </View>
+                      ) : (
+                        ledgerItems.slice(0, 8).map((entry, idx) => {
+                          const isCreditAdd = entry.delta > 0;
+                          const deltaText =
+                            entry.delta > 0
+                              ? `+${entry.delta} cr`
+                              : `${entry.delta} cr`;
+                          const dateStr = new Date(entry.createdAt).toLocaleString(
+                            uiLang === 'vi' ? 'vi-VN' : 'en-AU',
+                            {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            }
+                          );
+                          return (
+                            <React.Fragment key={entry.id}>
+                              {idx > 0 ? (
+                                <View style={styles.sheetDivider} />
+                              ) : null}
+                              <View style={styles.ledgerRow}>
+                                <View style={styles.ledgerTextCol}>
+                                  <Text
+                                    style={styles.ledgerReason}
+                                    numberOfLines={1}
+                                  >
+                                    {formatCreditLedgerReason(
+                                      entry.reason,
+                                      uiLang
+                                    )}
+                                  </Text>
+                                  <Text style={styles.ledgerDate}>
+                                    {dateStr}
+                                  </Text>
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.ledgerDelta,
+                                    isCreditAdd
+                                      ? styles.ledgerDeltaPositive
+                                      : styles.ledgerDeltaNegative
+                                  ]}
+                                >
+                                  {deltaText}
+                                </Text>
+                              </View>
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </View>
+                  </View>
+                </>
+              ) : null}
 
               <Text style={styles.sheetNoteText}>
                 {quota.fairUsePolicyNote[uiLang]}
@@ -955,7 +1187,7 @@ export function SettingsScreen({
                   </Text>
                 </TouchableOpacity>
               ) : null}
-            </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1292,7 +1524,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: THEME.border,
     paddingTop: 16,
-    paddingBottom: 28
+    paddingBottom: 28,
+    maxHeight: '88%'
+  },
+  sheetScroll: {
+    flexGrow: 0
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -1323,6 +1559,7 @@ const styles = StyleSheet.create({
   sheetBody: {
     paddingHorizontal: 20,
     paddingTop: 16,
+    paddingBottom: 12,
     gap: 12
   },
   sheetGroupedCard: {
@@ -1341,10 +1578,20 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     gap: 12
   },
+  sheetCompactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 12
+  },
   sheetInfoLabel: {
     color: THEME.textSecondary,
     fontSize: 13,
-    fontWeight: '500'
+    fontWeight: '500',
+    flexShrink: 1
   },
   sheetInfoValue: {
     color: THEME.textPrimary,
@@ -1355,6 +1602,63 @@ const styles = StyleSheet.create({
   },
   sheetSuccessText: {
     color: THEME.successText
+  },
+  sheetWarningText: {
+    color: THEME.warningText
+  },
+  sheetSubSection: {
+    gap: 6
+  },
+  sheetSubSectionTitle: {
+    color: THEME.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    paddingHorizontal: 4
+  },
+  ledgerEmptyBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 14
+  },
+  ledgerEmptyText: {
+    color: THEME.textSecondary,
+    fontSize: 12
+  },
+  ledgerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10
+  },
+  ledgerTextCol: {
+    flex: 1,
+    gap: 2
+  },
+  ledgerReason: {
+    color: THEME.textPrimary,
+    fontSize: 13,
+    fontWeight: '600'
+  },
+  ledgerDate: {
+    color: THEME.textMuted,
+    fontSize: 11
+  },
+  ledgerDelta: {
+    fontSize: 13,
+    fontWeight: '700'
+  },
+  ledgerDeltaPositive: {
+    color: THEME.successText
+  },
+  ledgerDeltaNegative: {
+    color: THEME.textPrimary
   },
   sheetDivider: {
     height: StyleSheet.hairlineWidth,

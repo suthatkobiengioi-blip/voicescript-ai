@@ -47,6 +47,7 @@ interface AuthScreenProps {
   }) => void;
   onResendEmailOtp: (params: { email: string; apiUrl: string }) => void;
   onChangeEmail: () => void;
+  onClearError?: () => void;
 }
 
 export function AuthScreen({
@@ -59,7 +60,8 @@ export function AuthScreen({
   onSubmitEmailAuth,
   onVerifyEmailOtp,
   onResendEmailOtp,
-  onChangeEmail
+  onChangeEmail,
+  onClearError
 }: AuthScreenProps) {
   const t = getStrings(uiLang);
 
@@ -91,6 +93,7 @@ export function AuthScreen({
   const [otpCode, setOtpCode] = useState('');
   const [otpLocalError, setOtpLocalError] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [resentNotice, setResentNotice] = useState(false);
 
   useEffect(() => {
     setApiUrl(initialApiUrl);
@@ -108,6 +111,7 @@ export function AuthScreen({
       );
     } else {
       setResendCooldown(0);
+      setResentNotice(false);
     }
   }, [pendingVerification]);
 
@@ -146,6 +150,7 @@ export function AuthScreen({
 
   const handleOpenSignUpModal = () => {
     setSignUpLocalError(null);
+    onClearError?.();
     if (!signUpEmail && loginEmail.trim()) {
       setSignUpEmail(loginEmail.trim());
     }
@@ -183,6 +188,7 @@ export function AuthScreen({
 
   const handleOpenTroubleModal = () => {
     setTroubleLocalError(null);
+    onClearError?.();
     setShowServerConfig(false);
     setTroubleEmail(loginEmail.trim() || signUpEmail.trim());
     setTroubleModalOpen(true);
@@ -194,6 +200,7 @@ export function AuthScreen({
       setTroubleLocalError(t.auth.emailPlaceholder);
       return;
     }
+    setResentNotice(true);
     onResendEmailOtp({
       email: troubleEmail.trim(),
       apiUrl: resolvedApiUrl
@@ -306,6 +313,32 @@ export function AuthScreen({
 
               <Text style={styles.verifySubtitle}>{t.auth.verifySubtitle}</Text>
 
+              {pendingVerification.deliveryMode === 'email' ? (
+                <View style={styles.emailDeliveryBanner}>
+                  <Ionicons
+                    name="mail-outline"
+                    size={15}
+                    color={THEME.primary}
+                  />
+                  <Text style={styles.sandboxNotice}>
+                    {t.auth.verifyEmailInboxNotice}
+                  </Text>
+                </View>
+              ) : null}
+
+              {resentNotice && !errorMessage ? (
+                <View style={styles.resentNoticeBanner}>
+                  <Ionicons
+                    name="checkmark-circle-outline"
+                    size={15}
+                    color={THEME.success}
+                  />
+                  <Text style={styles.resentNoticeText}>
+                    {t.auth.verifyResentNotice}
+                  </Text>
+                </View>
+              ) : null}
+
               {pendingVerification.deliveryMode === 'sandbox' &&
               pendingVerification.sandboxOtpCode ? (
                 <View style={styles.sandboxBanner}>
@@ -331,14 +364,16 @@ export function AuthScreen({
               <TextInput
                 style={styles.otpInput}
                 value={otpCode}
-                onChangeText={(val) =>
-                  setOtpCode(normalizeSixDigitOtpInput(val))
-                }
+                onChangeText={(val) => {
+                  setOtpCode(normalizeSixDigitOtpInput(val));
+                  if (otpLocalError) setOtpLocalError(null);
+                }}
                 placeholder={t.auth.verifyCodePlaceholder}
                 placeholderTextColor={THEME.textMuted}
                 keyboardType="number-pad"
                 maxLength={6}
                 textContentType="oneTimeCode"
+                autoComplete="one-time-code"
               />
 
               <Text style={styles.ttlHint}>{t.auth.verifyTtlHint}</Text>
@@ -372,12 +407,13 @@ export function AuthScreen({
                     (resendCooldown > 0 || loading) && styles.disabledBtn
                   ]}
                   disabled={resendCooldown > 0 || loading}
-                  onPress={() =>
+                  onPress={() => {
+                    setResentNotice(true);
                     onResendEmailOtp({
                       email: pendingVerification.email,
                       apiUrl: resolvedApiUrl
-                    })
-                  }
+                    });
+                  }}
                 >
                   <Ionicons
                     name="refresh-outline"
@@ -993,6 +1029,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18
   },
+  emailDeliveryBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: THEME.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.primarySoftBorder,
+    borderRadius: 12,
+    padding: 10
+  },
+  resentNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.successSoft,
+    borderWidth: 1,
+    borderColor: THEME.successSoftBorder,
+    borderRadius: 12,
+    padding: 10
+  },
+  resentNoticeText: {
+    color: THEME.successText,
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1
+  },
   sandboxBanner: {
     backgroundColor: THEME.primarySoft,
     borderWidth: 1,
@@ -1004,7 +1066,8 @@ const styles = StyleSheet.create({
   sandboxNotice: {
     color: THEME.primaryText,
     fontSize: 12,
-    lineHeight: 17
+    lineHeight: 17,
+    flex: 1
   },
   sandboxCodeHighlight: {
     color: THEME.primaryTextStrong,

@@ -70,11 +70,62 @@ export interface TwoFactorDisableResponse {
   status: TwoFactorAccountStatus;
 }
 
+export interface CreditCostTable {
+  text: number;
+  image: number;
+  audio: number;
+  audioExtended: number;
+  video_script: number;
+  video_voiceover: number;
+  tts_pro: number;
+  text_script?: number;
+  image_script?: number;
+  audio_script?: number;
+  tts_studio?: number;
+  dubbed_video?: number;
+}
+
+export interface CreditSnapshot {
+  balance: number;
+  planCredits: number;
+  bonusCredits: number;
+  monthlyAllowance: number;
+  monthlyCreditAllowance?: number;
+  monthKey: string;
+  isUnlimited: boolean;
+  periodSpendUsd?: number;
+  periodCostCapUsd?: number | null;
+  periodCostUsagePercent?: number | null;
+  costs: CreditCostTable;
+}
+
+export interface CreditLedgerEntry {
+  id: string;
+  uid: string;
+  delta: number;
+  reason: string;
+  balanceAfter: number;
+  estimatedCostUsd?: number;
+  createdAt: string;
+}
+
+export interface CreditLedgerResponse {
+  credits: CreditSnapshot;
+  items: CreditLedgerEntry[];
+  count: number;
+}
+
 export interface UserAccount {
   uid: string;
   email: string;
   displayName: string;
   plan: PlanTier;
+  creditBalance?: number;
+  monthlyCreditAllowance?: number;
+  planCreditBalance?: number;
+  bonusCreditBalance?: number;
+  periodCostCapUsd?: number | null;
+  periodSpendUsd?: number;
   emailVerified?: boolean;
   authProvider?: 'email' | 'google' | 'apple' | 'local';
   subscriptionProvider?: 'apple' | 'google' | 'revenuecat' | 'sandbox';
@@ -115,6 +166,8 @@ export interface QuotaSnapshot {
   used: number;
   limit: number;
   remaining: number;
+  creditBalance?: number;
+  creditMonthlyAllowance?: number;
   maxDurationSeconds: number;
   rateLimitWindowSeconds: number;
   isExhausted: boolean;
@@ -150,6 +203,7 @@ export interface SessionResponse {
   token: string;
   user: UserAccount;
   quota: QuotaSnapshot;
+  credits?: CreditSnapshot;
   twoFactor?: TwoFactorAccountStatus;
   requiresTwoFactor?: boolean;
   legal: LegalLinks;

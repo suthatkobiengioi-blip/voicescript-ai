@@ -158,6 +158,16 @@ export function useDubbedVideoCreator({
           onOpenUpgrade();
           return;
         }
+        if (
+          err instanceof AudioExportError &&
+          err.serverCode === 'INSUFFICIENT_CREDITS'
+        ) {
+          Alert.alert(t.result.createVideoErrorTitle, err.message, [
+            { text: t.home.cancelBtn, style: 'cancel' },
+            { text: t.home.upgradeNow, onPress: onOpenUpgrade }
+          ]);
+          return;
+        }
         Alert.alert(
           t.result.createVideoErrorTitle,
           formatAudioExportErrorMessage(

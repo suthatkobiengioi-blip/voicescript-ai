@@ -1,11 +1,16 @@
 import { Platform } from 'react-native';
 import { APP_CONFIG } from '../config/appConfig';
 import { VoiceScriptApiClient } from './apiClient';
-import { QuotaSnapshot, UserAccount } from '../types/models';
+import {
+  CreditSnapshot,
+  QuotaSnapshot,
+  UserAccount
+} from '../types/models';
 
 export interface IapPurchaseResult {
   user: UserAccount;
   quota: QuotaSnapshot;
+  credits?: CreditSnapshot;
   mode: 'store' | 'sandbox';
 }
 
@@ -44,10 +49,15 @@ export async function purchaseProMonthly(
 
 export async function restorePurchases(
   api: VoiceScriptApiClient
-): Promise<{ user: UserAccount; quota: QuotaSnapshot }> {
+): Promise<{
+  user: UserAccount;
+  quota: QuotaSnapshot;
+  credits?: CreditSnapshot;
+}> {
   const me = await api.getMe();
   return {
     user: me.user,
-    quota: me.quota
+    quota: me.quota,
+    credits: me.credits
   };
 }

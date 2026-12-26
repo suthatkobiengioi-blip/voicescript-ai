@@ -28,6 +28,13 @@ import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { ApiClientError, VoiceScriptApiClient } from '../services/apiClient';
 import {
+  formatCreditCostTag,
+  getInputModeCreditCost,
+  hasEnoughCreditsForMode,
+  isCreditExhaustedError,
+  resolveCreditSnapshot
+} from '../services/creditHelpers';
+import {
   advanceProcessingProgress,
   computeUploadProgressPercent,
   UPLOAD_PROGRESS_START
@@ -47,6 +54,7 @@ import {
 import { WRITING_STYLE_OPTIONS } from '../services/writingStyleHelpers';
 import {
   ContentInputType,
+  CreditSnapshot,
   GeneratedScriptItem,
   OutputLanguage,
   QuotaSnapshot,
@@ -77,16 +85,22 @@ interface SelectedVideoAsset {
 interface HomeScreenProps {
   api: VoiceScriptApiClient;
   quota: QuotaSnapshot;
+  credits?: CreditSnapshot | null;
   uiLang: UiLanguage;
   writingStyle: WritingStyle;
   onChangeWritingStyle: (style: WritingStyle) => void;
-  onResultReady: (script: GeneratedScriptItem, updatedQuota: QuotaSnapshot) => void;
+  onResultReady: (
+    script: GeneratedScriptItem,
+    updatedQuota: QuotaSnapshot,
+    updatedCredits?: CreditSnapshot
+  ) => void;
   onOpenUpgrade: () => void;
 }
 
 export function HomeScreen({
   api,
   quota,
+  credits,
   uiLang,
   writingStyle,
   onChangeWritingStyle,
@@ -95,6 +109,7 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const t = getStrings(uiLang);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const wallet = resolveCreditSnapshot(credits, quota);
 
   const [inputMode, setInputMode] = useState<ContentInputType>('audio');
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>('vi');
@@ -195,7 +210,7 @@ export function HomeScreen({
             : err.info.message;
         setErrorBanner(localized);
 
-        if (err.info.code === 'QUOTA_EXCEEDED' && quota.plan === 'free') {
+        if (isCreditExhaustedError(err.info.code) && quota.plan === 'free') {
           onOpenUpgrade();
         } else if (
           err.info.code === 'RATE_LIMITED' &&
@@ -208,7 +223,7 @@ export function HomeScreen({
 
       const detail =
         err instanceof Error && err.message ? ` (${err.message})` : '';
-      console.warn('[VoiceScript AI] request error:', err);
+      console.warn('[Toorex] request error:', err);
       setErrorBanner(
         uiLang === 'vi' ? `${fallbackVi}${detail}.` : `${fallbackEn}${detail}.`
       );
@@ -219,11 +234,13 @@ export function HomeScreen({
   const checkPreSubmitGuards = useCallback((): boolean => {
     if (isProcessing) return false;
 
-    if (quota.isExhausted) {
+    if (!hasEnoughCreditsForMode(inputMode, wallet)) {
+      const needed = getInputModeCreditCost(inputMode, wallet);
+      setErrorBanner(
+        t.home.insufficientCreditsNotice(needed, wallet.balance)
+      );
       if (quota.plan === 'free') {
         onOpenUpgrade();
-      } else {
-        setErrorBanner(quota.fairUsePolicyNote[uiLang]);
       }
       return false;
     }
@@ -235,14 +252,13 @@ export function HomeScreen({
 
     return true;
   }, [
+    inputMode,
     isProcessing,
     onOpenUpgrade,
-    quota.fairUsePolicyNote,
-    quota.isExhausted,
     quota.plan,
     rateLimitCountdown,
     t.home,
-    uiLang
+    wallet
   ]);
 
   const stopAndProcess = useCallback(async () => {
@@ -279,7 +295,7 @@ export function HomeScreen({
       await completeProcessingProgress();
       setElapsedSeconds(0);
       elapsedRef.current = 0;
-      onResultReady(response.script, response.quota);
+      onResultReady(response.script, response.quota, response.credits);
     } catch (err: unknown) {
       resetProcessingProgress();
       handleApiError(
@@ -409,7 +425,7 @@ export function HomeScreen({
       });
       await completeProcessingProgress();
       setRawText('');
-      onResultReady(response.script, response.quota);
+      onResultReady(response.script, response.quota, response.credits);
     } catch (err: unknown) {
       resetProcessingProgress();
       handleApiError(
@@ -534,7 +550,7 @@ export function HomeScreen({
       });
       await completeProcessingProgress();
       setSelectedImage(null);
-      onResultReady(response.script, response.quota);
+      onResultReady(response.script, response.quota, response.credits);
     } catch (err: unknown) {
       resetProcessingProgress();
       handleApiError(
@@ -663,7 +679,7 @@ export function HomeScreen({
       });
       await completeProcessingProgress();
       setSelectedVideo(null);
-      onResultReady(response.script, response.quota);
+      onResultReady(response.script, response.quota, response.credits);
     } catch (err: unknown) {
       resetProcessingProgress();
       handleApiError(
@@ -687,7 +703,20 @@ export function HomeScreen({
           ? t.home.processingImageSubtitle
           : t.home.processingSubtitle;
 
-  const isFreeExhausted = quota.isExhausted && quota.plan === 'free';
+  const currentModeCost = getInputModeCreditCost(inputMode, wallet);
+  const isInsufficientForMode = !hasEnoughCreditsForMode(inputMode, wallet);
+  const isFreeExhausted = isInsufficientForMode && quota.plan === 'free';
+  const audioCostHint = wallet.isUnlimited
+    ? t.home.maxDurationHint(maxMinutes)
+    : `${t.home.maxDurationHint(maxMinutes)} • ${formatCreditCostTag(
+        getInputModeCreditCost('audio', wallet),
+        false,
+        uiLang
+      )}`;
+  const costSuffix = (mode: ContentInputType) =>
+    wallet.isUnlimited
+      ? ''
+      : ` (${getInputModeCreditCost(mode, wallet)} cr)`;
 
   const renderInlineProgressCard = () => (
     <View style={styles.inlineProgressBox}>
@@ -725,6 +754,7 @@ export function HomeScreen({
         {shouldShowHomeQuotaBanner(quota) ? (
           <QuotaBanner
             quota={quota}
+            credits={wallet}
             uiLang={uiLang}
             onPressUpgrade={onOpenUpgrade}
           />
@@ -874,8 +904,8 @@ export function HomeScreen({
                 / {formatSeconds(quota.maxDurationSeconds)}
               </Text>
             </Text>
-            <Text style={styles.durationHint}>
-              {t.home.maxDurationHint(maxMinutes)}
+            <Text style={styles.durationHint} numberOfLines={1} adjustsFontSizeToFit>
+              {audioCostHint}
             </Text>
 
             <View
@@ -883,7 +913,7 @@ export function HomeScreen({
                 styles.outerRing,
                 isRecording && styles.outerRingActive,
                 isProcessing && styles.outerRingProcessing,
-                quota.isExhausted && !isProcessing && styles.outerRingDisabled
+                isInsufficientForMode && !isProcessing && styles.outerRingDisabled
               ]}
             >
               <TouchableOpacity
@@ -901,7 +931,7 @@ export function HomeScreen({
                     ? `${t.home.processingTitle} ${processingProgress}%`
                     : isRecording
                       ? t.home.tapToStop
-                      : t.home.tapToRecord
+                      : `${t.home.tapToRecord} (${currentModeCost} cr)`
                 }
               >
                 {isProcessing ? (
@@ -991,7 +1021,7 @@ export function HomeScreen({
                 <Text style={styles.primaryActionText}>
                   {isFreeExhausted
                     ? t.home.quotaExhaustedCta
-                    : t.home.generateBtn}
+                    : `${t.home.generateBtn}${costSuffix('text')}`}
                 </Text>
               </TouchableOpacity>
             )}
@@ -1080,7 +1110,7 @@ export function HomeScreen({
                 <Text style={styles.primaryActionText}>
                   {isFreeExhausted
                     ? t.home.quotaExhaustedCta
-                    : t.home.generateFromImageBtn}
+                    : `${t.home.generateFromImageBtn}${costSuffix('image')}`}
                 </Text>
               </TouchableOpacity>
             )}
@@ -1227,7 +1257,7 @@ export function HomeScreen({
                 <Text style={styles.primaryActionText}>
                   {isFreeExhausted
                     ? t.home.quotaExhaustedCta
-                    : t.home.generateFromVideoBtn}
+                    : `${t.home.generateFromVideoBtn}${costSuffix('video')}`}
                 </Text>
               </TouchableOpacity>
             )}

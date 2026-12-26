@@ -391,6 +391,13 @@ export function TwoFactorModal({
                   placeholderTextColor={THEME.textMuted}
                   autoCapitalize="characters"
                   autoCorrect={false}
+                  textContentType="oneTimeCode"
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    if (!busy) {
+                      void handleVerifyChallenge();
+                    }
+                  }}
                   style={styles.codeInput}
                 />
 
