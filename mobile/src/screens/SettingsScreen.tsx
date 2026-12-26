@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { TwoFactorModal } from '../components/TwoFactorModal';
+import { APP_CONFIG } from '../config/appConfig';
 import { THEME } from '../config/theme';
 import { getStrings } from '../i18n/strings';
 import { VoiceScriptApiClient } from '../services/apiClient';
@@ -205,6 +206,19 @@ export function SettingsScreen({
       'legal'
     ]);
 
+    const showSupport = matchesSettingsSearch(q, [
+      t.settings.legalSection,
+      t.settings.supportRowTitle,
+      t.settings.supportLink,
+      'ho tro',
+      'huong dan',
+      'cau hoi thuong gap',
+      'support',
+      'help',
+      'faq',
+      'contact'
+    ]);
+
     const showSignOut = matchesSettingsSearch(q, [
       t.settings.sessionDangerGroup,
       t.settings.signOutBtn,
@@ -227,7 +241,7 @@ export function SettingsScreen({
     const showGroup1 =
       showAccount || showPlanAds || showRestore || showSecurity2fa;
     const showGroup2 = showCurrentLang || showIphoneLang;
-    const showGroup3 = showPrivacy || showTerms;
+    const showGroup3 = showPrivacy || showTerms || showSupport;
     const showGroup4 = showSignOut || showDeleteAccount;
 
     return {
@@ -239,6 +253,7 @@ export function SettingsScreen({
       showIphoneLang,
       showPrivacy,
       showTerms,
+      showSupport,
       showSignOut,
       showDeleteAccount,
       showGroup1,
@@ -675,6 +690,41 @@ export function SettingsScreen({
                 <View style={styles.rowTextWrap}>
                   <Text style={styles.rowTitle} numberOfLines={2}>
                     {t.settings.termsOfUseRowTitle}
+                  </Text>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={THEME.textMuted}
+                />
+              </Pressable>
+            ) : null}
+
+            {(visibility.showPrivacy || visibility.showTerms) &&
+            visibility.showSupport ? (
+              <View style={styles.insetDivider} />
+            ) : null}
+
+            {visibility.showSupport ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pressableRow,
+                  pressed && styles.rowPressed
+                ]}
+                onPress={() =>
+                  Linking.openURL(legal.supportUrl || APP_CONFIG.supportUrl)
+                }
+              >
+                <View style={[styles.rowIconBox, styles.iconBoxCyan]}>
+                  <Ionicons
+                    name="help-circle-outline"
+                    size={20}
+                    color={THEME.primary}
+                  />
+                </View>
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {t.settings.supportRowTitle}
                   </Text>
                 </View>
                 <Ionicons

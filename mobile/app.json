@@ -73,8 +73,9 @@
     ],
     "extra": {
       "gcpProjectId": "project-06e7aa23-67ed-4e16-802",
-      "privacyPolicyUrl": "https://voicescript-ai.example.com/privacy",
-      "termsOfUseUrl": "https://voicescript-ai.example.com/terms",
+      "privacyPolicyUrl": "https://toorex.com.au/privacy",
+      "termsOfUseUrl": "https://toorex.com.au/terms",
+      "supportUrl": "https://toorex.com.au/support",
       "eas": {
         "projectId": "4df5f19f-3768-4eed-a727-8230a1d10abf"
       }

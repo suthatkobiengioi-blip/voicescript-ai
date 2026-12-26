@@ -143,6 +143,7 @@ export interface GeneratedScriptItem {
 export interface LegalLinks {
   privacyPolicyUrl: string;
   termsOfUseUrl: string;
+  supportUrl?: string;
 }
 
 export interface SessionResponse {

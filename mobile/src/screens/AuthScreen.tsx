@@ -521,7 +521,7 @@ export function AuthScreen({
           )}
         </View>
 
-        {/* Subtle Legal Footer */}
+        {/* Subtle Legal & Support Footer */}
         <View style={styles.footerBlock}>
           <View style={styles.legalLinks}>
             <TouchableOpacity
@@ -534,6 +534,12 @@ export function AuthScreen({
               onPress={() => Linking.openURL(APP_CONFIG.termsOfUseUrl)}
             >
               <Text style={styles.linkText}>{t.settings.termsOfUse}</Text>
+            </TouchableOpacity>
+            <Text style={styles.sep}>•</Text>
+            <TouchableOpacity
+              onPress={() => Linking.openURL(APP_CONFIG.supportUrl)}
+            >
+              <Text style={styles.linkText}>{t.settings.supportLink}</Text>
             </TouchableOpacity>
           </View>
         </View>

@@ -16,7 +16,7 @@ import { AppTopBar } from './src/components/AppTopBar';
 import { InterstitialPreviewModal } from './src/components/InterstitialPreviewModal';
 import { TwoFactorModal } from './src/components/TwoFactorModal';
 import { UpgradeModal } from './src/components/UpgradeModal';
-import { APP_CONFIG } from './src/config/appConfig';
+import { APP_CONFIG, resolveLegalLinks } from './src/config/appConfig';
 import { THEME } from './src/config/theme';
 import { getStrings } from './src/i18n/strings';
 import { AuthScreen } from './src/screens/AuthScreen';
@@ -97,10 +97,7 @@ export default function App() {
 
   const [user, setUser] = useState<UserAccount | null>(null);
   const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
-  const [legal, setLegal] = useState<LegalLinks>({
-    privacyPolicyUrl: APP_CONFIG.privacyPolicyUrl,
-    termsOfUseUrl: APP_CONFIG.termsOfUseUrl
-  });
+  const [legal, setLegal] = useState<LegalLinks>(() => resolveLegalLinks());
   const [savedVoicePref, setSavedVoicePref] = useState<VoicePreference | null>(
     null
   );
@@ -234,7 +231,7 @@ export default function App() {
           const me = await api.getMe();
           setUser(me.user);
           setQuota(me.quota);
-          setLegal(me.legal);
+          setLegal(resolveLegalLinks(me.legal));
 
           const resolved2fa = me.twoFactor
             ? normalizeTwoFactorAccountStatus(me.twoFactor)
@@ -278,7 +275,7 @@ export default function App() {
     setPendingEmailVerification(null);
     setUser(session.user);
     setQuota(session.quota);
-    setLegal(session.legal);
+    setLegal(resolveLegalLinks(session.legal));
 
     const resolved2fa = session.twoFactor
       ? normalizeTwoFactorAccountStatus(session.twoFactor)
