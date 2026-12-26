@@ -1252,6 +1252,7 @@ button:disabled {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  min-width: 0;
   transition: all 0.15s ease;
 }
 
@@ -1273,6 +1274,50 @@ button:disabled {
 
 .action-btn-amber:hover:not(:disabled) {
   background: #b45309;
+}
+
+.action-btn-amber.is-progressing {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: #92400e;
+  border-color: var(--secondary);
+  color: #ffffff;
+  opacity: 1;
+  cursor: wait;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-btn-amber.is-progressing::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--btn-progress, 0%);
+  background: linear-gradient(90deg, var(--primary), var(--secondary));
+  transition: width 0.25s ease;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.action-btn-amber.is-progressing::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.28);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.action-btn-amber .action-btn-label {
+  position: relative;
+  z-index: 2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .action-btn-secondary {

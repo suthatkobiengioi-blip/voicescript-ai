@@ -622,6 +622,7 @@
 
     document.querySelectorAll('[data-vi][data-en]').forEach((el) => {
       if (el.tagName === 'TITLE' || el.tagName === 'META') return;
+      if (el.dataset && el.dataset.progressing === 'true') return;
       const val = el.getAttribute(`data-${state.lang}`);
       if (val !== null) el.textContent = val;
     });
@@ -1029,6 +1030,63 @@
     return isExtended ? extended : base;
   }
 
+  function formatCreateVideoBtnProgress(stageKey, pct) {
+    const safePct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    const isEn = state.lang === 'en';
+    if (stageKey === 'done' || safePct >= 100) {
+      return isEn ? 'Done 100%' : 'Hoàn tất 100%';
+    }
+    if (stageKey === 'uploading') {
+      return isEn ? `Uploading... ${safePct}%` : `Đang tải... ${safePct}%`;
+    }
+    if (stageKey === 'merging') {
+      return isEn ? `Merging... ${safePct}%` : `Đang ghép... ${safePct}%`;
+    }
+    if (stageKey === 'saving') {
+      return isEn ? `Saving... ${safePct}%` : `Đang lưu... ${safePct}%`;
+    }
+    return isEn ? `Creating... ${safePct}%` : `Đang tạo... ${safePct}%`;
+  }
+
+  function mapJobStageToBtnKey(stage) {
+    if (stage === 'merging_video') return 'merging';
+    if (stage === 'uploading_output') return 'saving';
+    if (stage === 'completed') return 'done';
+    return 'creating';
+  }
+
+  function setCreateVideoBtnProgress(btn, stageKey, pct) {
+    if (!btn) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    btn.dataset.progressing = 'true';
+    btn.dataset.progressStage = stageKey;
+    btn.dataset.progressPct = String(clamped);
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.classList.add('is-progressing');
+    btn.style.setProperty('--btn-progress', `${clamped}%`);
+
+    let labelEl = btn.querySelector('.action-btn-label');
+    if (!labelEl) {
+      labelEl = document.createElement('span');
+      labelEl.className = 'action-btn-label';
+      btn.replaceChildren(labelEl);
+    }
+    labelEl.textContent = formatCreateVideoBtnProgress(stageKey, clamped);
+  }
+
+  function resetCreateVideoBtn(btn) {
+    if (!btn) return;
+    delete btn.dataset.progressing;
+    delete btn.dataset.progressStage;
+    delete btn.dataset.progressPct;
+    btn.classList.remove('is-progressing');
+    btn.style.removeProperty('--btn-progress');
+    btn.removeAttribute('aria-busy');
+    btn.disabled = false;
+    updateCreditCostButtons();
+  }
+
   function updateCreditCostButtons() {
     const costs = getCreditCosts();
     const unlimited = isUnlimitedCredits();
@@ -1064,13 +1122,30 @@
         costTag(costs.video_script ?? 5);
     }
     const dubTag = costTag(costs.dubbed_video ?? costs.video_voiceover ?? 5);
+    const defaultDubLabel = (isEn ? 'Create Video' : 'Tạo Video') + dubTag;
     const resCreateBtn = $('res-create-video-btn');
     if (resCreateBtn) {
-      resCreateBtn.textContent = (isEn ? 'Create Video' : 'Tạo Video') + dubTag;
+      if (resCreateBtn.dataset.progressing === 'true') {
+        setCreateVideoBtnProgress(
+          resCreateBtn,
+          resCreateBtn.dataset.progressStage || 'creating',
+          Number(resCreateBtn.dataset.progressPct || 0)
+        );
+      } else {
+        resCreateBtn.textContent = defaultDubLabel;
+      }
     }
     const detailCreateBtn = $('detail-create-video-btn');
     if (detailCreateBtn) {
-      detailCreateBtn.textContent = (isEn ? 'Create Video' : 'Tạo Video') + dubTag;
+      if (detailCreateBtn.dataset.progressing === 'true') {
+        setCreateVideoBtnProgress(
+          detailCreateBtn,
+          detailCreateBtn.dataset.progressStage || 'creating',
+          Number(detailCreateBtn.dataset.progressPct || 0)
+        );
+      } else {
+        detailCreateBtn.textContent = defaultDubLabel;
+      }
     }
   }
 
@@ -2329,7 +2404,15 @@
     errorHandler('');
     setVisible(retryRow, false);
     setBannerMessage(statusBanner, t().renderingVideo);
-    btn.disabled = true;
+
+    let btnPct = 5;
+    let legacyProgressTimer = null;
+    let completedSuccessfully = false;
+    const advanceBtnProgress = (stageKey, nextPct) => {
+      btnPct = Math.max(btnPct, Math.min(100, Math.round(nextPct)));
+      setCreateVideoBtnProgress(btn, stageKey, btnPct);
+    };
+    advanceBtnProgress('creating', 5);
 
     let activeObjectPath = preuploadedObjectPath || objectPathByScriptId.get(script.id) || '';
 
@@ -2346,11 +2429,14 @@
             throw new Error(t().pickSourceVideoPrompt);
           }
           setBannerMessage(statusBanner, t().uploadingCloudStep(0));
+          advanceBtnProgress('uploading', 5);
           const uploaded = await uploadVideoDirectToGcs(
             sourceFile,
             script.videoDurationSeconds || script.durationSeconds || 0,
             (frac) => {
-              setBannerMessage(statusBanner, t().uploadingCloudStep(Math.round(frac * 100)));
+              const upPct = Math.round(frac * 100);
+              setBannerMessage(statusBanner, t().uploadingCloudStep(upPct));
+              advanceBtnProgress('uploading', 5 + frac * 20);
             }
           );
           objectPath = uploaded.objectPath;
@@ -2379,6 +2465,7 @@
         let created;
         try {
           setBannerMessage(statusBanner, t().stageQueued);
+          advanceBtnProgress('creating', Math.max(btnPct, 15));
           created = await createVoiceoverJob(objectPath);
         } catch (createErr) {
           // If cached GCS object expired (24h lifecycle) and we still have sourceFile, re-upload once
@@ -2388,7 +2475,9 @@
               sourceFile,
               script.videoDurationSeconds || script.durationSeconds || 0,
               (frac) => {
-                setBannerMessage(statusBanner, t().uploadingCloudStep(Math.round(frac * 100)));
+                const upPct = Math.round(frac * 100);
+                setBannerMessage(statusBanner, t().uploadingCloudStep(upPct));
+                advanceBtnProgress('uploading', 5 + frac * 20);
               }
             );
             objectPath = reuploaded.objectPath;
@@ -2407,25 +2496,39 @@
           renderSettings();
         }
 
-        await runAsyncVideoJob(created.jobId, (pct, stageLabel) => {
-          setBannerMessage(statusBanner, `${stageLabel} (${pct}%)`);
+        await runAsyncVideoJob(created.jobId, (pct, stageLabel, job) => {
+          const safeJobPct = Math.max(15, Math.min(90, Math.round(Number(pct) || 15)));
+          setBannerMessage(statusBanner, `${stageLabel} (${safeJobPct}%)`);
+          advanceBtnProgress(mapJobStageToBtnKey(job?.stage), safeJobPct);
         });
 
         setBannerMessage(statusBanner, t().downloadingVideoStep);
+        advanceBtnProgress('saving', 92);
         const res = await apiBinary(
           `/api/video/jobs/${encodeURIComponent(created.jobId)}/download`,
           { method: 'GET' }
         );
 
+        advanceBtnProgress('done', 100);
         triggerBrowserDownload(res.blob, `toorex-voiceover-${script.id}.mp4`);
         setBannerMessage(statusBanner, '');
         setVisible(retryRow, false);
         state.lastFailedVideoDub = null;
+        completedSuccessfully = true;
         showGlobalToast(t().videoDownloaded);
         return;
       }
 
       // Legacy multipart fallback when direct GCS upload is disabled
+      advanceBtnProgress('creating', 15);
+      legacyProgressTimer = window.setInterval(() => {
+        if (btnPct < 55) {
+          advanceBtnProgress('creating', btnPct + 5);
+        } else if (btnPct < 88) {
+          advanceBtnProgress('merging', btnPct + 3);
+        }
+      }, 900);
+
       const fd = new FormData();
       fd.append('video', sourceFile, sourceFile.name || 'source.mp4');
       fd.append('scriptId', script.id);
@@ -2442,10 +2545,16 @@
         formData: fd
       });
 
+      if (legacyProgressTimer) {
+        window.clearInterval(legacyProgressTimer);
+        legacyProgressTimer = null;
+      }
+      advanceBtnProgress('done', 100);
       triggerBrowserDownload(res.blob, `toorex-voiceover-${script.id}.mp4`);
       setBannerMessage(statusBanner, '');
       setVisible(retryRow, false);
       state.lastFailedVideoDub = null;
+      completedSuccessfully = true;
       showGlobalToast(t().videoDownloaded);
     } catch (err) {
       setBannerMessage(statusBanner, '');
@@ -2464,7 +2573,18 @@
       }
       setVisible(retryRow, true);
     } finally {
-      btn.disabled = false;
+      if (legacyProgressTimer) {
+        window.clearInterval(legacyProgressTimer);
+        legacyProgressTimer = null;
+      }
+      if (completedSuccessfully) {
+        // Hold "Hoàn tất 100%" / "Done 100%" briefly before restoring the default button label
+        window.setTimeout(() => {
+          resetCreateVideoBtn(btn);
+        }, 900);
+      } else {
+        resetCreateVideoBtn(btn);
+      }
     }
   }
 
