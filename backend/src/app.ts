@@ -18,6 +18,7 @@ import { createApiRouter } from './routes/apiRoutes';
 import { createEmailAuthRouter } from './routes/emailAuthRoutes';
 import { createTwoFactorRouter } from './routes/twoFactorRoutes';
 import { AccountService } from './services/accountService';
+import { AdminAlertService } from './services/adminAlertService';
 import {
   AdminAssistantRateLimiter,
   AdminAssistantService
@@ -222,6 +223,13 @@ export function createVoiceScriptApp(
     })
   );
 
+  const adminAlertService = new AdminAlertService({
+    storage,
+    quotaService,
+    creditService,
+    nowFn: options.nowFn
+  });
+
   const adminAssistantService = new AdminAssistantService({
     config,
     storage,
@@ -229,6 +237,7 @@ export function createVoiceScriptApp(
     creditService,
     twoFactorService,
     accountService,
+    adminAlertService,
     nowFn: options.nowFn
   });
   const adminAssistantRateLimiter = new AdminAssistantRateLimiter(
@@ -247,6 +256,7 @@ export function createVoiceScriptApp(
       creditService,
       twoFactorService,
       accountService,
+      adminAlertService,
       adminAssistantService,
       adminAssistantRateLimiter,
       nowFn: options.nowFn

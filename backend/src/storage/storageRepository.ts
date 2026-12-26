@@ -169,6 +169,10 @@ export interface StorageRepository {
     periodSpendUsdAfter: number;
   }>;
   listCreditLedger(uid: string, limit?: number): Promise<CreditLedgerEntry[]>;
+  listRecentCreditLedger(
+    sinceIso: string,
+    limit?: number
+  ): Promise<CreditLedgerEntry[]>;
 
   saveScript(item: GeneratedScriptItem): Promise<GeneratedScriptItem>;
   listScripts(uid: string, limit?: number): Promise<GeneratedScriptItem[]>;

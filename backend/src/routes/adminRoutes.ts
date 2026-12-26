@@ -5,6 +5,7 @@ import { AppConfig, isAdminTestEmail, PLAN_POLICIES } from '../config/env';
 import { AuthService } from '../middleware/authMiddleware';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { AccountService } from '../services/accountService';
+import { AdminAlertService } from '../services/adminAlertService';
 import {
   AdminAssistantError,
   AdminAssistantRateLimiter,
@@ -119,6 +120,7 @@ export interface AdminRouterDeps {
   creditService: CreditService;
   twoFactorService: TwoFactorService;
   accountService?: AccountService;
+  adminAlertService?: AdminAlertService;
   adminAssistantService?: AdminAssistantService;
   adminAssistantRateLimiter?: AdminAssistantRateLimiter;
   nowFn?: () => Date;
@@ -143,6 +145,14 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
     accountService,
     nowFn = () => new Date()
   } = deps;
+  const adminAlertService =
+    deps.adminAlertService ??
+    new AdminAlertService({
+      storage,
+      quotaService,
+      creditService,
+      nowFn
+    });
   const adminAssistantService =
     deps.adminAssistantService ??
     new AdminAssistantService({
@@ -152,6 +162,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       creditService,
       twoFactorService,
       accountService,
+      adminAlertService,
       nowFn
     });
   const adminAssistantRateLimiter =
@@ -251,6 +262,19 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
         disabledUsers,
         monthKey
       });
+    })
+  );
+
+  /**
+   * GET /api/admin/alerts
+   * Deterministic anomaly alert feed computed from Firestore (`users`, `credit_ledger`, `admin_audit_logs`).
+   * Protected by `requireAdmin` (401 unauth / 403 non-admin or disabled admin). Strictly read-only.
+   */
+  router.get(
+    '/alerts',
+    asyncHandler(async (_req: Request, res: Response) => {
+      const report = await adminAlertService.evaluateAlerts();
+      res.status(200).json(report);
     })
   );
 

@@ -776,6 +776,22 @@ export class MemoryStorageRepository implements StorageRepository {
       }));
   }
 
+  async listRecentCreditLedger(
+    sinceIso: string,
+    limit = 500
+  ): Promise<CreditLedgerEntry[]> {
+    const safeLimit = Math.min(1000, Math.max(1, Math.floor(limit)));
+    return this.creditLedger
+      .filter((entry) => entry.createdAt >= sinceIso)
+      .slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, safeLimit)
+      .map((entry) => ({
+        ...entry,
+        ...(entry.metadata ? { metadata: { ...entry.metadata } } : {})
+      }));
+  }
+
   async saveScript(item: GeneratedScriptItem): Promise<GeneratedScriptItem> {
     const list = this.scripts.get(item.uid) ?? [];
     const copy = { ...item };

@@ -16,6 +16,7 @@ import {
   UserAccount
 } from '../types/domain';
 import { AccountService } from './accountService';
+import { AdminAlertService } from './adminAlertService';
 import { CreditError, CreditService } from './creditService';
 import { getMonthKey, QuotaService } from './quotaService';
 import { TwoFactorService } from './twoFactorService';
@@ -129,6 +130,7 @@ export interface AdminAssistantDeps {
   creditService: CreditService;
   twoFactorService: TwoFactorService;
   accountService?: AccountService;
+  adminAlertService?: AdminAlertService;
   nowFn?: () => Date;
 }
 
@@ -137,7 +139,8 @@ const READ_TOOLS = new Set([
   'search_users',
   'get_user_credit_details',
   'list_high_usage_or_cost_cap_users',
-  'list_audit_logs'
+  'list_audit_logs',
+  'get_anomaly_alerts'
 ]);
 
 const WRITE_TOOLS = new Set<AdminWriteToolName>([
@@ -154,6 +157,15 @@ const ADMIN_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
     name: 'get_overview_stats',
     description:
       'READ-ONLY: Returns Toorex platform overview stats including total users, users by plan (free/pro/unlimited), new users in last 7/30 days, total AI generations by inputType (audio/text/image/video), disabled accounts, and active monthKey.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
+  },
+  {
+    name: 'get_anomaly_alerts',
+    description:
+      'READ-ONLY: Runs deterministic rule/metric anomaly detection across Firestore (PRO >=80%/100% hard cost cap, >=3 refund_ai_error transactions in 24h, >=10 signups in 1h, and elevated admin lock/delete actions in 24h). Returns { summary: { critical, warning, info }, alerts, metrics, generatedAt }. Never mutates or locks accounts.',
     parameters: {
       type: Type.OBJECT,
       properties: {}
@@ -410,9 +422,18 @@ export class AdminAssistantService {
   private client: GoogleGenAI | null = null;
   private readonly pendingActions = new Map<string, PendingAdminAction>();
   private readonly nowFn: () => Date;
+  private readonly alertService: AdminAlertService;
 
   constructor(private readonly deps: AdminAssistantDeps) {
     this.nowFn = deps.nowFn ?? (() => new Date());
+    this.alertService =
+      deps.adminAlertService ??
+      new AdminAlertService({
+        storage: deps.storage,
+        quotaService: deps.quotaService,
+        creditService: deps.creditService,
+        nowFn: this.nowFn
+      });
     if (deps.config.aiMode === 'live') {
       if (deps.config.useVertexAi) {
         this.client = new GoogleGenAI({
@@ -648,6 +669,11 @@ export class AdminAssistantService {
         count: items.length,
         items
       };
+    }
+
+    if (toolName === 'get_anomaly_alerts') {
+      const report = await this.alertService.evaluateAlerts();
+      return report as unknown as Record<string, unknown>;
     }
 
     return { error: `Unknown read tool: ${toolName}` };
@@ -1226,6 +1252,33 @@ export class AdminAssistantService {
     }
 
     // 2. READ intents
+    if (
+      /(?:cảnh báo|canh bao|bất thường|bat thuong|anomal|alert|refund_ai_error|đột biến|dot bien|rủi ro|rui ro)/iu.test(
+        lower
+      )
+    ) {
+      toolsUsed.push('get_anomaly_alerts');
+      const report = await this.alertService.evaluateAlerts();
+      const s = report.summary;
+      const lines = report.alerts
+        .slice(0, 8)
+        .map((a) =>
+          lang === 'en'
+            ? `• [${a.severity.toUpperCase()}] ${a.titleEn} — ${a.messageEn}`
+            : `• [${a.severity.toUpperCase()}] ${a.titleVi} — ${a.messageVi}`
+        );
+      return {
+        mode: 'plan',
+        reply:
+          lang === 'en'
+            ? `Anomaly Alert Summary (Critical: ${s.critical}, Warning: ${s.warning}, Info: ${s.info}):\n${lines.join('\n') || '• All systems nominal — no active anomaly alerts.'}`
+            : `Tóm tắt Cảnh báo Bất thường (Nghiêm trọng: ${s.critical}, Cảnh báo: ${s.warning}, Thông tin: ${s.info}):\n${lines.join('\n') || '• Hệ thống ổn định — hiện không có cảnh báo bất thường nào.'}`,
+        modelUsed: `${this.deps.config.geminiModel} (deterministic-guard)`,
+        toolsUsed,
+        pendingAction: null
+      };
+    }
+
     if (/(?:audit|nhật ký|nhat ky|\blog\b)/iu.test(lower)) {
       toolsUsed.push('list_audit_logs');
       const res = await this.executeReadTool('list_audit_logs', { limit: 10 });

@@ -953,6 +953,20 @@ export class FirestoreStorageRepository implements StorageRepository {
       .slice(0, safeLimit);
   }
 
+  async listRecentCreditLedger(
+    sinceIso: string,
+    limit = 500
+  ): Promise<CreditLedgerEntry[]> {
+    const safeLimit = Math.min(1000, Math.max(1, Math.floor(limit)));
+    // Single-field inequality + orderBy on `createdAt` requires no composite index
+    const snap = await this.creditLedgerCol()
+      .where('createdAt', '>=', sinceIso)
+      .orderBy('createdAt', 'desc')
+      .limit(safeLimit)
+      .get();
+    return snap.docs.map((doc) => doc.data() as CreditLedgerEntry);
+  }
+
   async deleteAllUserData(uid: string): Promise<void> {
     const [scriptsSnap, quotasSnap, securitySnap, ledgerSnap] =
       await Promise.all([
