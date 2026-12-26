@@ -145,6 +145,18 @@ export function createEmailAuthRouter(deps: EmailAuthRouterDeps): Router {
         }
 
         const user = result.user;
+        if (user.disabled) {
+          res.status(403).json({
+            error: {
+              code: 'ACCOUNT_DISABLED',
+              message:
+                'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ support@turex.com.au.',
+              messageEn:
+                'This account is currently disabled. Please contact support@turex.com.au.'
+            }
+          });
+          return;
+        }
         const token = authService.signLocalToken(user.uid, user.email);
         const [quota, twoFactor] = await Promise.all([
           quotaService.getQuotaSnapshot(user),

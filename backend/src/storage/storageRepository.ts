@@ -1,4 +1,5 @@
 import {
+  AdminAuditLogRecord,
   EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
@@ -18,6 +19,7 @@ export interface QuotaReservationResult {
 export interface StorageRepository {
   getUser(uid: string): Promise<UserAccount | null>;
   getUserByEmail(email: string): Promise<UserAccount | null>;
+  listAllUsers(limit?: number): Promise<UserAccount[]>;
   upsertUser(user: UserAccount): Promise<UserAccount>;
   updateUserPlan(
     uid: string,
@@ -25,9 +27,18 @@ export interface StorageRepository {
     provider?: UserAccount['subscriptionProvider'],
     expiresAt?: string | null
   ): Promise<UserAccount | null>;
+  updateUserDisabled(
+    uid: string,
+    disabled: boolean
+  ): Promise<UserAccount | null>;
   isUserDeleted(uid: string): Promise<boolean>;
 
   getMonthlyQuota(uid: string, monthKey: string): Promise<MonthlyQuotaRecord>;
+  setMonthlyQuota(
+    uid: string,
+    monthKey: string,
+    usedCount: number
+  ): Promise<MonthlyQuotaRecord>;
   reserveMonthlyQuota(
     uid: string,
     monthKey: string,
@@ -38,6 +49,9 @@ export interface StorageRepository {
 
   saveScript(item: GeneratedScriptItem): Promise<GeneratedScriptItem>;
   listScripts(uid: string, limit?: number): Promise<GeneratedScriptItem[]>;
+  listAllScriptsForStats(
+    limit?: number
+  ): Promise<Array<Pick<GeneratedScriptItem, 'uid' | 'inputType'>>>;
   getScript(uid: string, scriptId: string): Promise<GeneratedScriptItem | null>;
   deleteScript(uid: string, scriptId: string): Promise<boolean>;
 
@@ -54,6 +68,9 @@ export interface StorageRepository {
     record: EmailVerificationRecord
   ): Promise<EmailVerificationRecord>;
   deleteEmailVerificationRecord(uid: string): Promise<void>;
+
+  addAdminAuditLog(entry: AdminAuditLogRecord): Promise<AdminAuditLogRecord>;
+  listAdminAuditLogs(limit?: number): Promise<AdminAuditLogRecord[]>;
 
   deleteAllUserData(uid: string): Promise<void>;
 }

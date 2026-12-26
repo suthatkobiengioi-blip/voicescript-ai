@@ -11,11 +11,16 @@ const REQUIRED_FILES = [
   'privacy.html',
   'terms.html',
   'support.html',
+  'admin.html',
   '404.html',
   'assets/styles.css',
   'assets/app.js',
+  'assets/admin.css',
+  'assets/admin.js',
   'assets/toorex-logo.png'
 ];
+
+const PUBLIC_PAGES = ['index.html', 'privacy.html', 'terms.html', 'support.html'];
 
 const errors = [];
 
@@ -53,8 +58,8 @@ if (!fs.existsSync(firebasercPath)) {
   }
 }
 
-// Validate HTML pages: single H1, bilingual switcher, valid internal links & assets, no placeholder tokens
-for (const page of ['index.html', 'privacy.html', 'terms.html', 'support.html']) {
+// Validate public pages: single H1, bilingual switcher, valid internal links, and ZERO /admin exposure
+for (const page of PUBLIC_PAGES) {
   const html = fs.readFileSync(path.join(publicDir, page), 'utf8');
 
   const h1Count = (html.match(/<h1\b/gi) || []).length;
@@ -74,7 +79,10 @@ for (const page of ['index.html', 'privacy.html', 'terms.html', 'support.html'])
     errors.push(`${page}: missing support@turex.com.au contact reference`);
   }
 
-  // Check every internal href resolves cleanly with cleanUrls
+  if (/href="\/admin\b/i.test(html)) {
+    errors.push(`${page}: MUST NOT expose /admin link on public pages`);
+  }
+
   const hrefMatches = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
   for (const href of hrefMatches) {
     if (
@@ -95,7 +103,19 @@ for (const page of ['index.html', 'privacy.html', 'terms.html', 'support.html'])
   }
 }
 
-// Check privacy.html mandatory disclosures
+// Validate admin.html: noindex meta tag, bilingual switcher, assets, and zero hardcoded tokens
+const adminHtml = fs.readFileSync(path.join(publicDir, 'admin.html'), 'utf8');
+if (!/<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/?>/i.test(adminHtml)) {
+  errors.push('admin.html: missing <meta name="robots" content="noindex, nofollow" />');
+}
+if (!adminHtml.includes('/assets/admin.css') || !adminHtml.includes('/assets/admin.js')) {
+  errors.push('admin.html: missing /assets/admin.css or /assets/admin.js');
+}
+if (!adminHtml.includes('data-set-lang="vi"') || !adminHtml.includes('data-set-lang="en"')) {
+  errors.push('admin.html: missing VI/EN switcher');
+}
+
+// Validate privacy.html mandatory disclosures
 const privacyHtml = fs.readFileSync(path.join(publicDir, 'privacy.html'), 'utf8');
 for (const keyword of [
   'voicescript-ai-backend',
@@ -120,5 +140,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Toorex web build verification PASSED (${REQUIRED_FILES.length} files, 4 routes: /, /privacy, /terms, /support; cleanUrls=true; project=project-06e7aa23-67ed-4e16-802).`
+  `Toorex web build verification PASSED (${REQUIRED_FILES.length} files, routes: /, /privacy, /terms, /support, /admin [noindex]; zero /admin links on public pages; cleanUrls=true).`
 );

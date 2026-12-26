@@ -35,6 +35,7 @@ export interface UserAccount {
   email: string;
   displayName: string;
   plan: PlanTier;
+  disabled?: boolean;
   emailVerified?: boolean;
   authProvider?: 'email' | 'google' | 'apple' | 'local';
   passwordSalt?: string | null;
@@ -43,6 +44,16 @@ export interface UserAccount {
   subscriptionExpiresAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminAuditLogRecord {
+  id: string;
+  adminUid: string;
+  adminEmail: string;
+  targetUid: string;
+  targetEmail: string;
+  changes: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface EmailVerificationRecord {
@@ -141,6 +152,8 @@ export interface TwoFactorPublicStatus {
 
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'ACCOUNT_DISABLED'
   | 'ACCOUNT_DELETED'
   | 'INVALID_INPUT'
   | 'INVALID_CREDENTIALS'

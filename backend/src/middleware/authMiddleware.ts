@@ -223,6 +223,19 @@ export class AuthService {
           });
         }
 
+        if (user.disabled) {
+          res.status(403).json({
+            error: {
+              code: 'ACCOUNT_DISABLED',
+              message:
+                'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ support@turex.com.au.',
+              messageEn:
+                'This account is currently disabled. Please contact support@turex.com.au.'
+            }
+          });
+          return;
+        }
+
         req.authUser = user;
         next();
       } catch (err: unknown) {

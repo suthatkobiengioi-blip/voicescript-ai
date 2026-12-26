@@ -1,0 +1,373 @@
+import crypto from 'node:crypto';
+import { NextFunction, Request, RequestHandler, Response, Router } from 'express';
+import { z } from 'zod';
+import { AppConfig, PLAN_POLICIES } from '../config/env';
+import { AuthService } from '../middleware/authMiddleware';
+import { requireAdmin } from '../middleware/requireAdmin';
+import { getMonthKey, QuotaService } from '../services/quotaService';
+import { TwoFactorService } from '../services/twoFactorService';
+import { StorageRepository } from '../storage/storageRepository';
+import {
+  AdminAuditLogRecord,
+  ContentInputType,
+  PlanTier,
+  UserAccount
+} from '../types/domain';
+
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<void>
+): RequestHandler {
+  return (req, res, next) => {
+    void fn(req, res, next).catch(next);
+  };
+}
+
+const normalizePlanInput = (val: unknown): unknown =>
+  typeof val === 'string' ? val.trim().toLowerCase() : val;
+
+const patchAdminUserSchema = z
+  .object({
+    plan: z.preprocess(
+      normalizePlanInput,
+      z.enum(['free', 'pro', 'unlimited']).optional()
+    ),
+    resetQuota: z.boolean().optional(),
+    quotaUsedCount: z.number().int().min(0).max(999_999).optional(),
+    disabled: z.boolean().optional()
+  })
+  .refine(
+    (data) =>
+      data.plan !== undefined ||
+      data.resetQuota !== undefined ||
+      data.quotaUsedCount !== undefined ||
+      data.disabled !== undefined,
+    { message: 'At least one change field must be provided.' }
+  );
+
+export interface AdminUserSummary {
+  uid: string;
+  email: string;
+  displayName: string;
+  plan: PlanTier;
+  storedPlan: PlanTier;
+  verified: boolean;
+  twoFactorEnabled: boolean;
+  disabled: boolean;
+  usageCount: number;
+  quotaLimit: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminRouterDeps {
+  config: AppConfig;
+  storage: StorageRepository;
+  authService: AuthService;
+  quotaService: QuotaService;
+  twoFactorService: TwoFactorService;
+  nowFn?: () => Date;
+}
+
+function normalizeInputType(raw?: ContentInputType): ContentInputType {
+  if (raw === 'text' || raw === 'image' || raw === 'video' || raw === 'audio') {
+    return raw;
+  }
+  return 'audio';
+}
+
+export function createAdminRouter(deps: AdminRouterDeps): Router {
+  const router = Router();
+  const {
+    config,
+    storage,
+    authService,
+    quotaService,
+    twoFactorService,
+    nowFn = () => new Date()
+  } = deps;
+
+  router.use(...requireAdmin(authService, config));
+
+  async function buildAdminUserSummary(
+    user: UserAccount,
+    monthKey: string
+  ): Promise<AdminUserSummary> {
+    const [quotaRec, twoFactor] = await Promise.all([
+      storage.getMonthlyQuota(user.uid, monthKey),
+      twoFactorService.getPublicStatus(user.uid)
+    ]);
+    const effectivePlan = quotaService.resolveEffectivePlan(user);
+    return {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+      plan: effectivePlan,
+      storedPlan: user.plan,
+      verified: Boolean(user.emailVerified),
+      twoFactorEnabled: Boolean(twoFactor.enabled),
+      disabled: Boolean(user.disabled),
+      usageCount: quotaRec.usedCount,
+      quotaLimit: PLAN_POLICIES[effectivePlan].monthlyLimit,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt
+    };
+  }
+
+  /**
+   * GET /api/admin/overview
+   * Returns aggregate counts: total users, users by plan (FREE/PRO/UNLIMITED),
+   * total generations by inputType (audio/text/image/video), and disabled user count.
+   */
+  router.get(
+    '/overview',
+    asyncHandler(async (_req: Request, res: Response) => {
+      const monthKey = getMonthKey(nowFn());
+      const [users, scripts] = await Promise.all([
+        storage.listAllUsers(500),
+        storage.listAllScriptsForStats(5000)
+      ]);
+
+      const usersByPlan: Record<PlanTier, number> = {
+        free: 0,
+        pro: 0,
+        unlimited: 0
+      };
+      let disabledUsers = 0;
+
+      for (const user of users) {
+        const effectivePlan = quotaService.resolveEffectivePlan(user);
+        usersByPlan[effectivePlan] += 1;
+        if (user.disabled) {
+          disabledUsers += 1;
+        }
+      }
+
+      const usageByInputType: Record<ContentInputType, number> = {
+        audio: 0,
+        text: 0,
+        image: 0,
+        video: 0
+      };
+
+      for (const script of scripts) {
+        usageByInputType[normalizeInputType(script.inputType)] += 1;
+      }
+
+      res.status(200).json({
+        totalUsers: users.length,
+        usersByPlan,
+        usageByInputType,
+        totalGenerations: scripts.length,
+        disabledUsers,
+        monthKey
+      });
+    })
+  );
+
+  /**
+   * GET /api/admin/users?q=&plan=
+   * Searches users by email/displayName/uid and filters by plan (FREE/PRO/UNLIMITED).
+   */
+  router.get(
+    '/users',
+    asyncHandler(async (req: Request, res: Response) => {
+      const q = String(req.query.q ?? '')
+        .trim()
+        .toLowerCase();
+      const rawPlan = String(req.query.plan ?? '')
+        .trim()
+        .toLowerCase();
+      const planFilter: PlanTier | null =
+        rawPlan === 'free' || rawPlan === 'pro' || rawPlan === 'unlimited'
+          ? rawPlan
+          : null;
+
+      const monthKey = getMonthKey(nowFn());
+      const allUsers = await storage.listAllUsers(500);
+
+      const filtered = allUsers.filter((user) => {
+        if (planFilter) {
+          const effectivePlan = quotaService.resolveEffectivePlan(user);
+          if (effectivePlan !== planFilter) {
+            return false;
+          }
+        }
+        if (q) {
+          const haystack =
+            `${user.email} ${user.displayName} ${user.uid}`.toLowerCase();
+          if (!haystack.includes(q)) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      const summaries = await Promise.all(
+        filtered.map((user) => buildAdminUserSummary(user, monthKey))
+      );
+
+      res.status(200).json({
+        monthKey,
+        total: summaries.length,
+        users: summaries
+      });
+    })
+  );
+
+  /**
+   * PATCH /api/admin/users/:uid
+   * Updates user plan (FREE/PRO/UNLIMITED), resets/updates monthly quota, or enables/disables account.
+   * Blocks admin from disabling their own account and logs every mutation to `admin_audit_logs`.
+   */
+  router.patch(
+    '/users/:uid',
+    asyncHandler(async (req: Request, res: Response) => {
+      const adminUser = req.authUser!;
+      const targetUid = String(req.params.uid || '').trim();
+      if (!targetUid) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Thiếu mã người dùng (uid).',
+            messageEn: 'Missing target user uid.'
+          }
+        });
+        return;
+      }
+
+      const parsed = patchAdminUserSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message:
+              'Dữ liệu cập nhật không hợp lệ (plan: free/pro/unlimited, resetQuota, quotaUsedCount, hoặc disabled).',
+            messageEn:
+              'Invalid update payload (provide valid plan, resetQuota, quotaUsedCount, or disabled).'
+          }
+        });
+        return;
+      }
+
+      const targetUser = await storage.getUser(targetUid);
+      if (!targetUser) {
+        res.status(404).json({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Không tìm thấy tài khoản người dùng.',
+            messageEn: 'User account not found.'
+          }
+        });
+        return;
+      }
+
+      const isSelf =
+        targetUser.uid === adminUser.uid ||
+        targetUser.email.trim().toLowerCase() ===
+          adminUser.email.trim().toLowerCase();
+
+      if (parsed.data.disabled === true && isSelf) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Không thể tự khóa tài khoản quản trị viên của chính bạn.',
+            messageEn: 'You cannot disable your own admin account.'
+          }
+        });
+        return;
+      }
+
+      const monthKey = getMonthKey(nowFn());
+      const changes: Record<string, unknown> = {};
+      let updatedUser = targetUser;
+
+      if (parsed.data.plan !== undefined && parsed.data.plan !== targetUser.plan) {
+        const nextPlan = parsed.data.plan;
+        const saved = await storage.updateUserPlan(
+          targetUser.uid,
+          nextPlan,
+          targetUser.subscriptionProvider ?? 'sandbox',
+          nextPlan === 'free' ? null : targetUser.subscriptionExpiresAt
+        );
+        if (saved) {
+          updatedUser = saved;
+          changes.plan = { from: targetUser.plan, to: nextPlan };
+        }
+      }
+
+      if (
+        parsed.data.disabled !== undefined &&
+        Boolean(parsed.data.disabled) !== Boolean(targetUser.disabled)
+      ) {
+        const saved = await storage.updateUserDisabled(
+          targetUser.uid,
+          parsed.data.disabled
+        );
+        if (saved) {
+          updatedUser = saved;
+          changes.disabled = {
+            from: Boolean(targetUser.disabled),
+            to: Boolean(parsed.data.disabled)
+          };
+        }
+      }
+
+      if (parsed.data.resetQuota === true || parsed.data.quotaUsedCount !== undefined) {
+        const beforeQuota = await storage.getMonthlyQuota(
+          targetUser.uid,
+          monthKey
+        );
+        const nextUsed =
+          parsed.data.quotaUsedCount !== undefined
+            ? parsed.data.quotaUsedCount
+            : 0;
+        await storage.setMonthlyQuota(targetUser.uid, monthKey, nextUsed);
+        changes.quotaUsedCount = {
+          monthKey,
+          from: beforeQuota.usedCount,
+          to: nextUsed
+        };
+      }
+
+      const auditEntry: AdminAuditLogRecord = {
+        id: `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        adminUid: adminUser.uid,
+        adminEmail: adminUser.email,
+        targetUid: updatedUser.uid,
+        targetEmail: updatedUser.email,
+        changes:
+          Object.keys(changes).length > 0 ? changes : { noop: true },
+        createdAt: nowFn().toISOString()
+      };
+
+      await storage.addAdminAuditLog(auditEntry);
+
+      const summary = await buildAdminUserSummary(updatedUser, monthKey);
+      res.status(200).json({
+        user: summary,
+        auditLog: auditEntry
+      });
+    })
+  );
+
+  /**
+   * GET /api/admin/audit-logs?limit=50
+   * Lists recent admin actions from Firestore collection `admin_audit_logs`.
+   */
+  router.get(
+    '/audit-logs',
+    asyncHandler(async (req: Request, res: Response) => {
+      const parsedLimit = Number(req.query.limit ?? 50);
+      const safeLimit = Number.isFinite(parsedLimit)
+        ? Math.min(200, Math.max(1, Math.floor(parsedLimit)))
+        : 50;
+      const items = await storage.listAdminAuditLogs(safeLimit);
+      res.status(200).json({
+        items,
+        count: items.length
+      });
+    })
+  );
+
+  return router;
+}

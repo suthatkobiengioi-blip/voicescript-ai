@@ -1,0 +1,847 @@
+/* ==========================================================================
+   Toorex Admin Control Panel — Client Controller (Zero Secrets, Safe DOM)
+   ========================================================================== */
+
+(function () {
+  const DEFAULT_API_BASE = 'https://voicescript-ai.cloud.run';
+  const LANG_STORAGE_KEY = 'toorex_web_lang';
+  const TOKEN_SESSION_KEY = 'toorex_admin_session_token';
+  const EMAIL_SESSION_KEY = 'toorex_admin_session_email';
+
+  function resolveApiBaseUrl() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const override = params.get('api');
+      if (
+        override &&
+        /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(override)
+      ) {
+        return override.replace(/\/+$/, '');
+      }
+    } catch {
+      // Ignore query parse failures
+    }
+    return DEFAULT_API_BASE;
+  }
+
+  const API_BASE = resolveApiBaseUrl();
+
+  const state = {
+    lang: 'vi',
+    token: null,
+    adminEmail: '',
+    pendingOtpEmail: '',
+    pending2faToken: '',
+    pending2faEmail: '',
+    planFilter: '',
+    searchQuery: '',
+    activeTab: 'users',
+    users: [],
+    auditLogs: [],
+    modalAction: null
+  };
+
+  const COPY = {
+    vi: {
+      verified: 'Đã xác minh',
+      unverified: 'Chưa xác minh',
+      twoFaOn: '2FA Bật',
+      twoFaOff: '2FA Tắt',
+      active: 'Hoạt động',
+      disabled: 'Đã khóa',
+      changePlan: 'Đổi gói',
+      resetQuota: 'Quota',
+      lock: 'Khóa',
+      unlock: 'Mở khóa',
+      selfTag: '(Bạn)',
+      noUsers: 'Không tìm thấy người dùng phù hợp.',
+      noLogs: 'Chưa có nhật ký thao tác quản trị nào.',
+      loadingUsers: 'Đang tải danh sách người dùng...',
+      loadingLogs: 'Đang tải nhật ký kiểm soát...',
+      notAdminError:
+        'Tài khoản này không nằm trong danh sách quản trị viên (ADMIN_TEST_EMAILS).',
+      networkError: 'Không thể kết nối máy chủ Backend. Vui lòng thử lại.',
+      modalPlanTitle: 'Đổi gói dịch vụ',
+      modalPlanDesc: (email) =>
+        `Chọn gói mới cho tài khoản ${email}. Thao tác sẽ được ghi vào Nhật ký kiểm soát.`,
+      modalQuotaTitle: 'Cập nhật / Reset Quota tháng',
+      modalQuotaDesc: (email, current) =>
+        `Tài khoản ${email} hiện đã dùng ${current} lượt trong tháng này. Nhập 0 để reset về 0 hoặc nhập số mới.`,
+      modalLockTitle: 'Khóa tài khoản người dùng',
+      modalLockDesc: (email) =>
+        `Bạn có chắc muốn KHÓA tài khoản ${email}? Người dùng sẽ bị chặn đăng nhập và gọi API ngay lập tức.`,
+      modalUnlockTitle: 'Mở khóa tài khoản người dùng',
+      modalUnlockDesc: (email) =>
+        `Bạn có chắc muốn MỞ KHÓA tài khoản ${email} để người dùng hoạt động bình thường trở lại?`,
+      updateSuccess: (email) => `Đã cập nhật thành công tài khoản ${email}.`,
+      otpSentMsg: (masked, sandboxCode) =>
+        sandboxCode
+          ? `Đã gửi mã OTP 6 số tới ${masked} (Sandbox OTP: ${sandboxCode}).`
+          : `Đã gửi mã xác minh 6 số tới ${masked}. Vui lòng kiểm tra hộp thư.`,
+      showPw: 'Hiện',
+      hidePw: 'Ẩn',
+      monthSubtitle: (monthKey) =>
+        `Kỳ hạn mức hiện tại: ${monthKey} • Kết nối trực tiếp Cloud Run & Firestore`
+    },
+    en: {
+      verified: 'Verified',
+      unverified: 'Unverified',
+      twoFaOn: '2FA On',
+      twoFaOff: '2FA Off',
+      active: 'Active',
+      disabled: 'Disabled',
+      changePlan: 'Change Plan',
+      resetQuota: 'Quota',
+      lock: 'Lock',
+      unlock: 'Unlock',
+      selfTag: '(You)',
+      noUsers: 'No matching users found.',
+      noLogs: 'No admin audit logs recorded yet.',
+      loadingUsers: 'Loading users...',
+      loadingLogs: 'Loading audit logs...',
+      notAdminError:
+        'This account is not authorized as a Toorex administrator.',
+      networkError: 'Unable to reach backend server. Please try again.',
+      modalPlanTitle: 'Change User Plan',
+      modalPlanDesc: (email) =>
+        `Select a new plan for ${email}. This action will be logged in Audit Logs.`,
+      modalQuotaTitle: 'Reset / Update Monthly Quota',
+      modalQuotaDesc: (email, current) =>
+        `${email} currently has ${current} uses this month. Enter 0 to reset or enter a custom count.`,
+      modalLockTitle: 'Disable User Account',
+      modalLockDesc: (email) =>
+        `Are you sure you want to DISABLE ${email}? The user will be blocked from signing in and calling APIs immediately.`,
+      modalUnlockTitle: 'Unlock User Account',
+      modalUnlockDesc: (email) =>
+        `Are you sure you want to RE-ENABLE ${email} so they can access Toorex again?`,
+      updateSuccess: (email) => `Updated ${email} successfully.`,
+      otpSentMsg: (masked, sandboxCode) =>
+        sandboxCode
+          ? `6-digit OTP dispatched to ${masked} (Sandbox OTP: ${sandboxCode}).`
+          : `A 6-digit verification code was sent to ${masked}.`,
+      showPw: 'Show',
+      hidePw: 'Hide',
+      monthSubtitle: (monthKey) =>
+        `Active quota period: ${monthKey} • Live Cloud Run & Firestore`
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function t() {
+    return COPY[state.lang] || COPY.vi;
+  }
+
+  function detectLang() {
+    try {
+      const q = new URLSearchParams(window.location.search).get('lang');
+      if (q === 'vi' || q === 'en') return q;
+      const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === 'vi' || saved === 'en') return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return (navigator.language || 'vi').toLowerCase().startsWith('en')
+      ? 'en'
+      : 'vi';
+  }
+
+  function applyLanguage(lang) {
+    state.lang = lang === 'en' ? 'en' : 'vi';
+    document.documentElement.lang = state.lang;
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, state.lang);
+    } catch {
+      // Ignore storage errors
+    }
+
+    const titleEl = document.querySelector('title[data-vi][data-en]');
+    if (titleEl) {
+      document.title = titleEl.getAttribute(`data-${state.lang}`) || document.title;
+    }
+
+    document.querySelectorAll('[data-vi][data-en]').forEach((el) => {
+      if (el.tagName === 'TITLE') return;
+      const val = el.getAttribute(`data-${state.lang}`);
+      if (val !== null) el.textContent = val;
+    });
+
+    const searchInput = $('users-search-input');
+    if (searchInput) {
+      const ph = searchInput.getAttribute(`data-placeholder-${state.lang}`);
+      if (ph) searchInput.placeholder = ph;
+    }
+
+    document.querySelectorAll('.lang-btn[data-set-lang]').forEach((btn) => {
+      const active = btn.getAttribute('data-set-lang') === state.lang;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const pwInput = $('admin-password-input');
+    const pwToggle = $('toggle-password-btn');
+    if (pwInput && pwToggle) {
+      pwToggle.textContent =
+        pwInput.type === 'password' ? t().showPw : t().hidePw;
+    }
+
+    if (state.token) {
+      renderUsersTable();
+      renderAuditTable();
+    }
+  }
+
+  function showAuthAlert(msg) {
+    const el = $('auth-alert');
+    if (!el) return;
+    if (!msg) {
+      el.hidden = true;
+      el.textContent = '';
+      return;
+    }
+    el.textContent = msg;
+    el.hidden = false;
+  }
+
+  function showDashError(msg) {
+    const el = $('dash-error');
+    if (!el) return;
+    if (!msg) {
+      el.hidden = true;
+      el.textContent = '';
+      return;
+    }
+    el.textContent = msg;
+    el.hidden = false;
+  }
+
+  let toastTimer = null;
+  function showDashToast(msg) {
+    const el = $('dash-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      el.hidden = true;
+    }, 4000);
+  }
+
+  async function apiRequest(path, options = {}) {
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    };
+    const authToken = options.token ?? state.token;
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    let res;
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        method: options.method || 'GET',
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined
+      });
+    } catch {
+      const err = new Error(t().networkError);
+      err.status = 0;
+      throw err;
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg =
+        state.lang === 'en' && data?.error?.messageEn
+          ? data.error.messageEn
+          : data?.error?.message || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      err.code = data?.error?.code || 'API_ERROR';
+      throw err;
+    }
+    return data;
+  }
+
+  function setAuthStep(step) {
+    $('admin-login-form').hidden = step !== 'login';
+    $('admin-otp-form').hidden = step !== 'otp';
+    $('admin-2fa-form').hidden = step !== '2fa';
+    showAuthAlert('');
+  }
+
+  function clearSession() {
+    state.token = null;
+    state.adminEmail = '';
+    state.pendingOtpEmail = '';
+    state.pending2faToken = '';
+    state.pending2faEmail = '';
+    try {
+      window.sessionStorage.removeItem(TOKEN_SESSION_KEY);
+      window.sessionStorage.removeItem(EMAIL_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    $('admin-dashboard-view').hidden = true;
+    $('admin-auth-view').hidden = false;
+    $('admin-user-pill').hidden = true;
+    $('admin-signout-btn').hidden = true;
+    setAuthStep('login');
+  }
+
+  async function enterAdminDashboard(token, email) {
+    // Verify caller truly has admin permissions before showing dashboard
+    const overview = await apiRequest('/api/admin/overview', { token });
+
+    state.token = token;
+    state.adminEmail = (email || '').trim().toLowerCase();
+    try {
+      window.sessionStorage.setItem(TOKEN_SESSION_KEY, token);
+      window.sessionStorage.setItem(EMAIL_SESSION_KEY, state.adminEmail);
+    } catch {
+      // Ignore storage errors
+    }
+
+    $('admin-user-email').textContent = state.adminEmail;
+    $('admin-user-pill').hidden = false;
+    $('admin-signout-btn').hidden = false;
+    $('admin-auth-view').hidden = true;
+    $('admin-dashboard-view').hidden = false;
+
+    renderOverview(overview);
+    await Promise.all([loadUsers(), loadAuditLogs()]);
+  }
+
+  function renderOverview(data) {
+    $('kpi-total-users').textContent = String(data.totalUsers ?? 0);
+    $('kpi-plan-free').textContent = `FREE: ${data.usersByPlan?.free ?? 0}`;
+    $('kpi-plan-pro').textContent = `PRO: ${data.usersByPlan?.pro ?? 0}`;
+    $('kpi-plan-unlimited').textContent = `UNLIMITED: ${data.usersByPlan?.unlimited ?? 0}`;
+
+    const audio = data.usageByInputType?.audio ?? 0;
+    const text = data.usageByInputType?.text ?? 0;
+    const image = data.usageByInputType?.image ?? 0;
+    const video = data.usageByInputType?.video ?? 0;
+
+    $('kpi-total-gens').textContent = String(data.totalGenerations ?? audio + text + image + video);
+    $('kpi-in-audio').textContent = `Audio: ${audio}`;
+    $('kpi-in-text').textContent = `Text: ${text}`;
+    $('kpi-media-gens').textContent = String(image + video);
+    $('kpi-in-image').textContent = `Image: ${image}`;
+    $('kpi-in-video').textContent = `Video: ${video}`;
+
+    $('kpi-disabled-users').textContent = String(data.disabledUsers ?? 0);
+    $('kpi-month-key').textContent = data.monthKey || '—';
+    if (data.monthKey) {
+      $('admin-month-subtitle').textContent = t().monthSubtitle(data.monthKey);
+    }
+  }
+
+  async function loadOverview() {
+    const data = await apiRequest('/api/admin/overview');
+    renderOverview(data);
+  }
+
+  async function loadUsers() {
+    showDashError('');
+    const params = new URLSearchParams();
+    if (state.searchQuery.trim()) params.set('q', state.searchQuery.trim());
+    if (state.planFilter) params.set('plan', state.planFilter);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const data = await apiRequest(`/api/admin/users${qs}`);
+    state.users = Array.isArray(data.users) ? data.users : [];
+    renderUsersTable();
+  }
+
+  async function loadAuditLogs() {
+    const data = await apiRequest('/api/admin/audit-logs?limit=50');
+    state.auditLogs = Array.isArray(data.items) ? data.items : [];
+    renderAuditTable();
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString(state.lang === 'en' ? 'en-AU' : 'vi-VN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }
+
+  function makePill(text, toneClass) {
+    const span = document.createElement('span');
+    span.className = `mini-pill${toneClass ? ` ${toneClass}` : ''}`;
+    span.textContent = text;
+    return span;
+  }
+
+  function renderUsersTable() {
+    const tbody = $('users-table-body');
+    if (!tbody) return;
+    tbody.replaceChildren();
+
+    if (!state.users.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 7;
+      td.className = 'empty-state';
+      td.textContent = t().noUsers;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    for (const user of state.users) {
+      const tr = document.createElement('tr');
+      const isSelf =
+        user.email.toLowerCase() === state.adminEmail.toLowerCase();
+
+      // User col
+      const tdUser = document.createElement('td');
+      const emailDiv = document.createElement('div');
+      emailDiv.className = 'user-email-cell';
+      emailDiv.textContent = isSelf ? `${user.email} ${t().selfTag}` : user.email;
+      const uidDiv = document.createElement('div');
+      uidDiv.className = 'user-uid-cell';
+      uidDiv.textContent = user.uid;
+      tdUser.append(emailDiv, uidDiv);
+
+      // Plan col
+      const tdPlan = document.createElement('td');
+      const planTone =
+        user.plan === 'unlimited'
+          ? 'is-amber'
+          : user.plan === 'pro'
+            ? 'is-blue'
+            : '';
+      tdPlan.appendChild(makePill(String(user.plan || 'free').toUpperCase(), planTone));
+
+      // Security col
+      const tdSec = document.createElement('td');
+      const secWrap = document.createElement('div');
+      secWrap.className = 'kpi-pills';
+      secWrap.appendChild(
+        makePill(
+          user.verified ? t().verified : t().unverified,
+          user.verified ? 'is-green' : ''
+        )
+      );
+      secWrap.appendChild(
+        makePill(
+          user.twoFactorEnabled ? t().twoFaOn : t().twoFaOff,
+          user.twoFactorEnabled ? 'is-blue' : ''
+        )
+      );
+      tdSec.appendChild(secWrap);
+
+      // Usage col
+      const tdUsage = document.createElement('td');
+      const limitLabel =
+        user.plan === 'unlimited' ? '∞' : String(user.quotaLimit ?? '—');
+      tdUsage.textContent = `${user.usageCount ?? 0} / ${limitLabel}`;
+
+      // Status col
+      const tdStatus = document.createElement('td');
+      tdStatus.appendChild(
+        makePill(
+          user.disabled ? t().disabled : t().active,
+          user.disabled ? 'is-red' : 'is-green'
+        )
+      );
+
+      // Created col
+      const tdCreated = document.createElement('td');
+      tdCreated.textContent = formatDate(user.createdAt);
+
+      // Actions col
+      const tdActions = document.createElement('td');
+      const actWrap = document.createElement('div');
+      actWrap.className = 'row-actions';
+
+      const planBtn = document.createElement('button');
+      planBtn.type = 'button';
+      planBtn.className = 'btn-primary-soft';
+      planBtn.textContent = t().changePlan;
+      planBtn.addEventListener('click', () => openActionModal('plan', user));
+
+      const quotaBtn = document.createElement('button');
+      quotaBtn.type = 'button';
+      quotaBtn.className = 'btn-amber-soft';
+      quotaBtn.textContent = t().resetQuota;
+      quotaBtn.addEventListener('click', () => openActionModal('quota', user));
+
+      const lockBtn = document.createElement('button');
+      lockBtn.type = 'button';
+      lockBtn.className = user.disabled ? 'btn-success-soft' : 'btn-danger-soft';
+      lockBtn.textContent = user.disabled ? t().unlock : t().lock;
+      if (isSelf && !user.disabled) {
+        lockBtn.disabled = true;
+      } else {
+        lockBtn.addEventListener('click', () =>
+          openActionModal(user.disabled ? 'unlock' : 'lock', user)
+        );
+      }
+
+      actWrap.append(planBtn, quotaBtn, lockBtn);
+      tdActions.appendChild(actWrap);
+
+      tr.append(tdUser, tdPlan, tdSec, tdUsage, tdStatus, tdCreated, tdActions);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderAuditTable() {
+    const tbody = $('audit-table-body');
+    if (!tbody) return;
+    tbody.replaceChildren();
+
+    if (!state.auditLogs.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 4;
+      td.className = 'empty-state';
+      td.textContent = t().noLogs;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    for (const log of state.auditLogs) {
+      const tr = document.createElement('tr');
+
+      const tdTime = document.createElement('td');
+      tdTime.textContent = formatDate(log.createdAt);
+
+      const tdAdmin = document.createElement('td');
+      tdAdmin.textContent = log.adminEmail || '—';
+
+      const tdTarget = document.createElement('td');
+      const targetEmail = document.createElement('div');
+      targetEmail.className = 'user-email-cell';
+      targetEmail.textContent = log.targetEmail || '—';
+      const targetUid = document.createElement('div');
+      targetUid.className = 'user-uid-cell';
+      targetUid.textContent = log.targetUid || '';
+      tdTarget.append(targetEmail, targetUid);
+
+      const tdChanges = document.createElement('td');
+      const code = document.createElement('code');
+      code.className = 'audit-changes-code';
+      code.textContent = JSON.stringify(log.changes || {});
+      tdChanges.appendChild(code);
+
+      tr.append(tdTime, tdAdmin, tdTarget, tdChanges);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function openActionModal(kind, user) {
+    state.modalAction = { kind, user };
+    $('modal-plan-wrap').hidden = kind !== 'plan';
+    $('modal-quota-wrap').hidden = kind !== 'quota';
+
+    if (kind === 'plan') {
+      $('modal-title').textContent = t().modalPlanTitle;
+      $('modal-desc').textContent = t().modalPlanDesc(user.email);
+      $('modal-plan-select').value = user.storedPlan || user.plan || 'free';
+    } else if (kind === 'quota') {
+      $('modal-title').textContent = t().modalQuotaTitle;
+      $('modal-desc').textContent = t().modalQuotaDesc(
+        user.email,
+        user.usageCount ?? 0
+      );
+      $('modal-quota-input').value = '0';
+    } else if (kind === 'lock') {
+      $('modal-title').textContent = t().modalLockTitle;
+      $('modal-desc').textContent = t().modalLockDesc(user.email);
+    } else if (kind === 'unlock') {
+      $('modal-title').textContent = t().modalUnlockTitle;
+      $('modal-desc').textContent = t().modalUnlockDesc(user.email);
+    }
+
+    $('admin-modal-backdrop').hidden = false;
+  }
+
+  function closeActionModal() {
+    state.modalAction = null;
+    $('admin-modal-backdrop').hidden = true;
+  }
+
+  async function submitActionModal() {
+    if (!state.modalAction) return;
+    const { kind, user } = state.modalAction;
+    const confirmBtn = $('modal-confirm-btn');
+    confirmBtn.disabled = true;
+    showDashError('');
+
+    try {
+      let payload = {};
+      if (kind === 'plan') {
+        payload = { plan: $('modal-plan-select').value };
+      } else if (kind === 'quota') {
+        const val = Math.max(0, Math.floor(Number($('modal-quota-input').value) || 0));
+        payload = val === 0 ? { resetQuota: true, quotaUsedCount: 0 } : { quotaUsedCount: val };
+      } else if (kind === 'lock') {
+        payload = { disabled: true };
+      } else if (kind === 'unlock') {
+        payload = { disabled: false };
+      }
+
+      await apiRequest(`/api/admin/users/${encodeURIComponent(user.uid)}`, {
+        method: 'PATCH',
+        body: payload
+      });
+
+      closeActionModal();
+      showDashToast(t().updateSuccess(user.email));
+      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+    } catch (err) {
+      closeActionModal();
+      showDashError(err.message || t().networkError);
+    } finally {
+      confirmBtn.disabled = false;
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('.lang-btn[data-set-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyLanguage(btn.getAttribute('data-set-lang'));
+      });
+    });
+
+    $('toggle-password-btn').addEventListener('click', () => {
+      const pw = $('admin-password-input');
+      const nextType = pw.type === 'password' ? 'text' : 'password';
+      pw.type = nextType;
+      $('toggle-password-btn').textContent =
+        nextType === 'password' ? t().showPw : t().hidePw;
+    });
+
+    // Step 1: Login form
+    $('admin-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showAuthAlert('');
+      const email = $('admin-email-input').value.trim();
+      const password = $('admin-password-input').value;
+      const btn = $('admin-login-submit');
+      btn.disabled = true;
+
+      try {
+        const resp = await apiRequest('/api/auth/login', {
+          method: 'POST',
+          token: '',
+          body: { email, password }
+        });
+
+        if (resp.verificationRequired) {
+          state.pendingOtpEmail = resp.email || email;
+          $('otp-hint-banner').textContent = t().otpSentMsg(
+            resp.maskedEmail || state.pendingOtpEmail,
+            resp.sandboxOtpCode
+          );
+          $('admin-otp-input').value = '';
+          setAuthStep('otp');
+          return;
+        }
+
+        if (resp.requiresTwoFactor || resp.twoFactor?.enabled) {
+          state.pending2faToken = resp.token;
+          state.pending2faEmail = resp.user?.email || email;
+          $('admin-2fa-input').value = '';
+          setAuthStep('2fa');
+          return;
+        }
+
+        await enterAdminDashboard(resp.token, resp.user?.email || email);
+      } catch (err) {
+        if (err.status === 403 && err.code === 'FORBIDDEN') {
+          showAuthAlert(t().notAdminError);
+        } else {
+          showAuthAlert(err.message || t().networkError);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Step 2a: Verify email OTP
+    $('admin-otp-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showAuthAlert('');
+      const code = $('admin-otp-input').value.trim();
+      const btn = $('admin-otp-submit');
+      btn.disabled = true;
+
+      try {
+        const resp = await apiRequest('/api/auth/email/verify-otp', {
+          method: 'POST',
+          token: '',
+          body: { email: state.pendingOtpEmail, code }
+        });
+
+        if (resp.requiresTwoFactor || resp.twoFactor?.enabled) {
+          state.pending2faToken = resp.token;
+          state.pending2faEmail = resp.user?.email || state.pendingOtpEmail;
+          $('admin-2fa-input').value = '';
+          setAuthStep('2fa');
+          return;
+        }
+
+        await enterAdminDashboard(
+          resp.token,
+          resp.user?.email || state.pendingOtpEmail
+        );
+      } catch (err) {
+        if (err.status === 403 && err.code === 'FORBIDDEN') {
+          showAuthAlert(t().notAdminError);
+        } else {
+          showAuthAlert(err.message || t().networkError);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('admin-otp-back').addEventListener('click', () => setAuthStep('login'));
+
+    // Step 2b: Verify 2FA TOTP / Recovery Code
+    $('admin-2fa-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showAuthAlert('');
+      const code = $('admin-2fa-input').value.trim();
+      const btn = $('admin-2fa-submit');
+      btn.disabled = true;
+
+      try {
+        await apiRequest('/api/auth/2fa/challenge', {
+          method: 'POST',
+          token: state.pending2faToken,
+          body: { code }
+        });
+        await enterAdminDashboard(state.pending2faToken, state.pending2faEmail);
+      } catch (err) {
+        if (err.status === 403 && err.code === 'FORBIDDEN') {
+          showAuthAlert(t().notAdminError);
+          state.pending2faToken = '';
+        } else {
+          showAuthAlert(err.message || t().networkError);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('admin-2fa-back').addEventListener('click', () => {
+      state.pending2faToken = '';
+      setAuthStep('login');
+    });
+
+    // Sign out
+    $('admin-signout-btn').addEventListener('click', clearSession);
+
+    // Refresh all
+    $('admin-refresh-btn').addEventListener('click', async () => {
+      showDashError('');
+      try {
+        await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+      } catch (err) {
+        if (err.status === 401 || err.status === 403) {
+          clearSession();
+          showAuthAlert(err.message);
+        } else {
+          showDashError(err.message || t().networkError);
+        }
+      }
+    });
+
+    $('audit-refresh-btn').addEventListener('click', async () => {
+      showDashError('');
+      try {
+        await loadAuditLogs();
+      } catch (err) {
+        showDashError(err.message || t().networkError);
+      }
+    });
+
+    // Tabs
+    document.querySelectorAll('.admin-tab-btn[data-admin-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.getAttribute('data-admin-tab');
+        state.activeTab = nextTab;
+        document
+          .querySelectorAll('.admin-tab-btn[data-admin-tab]')
+          .forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-selected', String(active));
+          });
+        $('tab-users-panel').hidden = nextTab !== 'users';
+        $('tab-audit-panel').hidden = nextTab !== 'audit';
+        if (nextTab === 'audit') {
+          void loadAuditLogs().catch((err) => showDashError(err.message));
+        }
+      });
+    });
+
+    // Search debounce
+    let searchTimer = null;
+    $('users-search-input').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value || '';
+      if (searchTimer) window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => {
+        void loadUsers().catch((err) => showDashError(err.message));
+      }, 220);
+    });
+
+    // Plan filter pills
+    document.querySelectorAll('.filter-pill[data-plan-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.planFilter = btn.getAttribute('data-plan-filter') || '';
+        document
+          .querySelectorAll('.filter-pill[data-plan-filter]')
+          .forEach((b) => b.classList.toggle('is-active', b === btn));
+        void loadUsers().catch((err) => showDashError(err.message));
+      });
+    });
+
+    // Modal controls
+    $('modal-cancel-btn').addEventListener('click', closeActionModal);
+    $('admin-modal-backdrop').addEventListener('click', (e) => {
+      if (e.target === $('admin-modal-backdrop')) {
+        closeActionModal();
+      }
+    });
+    $('modal-confirm-btn').addEventListener('click', () => {
+      void submitActionModal();
+    });
+  }
+
+  async function restoreSessionIfPresent() {
+    let savedToken = null;
+    let savedEmail = '';
+    try {
+      savedToken = window.sessionStorage.getItem(TOKEN_SESSION_KEY);
+      savedEmail = window.sessionStorage.getItem(EMAIL_SESSION_KEY) || '';
+    } catch {
+      return;
+    }
+    if (!savedToken) return;
+    try {
+      await enterAdminDashboard(savedToken, savedEmail);
+    } catch {
+      clearSession();
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    bindEvents();
+    applyLanguage(detectLang());
+    void restoreSessionIfPresent();
+  });
+})();

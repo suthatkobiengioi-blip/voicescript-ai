@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title
+      data-vi="Toorex Admin — Bảng điều khiển quản trị"
+      data-en="Toorex Admin — Control Panel"
+    >
+      Toorex Admin — Bảng điều khiển quản trị
+    </title>
+    <link rel="icon" type="image/png" href="/assets/toorex-logo.png" />
+    <link rel="apple-touch-icon" href="/assets/toorex-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="stylesheet" href="/assets/admin.css" />
+  </head>
+  <body class="admin-body">
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand-link">
+          <img
+            src="/assets/toorex-logo.png"
+            alt="Toorex logo"
+            class="brand-logo"
+            width="36"
+            height="36"
+          />
+          <span class="wordmark" aria-label="Toorex">
+            <span class="wm-1">To</span><span class="wm-2">or</span><span class="wm-3">ex</span>
+          </span>
+          <span class="admin-badge">Admin</span>
+        </div>
+
+        <div class="header-actions">
+          <div id="admin-user-pill" class="admin-user-pill" hidden>
+            <span id="admin-user-email"></span>
+          </div>
+
+          <div class="lang-switch" role="group" aria-label="Language Switcher">
+            <button type="button" class="lang-btn is-active" data-set-lang="vi" aria-pressed="true">VI</button>
+            <button type="button" class="lang-btn" data-set-lang="en" aria-pressed="false">EN</button>
+          </div>
+
+          <button
+            type="button"
+            id="admin-signout-btn"
+            class="btn-outline btn-sm"
+            hidden
+            data-vi="Đăng xuất"
+            data-en="Sign Out"
+          >
+            Đăng xuất
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- LOGIN VIEW -->
+    <main id="admin-auth-view" class="admin-auth-wrap">
+      <section class="admin-auth-card" aria-label="Admin Sign In">
+        <div class="admin-auth-brand">
+          <img
+            src="/assets/toorex-logo.png"
+            alt="Toorex origami penguin logo"
+            class="admin-auth-logo"
+            width="60"
+            height="60"
+          />
+          <h1
+            class="admin-auth-title"
+            data-vi="Đăng nhập Quản trị viên"
+            data-en="Admin Control Panel"
+          >
+            Đăng nhập Quản trị viên
+          </h1>
+          <p
+            class="admin-auth-sub"
+            data-vi="Chỉ dành cho tài khoản quản trị được cấp quyền trên hệ thống Toorex."
+            data-en="Restricted to authorized Toorex administrator accounts."
+          >
+            Chỉ dành cho tài khoản quản trị được cấp quyền trên hệ thống Toorex.
+          </p>
+        </div>
+
+        <div id="auth-alert" class="alert-banner alert-error" role="alert" hidden></div>
+
+        <!-- Step 1: Email + Password -->
+        <form id="admin-login-form" class="admin-form">
+          <div class="field-group">
+            <label for="admin-email-input" class="field-label" data-vi="Email quản trị" data-en="Admin Email">
+              Email quản trị
+            </label>
+            <input
+              id="admin-email-input"
+              type="email"
+              class="text-input"
+              required
+              autocomplete="username"
+              placeholder="admin@toorex.com.au"
+            />
+          </div>
+
+          <div class="field-group">
+            <label for="admin-password-input" class="field-label" data-vi="Mật khẩu" data-en="Password">
+              Mật khẩu
+            </label>
+            <div class="input-wrap">
+              <input
+                id="admin-password-input"
+                type="password"
+                class="text-input"
+                required
+                autocomplete="current-password"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                id="toggle-password-btn"
+                class="pw-toggle-btn"
+                data-vi="Hiện"
+                data-en="Show"
+              >
+                Hiện
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            id="admin-login-submit"
+            class="btn-primary"
+            data-vi="Đăng nhập"
+            data-en="Sign In"
+          >
+            Đăng nhập
+          </button>
+        </form>
+
+        <!-- Step 2a: Email OTP Verification (if account requires OTP) -->
+        <form id="admin-otp-form" class="admin-form" hidden>
+          <div id="otp-hint-banner" class="alert-banner alert-info"></div>
+          <div class="field-group">
+            <label for="admin-otp-input" class="field-label" data-vi="Mã xác minh Email (6 số)" data-en="Email Verification Code (6 digits)">
+              Mã xác minh Email (6 số)
+            </label>
+            <input
+              id="admin-otp-input"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              class="text-input"
+              required
+              placeholder="123456"
+            />
+          </div>
+          <button
+            type="submit"
+            id="admin-otp-submit"
+            class="btn-primary"
+            data-vi="Xác minh &amp; Tiếp tục"
+            data-en="Verify &amp; Continue"
+          >
+            Xác minh &amp; Tiếp tục
+          </button>
+          <button
+            type="button"
+            id="admin-otp-back"
+            class="btn-outline"
+            data-vi="Quay lại đăng nhập"
+            data-en="Back to Sign In"
+          >
+            Quay lại đăng nhập
+          </button>
+        </form>
+
+        <!-- Step 2b: TOTP 2FA / Recovery Code Challenge -->
+        <form id="admin-2fa-form" class="admin-form" hidden>
+          <div
+            class="alert-banner alert-info"
+            data-vi="Tài khoản quản trị đã bật 2FA. Nhập mã TOTP 6 số từ ứng dụng xác thực hoặc 1 Mã khôi phục (XXXX-XXXX)."
+            data-en="2FA is enabled on this admin account. Enter your 6-digit TOTP code or a one-time Recovery Code (XXXX-XXXX)."
+          >
+            Tài khoản quản trị đã bật 2FA. Nhập mã TOTP 6 số từ ứng dụng xác thực hoặc 1 Mã khôi phục (XXXX-XXXX).
+          </div>
+          <div class="field-group">
+            <label for="admin-2fa-input" class="field-label" data-vi="Mã TOTP 6 số / Mã khôi phục" data-en="6-Digit TOTP / Recovery Code">
+              Mã TOTP 6 số / Mã khôi phục
+            </label>
+            <input
+              id="admin-2fa-input"
+              type="text"
+              class="text-input"
+              required
+              autocomplete="one-time-code"
+              placeholder="123456 hoặc XXXX-XXXX"
+            />
+          </div>
+          <button
+            type="submit"
+            id="admin-2fa-submit"
+            class="btn-primary"
+            data-vi="Xác thực 2FA &amp; Vào bảng điều khiển"
+            data-en="Verify 2FA &amp; Enter Panel"
+          >
+            Xác thực 2FA &amp; Vào bảng điều khiển
+          </button>
+          <button
+            type="button"
+            id="admin-2fa-back"
+            class="btn-outline"
+            data-vi="Đổi tài khoản"
+            data-en="Switch Account"
+          >
+            Đổi tài khoản
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <!-- MAIN ADMIN DASHBOARD -->
+    <main id="admin-dashboard-view" class="admin-main" hidden>
+      <div class="container admin-stack">
+        <div class="admin-page-head">
+          <div>
+            <h1 data-vi="Bảng điều khiển Toorex" data-en="Toorex Admin Overview">
+              Bảng điều khiển Toorex
+            </h1>
+            <p
+              id="admin-month-subtitle"
+              data-vi="Dữ liệu thời gian thực từ Cloud Run &amp; Firestore."
+              data-en="Live data from Cloud Run &amp; Firestore."
+            >
+              Dữ liệu thời gian thực từ Cloud Run &amp; Firestore.
+            </p>
+          </div>
+          <button
+            type="button"
+            id="admin-refresh-btn"
+            class="btn-outline btn-sm"
+            data-vi="Làm mới dữ liệu"
+            data-en="Refresh Data"
+          >
+            Làm mới dữ liệu
+          </button>
+        </div>
+
+        <div id="dash-toast" class="alert-banner alert-success" role="status" hidden></div>
+        <div id="dash-error" class="alert-banner alert-error" role="alert" hidden></div>
+
+        <!-- Overview KPI Cards -->
+        <section class="kpi-grid" aria-label="Overview Statistics">
+          <article class="kpi-card">
+            <span class="kpi-label" data-vi="Tổng người dùng" data-en="Total Users">Tổng người dùng</span>
+            <span id="kpi-total-users" class="kpi-value">—</span>
+            <div class="kpi-pills">
+              <span id="kpi-plan-free" class="mini-pill">FREE: —</span>
+              <span id="kpi-plan-pro" class="mini-pill is-blue">PRO: —</span>
+              <span id="kpi-plan-unlimited" class="mini-pill is-amber">UNLIMITED: —</span>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <span class="kpi-label" data-vi="Tổng lượt xử lý AI" data-en="Total AI Generations">Tổng lượt xử lý AI</span>
+            <span id="kpi-total-gens" class="kpi-value">—</span>
+            <div class="kpi-pills">
+              <span id="kpi-in-audio" class="mini-pill">Audio: —</span>
+              <span id="kpi-in-text" class="mini-pill">Text: —</span>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <span class="kpi-label" data-vi="Hình ảnh &amp; Video" data-en="Image &amp; Video">Hình ảnh &amp; Video</span>
+            <span id="kpi-media-gens" class="kpi-value">—</span>
+            <div class="kpi-pills">
+              <span id="kpi-in-image" class="mini-pill is-blue">Image: —</span>
+              <span id="kpi-in-video" class="mini-pill is-amber">Video: —</span>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <span class="kpi-label" data-vi="Tài khoản bị khóa" data-en="Disabled Accounts">Tài khoản bị khóa</span>
+            <span id="kpi-disabled-users" class="kpi-value is-danger">—</span>
+            <div class="kpi-pills">
+              <span id="kpi-month-key" class="mini-pill">—</span>
+            </div>
+          </article>
+        </section>
+
+        <!-- Panel Tabs -->
+        <div class="admin-tabs" role="tablist" aria-label="Admin Sections">
+          <button
+            type="button"
+            class="admin-tab-btn is-active"
+            role="tab"
+            aria-selected="true"
+            data-admin-tab="users"
+            data-vi="Quản lý người dùng"
+            data-en="User Management"
+          >
+            Quản lý người dùng
+          </button>
+          <button
+            type="button"
+            class="admin-tab-btn"
+            role="tab"
+            aria-selected="false"
+            data-admin-tab="audit"
+            data-vi="Nhật ký kiểm soát (Audit Log)"
+            data-en="Audit Log"
+          >
+            Nhật ký kiểm soát (Audit Log)
+          </button>
+        </div>
+
+        <!-- TAB 1: USERS MANAGEMENT -->
+        <section id="tab-users-panel" class="panel-card">
+          <div class="panel-toolbar">
+            <div class="search-box">
+              <input
+                id="users-search-input"
+                type="search"
+                class="text-input"
+                placeholder="Tìm theo email..."
+                data-placeholder-vi="Tìm theo email, tên hoặc UID..."
+                data-placeholder-en="Search by email, name, or UID..."
+              />
+            </div>
+
+            <div class="filter-pills" role="group" aria-label="Filter by plan">
+              <button type="button" class="filter-pill is-active" data-plan-filter="" data-vi="Tất cả" data-en="All">Tất cả</button>
+              <button type="button" class="filter-pill" data-plan-filter="free">FREE</button>
+              <button type="button" class="filter-pill" data-plan-filter="pro">PRO</button>
+              <button type="button" class="filter-pill" data-plan-filter="unlimited">UNLIMITED</button>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th data-vi="Người dùng" data-en="User">Người dùng</th>
+                  <th data-vi="Gói" data-en="Plan">Gói</th>
+                  <th data-vi="Bảo mật" data-en="Security">Bảo mật</th>
+                  <th data-vi="Hạn mức tháng" data-en="Monthly Usage">Hạn mức tháng</th>
+                  <th data-vi="Trạng thái" data-en="Status">Trạng thái</th>
+                  <th data-vi="Ngày tạo" data-en="Created">Ngày tạo</th>
+                  <th data-vi="Thao tác" data-en="Actions">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body">
+                <tr>
+                  <td colspan="7" class="empty-state" data-vi="Đang tải danh sách người dùng..." data-en="Loading users...">
+                    Đang tải danh sách người dùng...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- TAB 2: AUDIT LOGS -->
+        <section id="tab-audit-panel" class="panel-card" hidden>
+          <div class="panel-toolbar">
+            <strong data-vi="50 thao tác quản trị gần nhất (admin_audit_logs)" data-en="Latest 50 Admin Actions (admin_audit_logs)">
+              50 thao tác quản trị gần nhất (admin_audit_logs)
+            </strong>
+            <button
+              type="button"
+              id="audit-refresh-btn"
+              class="btn-outline btn-sm"
+              data-vi="Tải lại nhật ký"
+              data-en="Reload Logs"
+            >
+              Tải lại nhật ký
+            </button>
+          </div>
+          <div class="table-scroll">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th data-vi="Thời gian" data-en="Timestamp">Thời gian</th>
+                  <th data-vi="Quản trị viên" data-en="Admin">Quản trị viên</th>
+                  <th data-vi="Tài khoản mục tiêu" data-en="Target Account">Tài khoản mục tiêu</th>
+                  <th data-vi="Thay đổi" data-en="Changes">Thay đổi</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body">
+                <tr>
+                  <td colspan="4" class="empty-state" data-vi="Chưa có nhật ký thao tác." data-en="No audit logs yet.">
+                    Chưa có nhật ký thao tác.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ACTION CONFIRMATION MODAL -->
+    <div id="admin-modal-backdrop" class="modal-backdrop" hidden>
+      <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <h2 id="modal-title"></h2>
+        <p id="modal-desc" class="modal-desc"></p>
+
+        <div id="modal-plan-wrap" class="field-group" hidden>
+          <label for="modal-plan-select" class="field-label" data-vi="Chọn gói dịch vụ mới" data-en="Select New Plan">
+            Chọn gói dịch vụ mới
+          </label>
+          <select id="modal-plan-select" class="select-input">
+            <option value="free">FREE</option>
+            <option value="pro">PRO</option>
+            <option value="unlimited">UNLIMITED</option>
+          </select>
+        </div>
+
+        <div id="modal-quota-wrap" class="field-group" hidden>
+          <label for="modal-quota-input" class="field-label" data-vi="Số lượt đã dùng trong tháng (nhập 0 để Reset)" data-en="Monthly Used Count (0 to Reset)">
+            Số lượt đã dùng trong tháng (nhập 0 để Reset)
+          </label>
+          <input
+            id="modal-quota-input"
+            type="number"
+            min="0"
+            max="999999"
+            value="0"
+            class="text-input"
+          />
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            id="modal-cancel-btn"
+            class="btn-outline btn-sm"
+            data-vi="Hủy"
+            data-en="Cancel"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            id="modal-confirm-btn"
+            class="btn-primary btn-sm"
+            data-vi="Xác nhận"
+            data-en="Confirm"
+          >
+            Xác nhận
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/assets/admin.js" defer></script>
+  </body>
+</html>

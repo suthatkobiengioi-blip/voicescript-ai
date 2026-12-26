@@ -13,6 +13,7 @@ import {
   AiRateLimiter,
   TtsRateLimiter
 } from './middleware/rateLimitMiddleware';
+import { createAdminRouter } from './routes/adminRoutes';
 import { createApiRouter } from './routes/apiRoutes';
 import { createEmailAuthRouter } from './routes/emailAuthRoutes';
 import { createTwoFactorRouter } from './routes/twoFactorRoutes';
@@ -36,6 +37,35 @@ import {
 import { FirestoreStorageRepository } from './storage/firestoreStorage';
 import { MemoryStorageRepository } from './storage/memoryStorage';
 import { StorageRepository } from './storage/storageRepository';
+
+const STATIC_ALLOWED_CORS_ORIGINS = new Set([
+  'https://toorex.com.au',
+  'https://www.toorex.com.au',
+  'https://project-06e7aa23-67ed-4e16-802.web.app',
+  'https://project-06e7aa23-67ed-4e16-802.firebaseapp.com'
+]);
+
+export function isAllowedCorsOrigin(origin?: string): boolean {
+  if (!origin) return true; // Mobile apps (Expo / React Native), curl, server-to-server
+  const normalized = origin.trim().toLowerCase();
+  if (STATIC_ALLOWED_CORS_ORIGINS.has(normalized)) {
+    return true;
+  }
+  if (/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(normalized)) {
+    return true;
+  }
+  const extraRaw = process.env.CORS_ALLOWED_ORIGINS || '';
+  if (extraRaw) {
+    const extras = extraRaw
+      .split(',')
+      .map((item) => item.trim().toLowerCase())
+      .filter((item) => item.length > 0);
+    if (extras.includes(normalized)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface CreateAppOptions {
   config?: AppConfig;
@@ -124,6 +154,15 @@ export function createVoiceScriptApp(
   app.use(helmet());
   app.use(
     cors({
+      origin: (origin, callback) => {
+        if (isAllowedCorsOrigin(origin)) {
+          callback(null, true);
+        } else {
+          callback(null, false);
+        }
+      },
+      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Authorization', 'Content-Type'],
       exposedHeaders: [
         'X-TTS-Cache',
         'X-TTS-Video-Cache',
@@ -165,6 +204,18 @@ export function createVoiceScriptApp(
       quotaService,
       twoFactorService,
       emailVerificationService
+    })
+  );
+
+  app.use(
+    '/api/admin',
+    createAdminRouter({
+      config,
+      storage,
+      authService,
+      quotaService,
+      twoFactorService,
+      nowFn: options.nowFn
     })
   );
 

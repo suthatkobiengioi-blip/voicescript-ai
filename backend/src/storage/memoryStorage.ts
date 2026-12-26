@@ -1,4 +1,5 @@
 import {
+  AdminAuditLogRecord,
   EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
@@ -25,6 +26,7 @@ export class MemoryStorageRepository implements StorageRepository {
     string,
     EmailVerificationRecord
   >();
+  private readonly adminAuditLogs: AdminAuditLogRecord[] = [];
 
   private quotaKey(uid: string, monthKey: string): string {
     return `${uid}::${monthKey}`;
@@ -42,6 +44,13 @@ export class MemoryStorageRepository implements StorageRepository {
       }
     }
     return null;
+  }
+
+  async listAllUsers(limit = 500): Promise<UserAccount[]> {
+    return Array.from(this.users.values())
+      .map((u) => ({ ...u }))
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      .slice(0, limit);
   }
 
   async upsertUser(user: UserAccount): Promise<UserAccount> {
@@ -70,6 +79,21 @@ export class MemoryStorageRepository implements StorageRepository {
     return { ...updated };
   }
 
+  async updateUserDisabled(
+    uid: string,
+    disabled: boolean
+  ): Promise<UserAccount | null> {
+    const existing = this.users.get(uid);
+    if (!existing) return null;
+    const updated: UserAccount = {
+      ...existing,
+      disabled,
+      updatedAt: new Date().toISOString()
+    };
+    this.users.set(uid, updated);
+    return { ...updated };
+  }
+
   async isUserDeleted(uid: string): Promise<boolean> {
     return this.deletedUsers.has(uid);
   }
@@ -87,6 +111,22 @@ export class MemoryStorageRepository implements StorageRepository {
       usedCount: 0,
       updatedAt: new Date().toISOString()
     };
+  }
+
+  async setMonthlyQuota(
+    uid: string,
+    monthKey: string,
+    usedCount: number
+  ): Promise<MonthlyQuotaRecord> {
+    const key = this.quotaKey(uid, monthKey);
+    const record: MonthlyQuotaRecord = {
+      uid,
+      monthKey,
+      usedCount: Math.max(0, Math.floor(usedCount)),
+      updatedAt: new Date().toISOString()
+    };
+    this.quotas.set(key, record);
+    return { ...record };
   }
 
   async reserveMonthlyQuota(
@@ -147,6 +187,21 @@ export class MemoryStorageRepository implements StorageRepository {
   async listScripts(uid: string, limit = 50): Promise<GeneratedScriptItem[]> {
     const list = this.scripts.get(uid) ?? [];
     return list.slice(0, limit).map((item) => ({ ...item }));
+  }
+
+  async listAllScriptsForStats(
+    limit = 5000
+  ): Promise<Array<Pick<GeneratedScriptItem, 'uid' | 'inputType'>>> {
+    const all: Array<Pick<GeneratedScriptItem, 'uid' | 'inputType'>> = [];
+    for (const items of this.scripts.values()) {
+      for (const item of items) {
+        all.push({ uid: item.uid, inputType: item.inputType });
+        if (all.length >= limit) {
+          return all;
+        }
+      }
+    }
+    return all;
   }
 
   async getScript(
@@ -214,6 +269,26 @@ export class MemoryStorageRepository implements StorageRepository {
 
   async deleteEmailVerificationRecord(uid: string): Promise<void> {
     this.emailVerificationRecords.delete(uid);
+  }
+
+  async addAdminAuditLog(
+    entry: AdminAuditLogRecord
+  ): Promise<AdminAuditLogRecord> {
+    const copy: AdminAuditLogRecord = {
+      ...entry,
+      changes: { ...entry.changes }
+    };
+    this.adminAuditLogs.unshift(copy);
+    return { ...copy, changes: { ...copy.changes } };
+  }
+
+  async listAdminAuditLogs(limit = 50): Promise<AdminAuditLogRecord[]> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    return this.adminAuditLogs
+      .slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, safeLimit)
+      .map((item) => ({ ...item, changes: { ...item.changes } }));
   }
 
   async deleteAllUserData(uid: string): Promise<void> {

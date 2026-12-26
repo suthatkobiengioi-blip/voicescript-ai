@@ -1,5 +1,6 @@
 import { Firestore } from '@google-cloud/firestore';
 import {
+  AdminAuditLogRecord,
   EmailVerificationRecord,
   GeneratedScriptItem,
   MonthlyQuotaRecord,
@@ -60,6 +61,13 @@ export class FirestoreStorageRepository implements StorageRepository {
     return query.docs[0].data() as UserAccount;
   }
 
+  async listAllUsers(limit = 500): Promise<UserAccount[]> {
+    const snap = await this.db.collection('users').limit(limit).get();
+    return snap.docs
+      .map((doc) => doc.data() as UserAccount)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }
+
   async upsertUser(user: UserAccount): Promise<UserAccount> {
     const normalized: UserAccount = {
       ...user,
@@ -91,6 +99,26 @@ export class FirestoreStorageRepository implements StorageRepository {
     return updated;
   }
 
+  async updateUserDisabled(
+    uid: string,
+    disabled: boolean
+  ): Promise<UserAccount | null> {
+    const ref = this.userDoc(uid);
+    const snap = await ref.get();
+    if (!snap.exists) return null;
+    const current = snap.data() as UserAccount;
+    const updated: UserAccount = {
+      ...current,
+      disabled,
+      updatedAt: new Date().toISOString()
+    };
+    await ref.set(
+      { disabled, updatedAt: updated.updatedAt },
+      { merge: true }
+    );
+    return updated;
+  }
+
   async isUserDeleted(uid: string): Promise<boolean> {
     const snap = await this.db.collection('deleted_users').doc(uid).get();
     return snap.exists;
@@ -110,6 +138,21 @@ export class FirestoreStorageRepository implements StorageRepository {
       usedCount: 0,
       updatedAt: new Date().toISOString()
     };
+  }
+
+  async setMonthlyQuota(
+    uid: string,
+    monthKey: string,
+    usedCount: number
+  ): Promise<MonthlyQuotaRecord> {
+    const record: MonthlyQuotaRecord = {
+      uid,
+      monthKey,
+      usedCount: Math.max(0, Math.floor(usedCount)),
+      updatedAt: new Date().toISOString()
+    };
+    await this.quotaDoc(uid, monthKey).set(record, { merge: true });
+    return record;
   }
 
   async reserveMonthlyQuota(
@@ -246,6 +289,57 @@ export class FirestoreStorageRepository implements StorageRepository {
 
   async deleteEmailVerificationRecord(uid: string): Promise<void> {
     await this.emailVerificationDoc(uid).delete();
+  }
+
+  async listAllScriptsForStats(
+    limit = 5000
+  ): Promise<Array<Pick<GeneratedScriptItem, 'uid' | 'inputType'>>> {
+    try {
+      const snap = await this.db
+        .collectionGroup('scripts')
+        .select('uid', 'inputType')
+        .limit(limit)
+        .get();
+      return snap.docs.map((doc) => {
+        const data = doc.data() as Partial<GeneratedScriptItem>;
+        return {
+          uid: data.uid ?? '',
+          inputType: data.inputType
+        };
+      });
+    } catch {
+      const users = await this.listAllUsers(200);
+      const out: Array<Pick<GeneratedScriptItem, 'uid' | 'inputType'>> = [];
+      for (const user of users) {
+        const snap = await this.scriptsCol(user.uid)
+          .select('uid', 'inputType')
+          .limit(200)
+          .get();
+        for (const doc of snap.docs) {
+          const data = doc.data() as Partial<GeneratedScriptItem>;
+          out.push({ uid: data.uid ?? user.uid, inputType: data.inputType });
+          if (out.length >= limit) return out;
+        }
+      }
+      return out;
+    }
+  }
+
+  async addAdminAuditLog(
+    entry: AdminAuditLogRecord
+  ): Promise<AdminAuditLogRecord> {
+    await this.db.collection('admin_audit_logs').doc(entry.id).set(entry);
+    return entry;
+  }
+
+  async listAdminAuditLogs(limit = 50): Promise<AdminAuditLogRecord[]> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    const snap = await this.db
+      .collection('admin_audit_logs')
+      .orderBy('createdAt', 'desc')
+      .limit(safeLimit)
+      .get();
+    return snap.docs.map((doc) => doc.data() as AdminAuditLogRecord);
   }
 
   async deleteAllUserData(uid: string): Promise<void> {
