@@ -19,7 +19,13 @@ export interface QuotaReservationResult {
 
 export type CreditAdjustMode = 'add' | 'subtract' | 'set' | 'reset';
 
-export interface CreditChargeInput {
+export interface CreditTelemetryFields {
+  estimatedCostUsd?: number;
+  durationMs?: number;
+  inputBytes?: number;
+}
+
+export interface CreditChargeInput extends CreditTelemetryFields {
   uid: string;
   amount: number;
   reason: string;
@@ -33,11 +39,13 @@ export interface CreditChargeResult {
   allowed: boolean;
   balanceBefore: number;
   balanceAfter: number;
+  planCreditsAfter: number;
+  bonusCreditsAfter: number;
   required: number;
   ledgerEntry?: CreditLedgerEntry;
 }
 
-export interface CreditRefundInput {
+export interface CreditRefundInput extends CreditTelemetryFields {
   uid: string;
   amount: number;
   reason: string;
@@ -62,8 +70,18 @@ export interface CreditAdjustResult {
   allowed: boolean;
   balanceBefore: number;
   balanceAfter: number;
+  planCreditsAfter: number;
+  bonusCreditsAfter: number;
   delta: number;
   ledgerEntry?: CreditLedgerEntry;
+}
+
+export interface CreditTelemetryRecordInput extends CreditTelemetryFields {
+  uid: string;
+  reason: string;
+  balanceAfter: number;
+  metadata?: Record<string, unknown>;
+  nowIso: string;
 }
 
 export interface StorageRepository {
@@ -102,12 +120,24 @@ export interface StorageRepository {
     monthKey: string,
     defaultAllowance: number,
     nowIso: string
-  ): Promise<{ balance: number; monthKey: string }>;
+  ): Promise<{
+    balance: number;
+    planCredits: number;
+    bonusCredits: number;
+    monthlyCreditAllowance: number;
+    monthKey: string;
+  }>;
   chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult>;
-  refundCreditsTx(
-    input: CreditRefundInput
-  ): Promise<{ balanceAfter: number; ledgerEntry: CreditLedgerEntry }>;
+  refundCreditsTx(input: CreditRefundInput): Promise<{
+    balanceAfter: number;
+    planCreditsAfter: number;
+    bonusCreditsAfter: number;
+    ledgerEntry: CreditLedgerEntry;
+  }>;
   adjustCreditsTx(input: CreditAdjustInput): Promise<CreditAdjustResult>;
+  recordCreditTelemetry(
+    input: CreditTelemetryRecordInput
+  ): Promise<CreditLedgerEntry>;
   listCreditLedger(uid: string, limit?: number): Promise<CreditLedgerEntry[]>;
 
   saveScript(item: GeneratedScriptItem): Promise<GeneratedScriptItem>;

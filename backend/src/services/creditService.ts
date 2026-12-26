@@ -1,7 +1,8 @@
 import {
+  buildCreditCostsSummary,
   CREDIT_ACTION_LABELS,
-  CREDIT_COSTS,
   CreditAction,
+  estimateActionCostUsd,
   getCreditCost,
   getDefaultMonthlyCredits,
   UNLIMITED_CREDIT_SENTINEL
@@ -31,6 +32,13 @@ export class CreditError extends Error {
   }
 }
 
+export interface CreditChargeOptions {
+  durationSeconds?: number;
+  durationMs?: number;
+  inputBytes?: number;
+  metadata?: Record<string, unknown>;
+}
+
 export interface CreditChargeOutcome {
   charged: boolean;
   amount: number;
@@ -57,16 +65,23 @@ export class CreditService {
   private buildSnapshot(
     plan: PlanTier,
     monthKey: string,
-    balance: number
+    balance: number,
+    planCredits: number,
+    bonusCredits: number
   ): CreditSnapshot {
     const isUnlimited = plan === 'unlimited';
     const monthlyAllowance = getDefaultMonthlyCredits(plan);
     return {
       balance: isUnlimited ? UNLIMITED_CREDIT_SENTINEL : Math.max(0, balance),
+      planCredits: isUnlimited
+        ? UNLIMITED_CREDIT_SENTINEL
+        : Math.max(0, planCredits),
+      bonusCredits: isUnlimited ? 0 : Math.max(0, bonusCredits),
       monthlyAllowance,
+      monthlyCreditAllowance: monthlyAllowance,
       monthKey,
       isUnlimited,
-      costs: { ...CREDIT_COSTS }
+      costs: buildCreditCostsSummary()
     };
   }
 
@@ -74,7 +89,13 @@ export class CreditService {
     const plan = this.resolveEffectivePlan(user);
     const monthKey = getMonthKey(this.nowFn());
     if (plan === 'unlimited') {
-      return this.buildSnapshot('unlimited', monthKey, UNLIMITED_CREDIT_SENTINEL);
+      return this.buildSnapshot(
+        'unlimited',
+        monthKey,
+        UNLIMITED_CREDIT_SENTINEL,
+        UNLIMITED_CREDIT_SENTINEL,
+        0
+      );
     }
 
     const allowance = getDefaultMonthlyCredits(plan);
@@ -84,23 +105,56 @@ export class CreditService {
       allowance,
       this.nowFn().toISOString()
     );
-    return this.buildSnapshot(plan, monthKey, ensured.balance);
+    return this.buildSnapshot(
+      plan,
+      monthKey,
+      ensured.balance,
+      ensured.planCredits,
+      ensured.bonusCredits
+    );
   }
 
   /**
    * Atomically deducts credits inside a Firestore Transaction.
-   * - UNLIMITED / ADMIN_TEST_EMAILS accounts are exempt (no deduction).
-   * - Prevents negative balance and throws HTTP 402 INSUFFICIENT_CREDITS when balance < cost.
+   * - UNLIMITED / ADMIN_TEST_EMAILS accounts are exempt from deduction (delta = 0),
+   *   yet still write a cost-telemetry entry (`estimatedCostUsd`, `durationMs`, `inputBytes`)
+   *   to `credit_ledger` so real API/infra spend is always observable.
+   * - Blocks negative balances and throws HTTP 402 INSUFFICIENT_CREDITS when balance < cost.
    */
   async chargeCredits(
     user: UserAccount,
     action: CreditAction,
-    metadata?: Record<string, unknown>
+    options?: CreditChargeOptions
   ): Promise<CreditChargeOutcome> {
     const plan = this.resolveEffectivePlan(user);
     const monthKey = getMonthKey(this.nowFn());
+    const cost = getCreditCost(action, {
+      durationSeconds: options?.durationSeconds,
+      inputBytes: options?.inputBytes
+    });
+    const estimatedCostUsd = estimateActionCostUsd(action, cost);
+    const durationMs =
+      options?.durationMs ??
+      (options?.durationSeconds
+        ? Math.round(options.durationSeconds * 1000)
+        : undefined);
+    const nowIso = this.nowFn().toISOString();
 
     if (plan === 'unlimited') {
+      const ledgerEntry = await this.storage.recordCreditTelemetry({
+        uid: user.uid,
+        reason: action,
+        balanceAfter: UNLIMITED_CREDIT_SENTINEL,
+        estimatedCostUsd,
+        durationMs,
+        inputBytes: options?.inputBytes,
+        metadata: {
+          isUnlimited: true,
+          standardCredits: cost,
+          ...(options?.metadata ?? {})
+        },
+        nowIso
+      });
       return {
         charged: false,
         amount: 0,
@@ -108,12 +162,14 @@ export class CreditService {
         snapshot: this.buildSnapshot(
           'unlimited',
           monthKey,
-          UNLIMITED_CREDIT_SENTINEL
-        )
+          UNLIMITED_CREDIT_SENTINEL,
+          UNLIMITED_CREDIT_SENTINEL,
+          0
+        ),
+        ledgerEntry
       };
     }
 
-    const cost = getCreditCost(action);
     const allowance = getDefaultMonthlyCredits(plan);
 
     if (cost <= 0) {
@@ -129,14 +185,17 @@ export class CreditService {
     const result = await this.storage.chargeCreditsTx({
       uid: user.uid,
       amount: cost,
-      reason: `charge:${action}`,
+      reason: action,
       monthKey,
       defaultAllowance: allowance,
+      estimatedCostUsd,
+      durationMs,
+      inputBytes: options?.inputBytes,
       metadata: {
         action,
-        ...(metadata ?? {})
+        ...(options?.metadata ?? {})
       },
-      nowIso: this.nowFn().toISOString()
+      nowIso
     });
 
     if (!result.allowed) {
@@ -144,8 +203,8 @@ export class CreditService {
       throw new CreditError(
         402,
         'INSUFFICIENT_CREDITS',
-        `Số dư Credit không đủ để thực hiện "${actionLabel.vi}" (cần ${cost} credits, hiện còn ${result.balanceBefore} credits). Hãy nâng cấp gói Pro hoặc nạp thêm Credit.`,
-        `Insufficient credits for "${actionLabel.en}" (requires ${cost} credits, current balance is ${result.balanceBefore}). Upgrade to Pro or add credits to continue.`,
+        `Số dư Credit không đủ để thực hiện "${actionLabel.vi}" (cần ${cost} credits, hiện còn ${result.balanceBefore} credits). Hãy nâng cấp gói Pro (250 credits/tháng) hoặc nạp thêm Credit.`,
+        `Insufficient credits for "${actionLabel.en}" (requires ${cost} credits, current balance is ${result.balanceBefore}). Upgrade to Pro (250 credits/month) or add credits to continue.`,
         {
           action,
           required: cost,
@@ -161,14 +220,20 @@ export class CreditService {
       charged: true,
       amount: cost,
       isUnlimited: false,
-      snapshot: this.buildSnapshot(plan, monthKey, result.balanceAfter),
+      snapshot: this.buildSnapshot(
+        plan,
+        monthKey,
+        result.balanceAfter,
+        result.planCreditsAfter,
+        result.bonusCreditsAfter
+      ),
       ledgerEntry: result.ledgerEntry
     };
   }
 
   /**
    * Atomically refunds previously charged credits inside a Firestore Transaction
-   * whenever AI / TTS / ffmpeg processing fails mid-flight.
+   * whenever Vertex AI / TTS / ffmpeg fails mid-request (`reason: 'refund_ai_error'`).
    */
   async refundCredits(
     user: UserAccount,
@@ -188,21 +253,28 @@ export class CreditService {
     const res = await this.storage.refundCreditsTx({
       uid: user.uid,
       amount: safeAmount,
-      reason: `refund:${action}`,
+      reason: 'refund_ai_error',
       monthKey,
       defaultAllowance: allowance,
       metadata: {
-        action,
+        refundedAction: action,
         ...(metadata ?? {})
       },
       nowIso: this.nowFn().toISOString()
     });
 
-    return this.buildSnapshot(plan, monthKey, res.balanceAfter);
+    return this.buildSnapshot(
+      plan,
+      monthKey,
+      res.balanceAfter,
+      res.planCreditsAfter,
+      res.bonusCreditsAfter
+    );
   }
 
   /**
-   * Top up balance when a user upgrades plan (e.g., FREE -> PRO grants at least 150 credits).
+   * Top up monthly plan credits when a user upgrades plan (e.g., FREE -> PRO grants 250 plan credits)
+   * while keeping any separate bonus/top-up credits intact.
    */
   async grantOnPlanUpgrade(
     user: UserAccount,
@@ -213,7 +285,9 @@ export class CreditService {
       return this.buildSnapshot(
         'unlimited',
         monthKey,
-        UNLIMITED_CREDIT_SENTINEL
+        UNLIMITED_CREDIT_SENTINEL,
+        UNLIMITED_CREDIT_SENTINEL,
+        0
       );
     }
 
@@ -225,26 +299,39 @@ export class CreditService {
       this.nowFn().toISOString()
     );
 
-    if (current.balance < allowance) {
+    const targetTotal = Math.max(current.balance, allowance + current.bonusCredits);
+    if (targetTotal > current.balance) {
       const res = await this.storage.adjustCreditsTx({
         uid: user.uid,
         mode: 'set',
-        amount: allowance,
-        reason: `plan_upgrade:${nextPlan}`,
+        amount: targetTotal,
+        reason: 'monthly_reset',
         monthKey,
         defaultAllowance: allowance,
-        metadata: { fromPlan: user.plan, toPlan: nextPlan },
+        metadata: { fromPlan: user.plan, toPlan: nextPlan, trigger: 'plan_upgrade' },
         nowIso: this.nowFn().toISOString()
       });
-      return this.buildSnapshot(nextPlan, monthKey, res.balanceAfter);
+      return this.buildSnapshot(
+        nextPlan,
+        monthKey,
+        res.balanceAfter,
+        res.planCreditsAfter,
+        res.bonusCreditsAfter
+      );
     }
 
-    return this.buildSnapshot(nextPlan, monthKey, current.balance);
+    return this.buildSnapshot(
+      nextPlan,
+      monthKey,
+      current.balance,
+      current.planCredits,
+      current.bonusCredits
+    );
   }
 
   /**
    * Admin manual adjustment (add / subtract / set / reset) backed by Firestore Transaction
-   * + `credit_ledger` entry. Blocks negative balances.
+   * + `credit_ledger` entry (`reason: 'admin_adjust'`). Blocks negative balances.
    */
   async adminAdjustCredits(params: {
     targetUser: UserAccount;
@@ -270,7 +357,7 @@ export class CreditService {
       uid: params.targetUser.uid,
       mode: params.mode,
       amount: params.amount,
-      reason: `admin_${params.mode}`,
+      reason: 'admin_adjust',
       monthKey,
       defaultAllowance,
       metadata: {
@@ -299,7 +386,13 @@ export class CreditService {
       balanceAfter: result.balanceAfter,
       delta: result.delta,
       ledgerEntry: result.ledgerEntry,
-      snapshot: this.buildSnapshot(plan, monthKey, result.balanceAfter)
+      snapshot: this.buildSnapshot(
+        plan,
+        monthKey,
+        result.balanceAfter,
+        result.planCreditsAfter,
+        result.bonusCreditsAfter
+      )
     };
   }
 

@@ -553,11 +553,18 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const effectivePlan = quotaService.resolveEffectivePlan(user);
         quotaService.validateDuration(effectivePlan, durationSeconds);
 
-        const creditCharge = await creditService.chargeCredits(user, 'audio', {
-          outputLanguage,
-          writingStyle,
-          durationSeconds
-        });
+        const creditCharge = await creditService.chargeCredits(
+          user,
+          'audio_script',
+          {
+            durationSeconds,
+            inputBytes: audioFile?.buffer.length,
+            metadata: {
+              outputLanguage,
+              writingStyle
+            }
+          }
+        );
         chargedCredits = creditCharge.amount;
 
         const reservation = await quotaService.reserveQuota(
@@ -606,9 +613,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         }
         if (err instanceof QuotaError) {
           if (chargedCredits > 0) {
-            await creditService.refundCredits(user, chargedCredits, 'audio', {
-              reason: err.code
-            });
+            await creditService.refundCredits(
+              user,
+              chargedCredits,
+              'audio_script',
+              { reason: err.code }
+            );
           }
           res.status(err.statusCode).json({
             error: {
@@ -625,9 +635,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
 
         // Roll back charged credits and legacy quota slot if Gemini failed after reservation
         if (chargedCredits > 0) {
-          await creditService.refundCredits(user, chargedCredits, 'audio', {
-            reason: 'AI_PROCESSING_FAILED'
-          });
+          await creditService.refundCredits(
+            user,
+            chargedCredits,
+            'audio_script',
+            { reason: 'AI_PROCESSING_FAILED' }
+          );
         }
         if (reservedMonthKey) {
           await quotaService.releaseQuota(user.uid, reservedMonthKey);
@@ -753,7 +766,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         inputType = 'text';
       }
 
-      const creditAction = inputType === 'image' ? 'image' : 'text';
+      const creditAction = inputType === 'image' ? 'image_script' : 'text_script';
       let reservedMonthKey: string | null = null;
       let chargedCredits = 0;
 
@@ -761,7 +774,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const creditCharge = await creditService.chargeCredits(
           user,
           creditAction,
-          { outputLanguage, writingStyle }
+          {
+            inputBytes: imageFile
+              ? imageFile.buffer.length
+              : Buffer.byteLength(trimmedText, 'utf8'),
+            metadata: { outputLanguage, writingStyle }
+          }
         );
         chargedCredits = creditCharge.amount;
 
@@ -991,7 +1009,11 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         const creditCharge = await creditService.chargeCredits(
           user,
           'video_script',
-          { outputLanguage, writingStyle, durationSeconds }
+          {
+            durationSeconds,
+            inputBytes: videoFile.buffer.length,
+            metadata: { outputLanguage, writingStyle }
+          }
         );
         chargedCredits = creditCharge.amount;
 
@@ -1302,14 +1324,17 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           }
         }
 
-        // 2. Atomically charge 3 credits for video voiceover render
+        // 2. Atomically charge 5 credits for dubbed video voiceover render
         const creditCharge = await creditService.chargeCredits(
           user,
-          'video_voiceover',
+          'dubbed_video',
           {
-            scriptId: parsed.data.scriptId ?? null,
-            language: effectiveLanguage,
-            voiceTier: effectiveTier
+            inputBytes: videoFile.buffer.length,
+            metadata: {
+              scriptId: parsed.data.scriptId ?? null,
+              language: effectiveLanguage,
+              voiceTier: effectiveTier
+            }
           }
         );
         chargedCredits = creditCharge.amount;
@@ -1357,7 +1382,7 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           await creditService.refundCredits(
             user,
             chargedCredits,
-            'video_voiceover',
+            'dubbed_video',
             { reason: 'VIDEO_RENDER_FAILED' }
           );
         }
@@ -1529,11 +1554,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
         if (effectiveTier === 'pro') {
           const creditCharge = await creditService.chargeCredits(
             user,
-            'tts_pro',
+            'tts_studio',
             {
-              language: parsed.data.language,
-              voiceGender: parsed.data.voiceGender,
-              voiceRegion: ttsInput.voiceRegion ?? null
+              inputBytes: Buffer.byteLength(normalizedText, 'utf8'),
+              metadata: {
+                language: parsed.data.language,
+                voiceGender: parsed.data.voiceGender,
+                voiceRegion: ttsInput.voiceRegion ?? null
+              }
             }
           );
           chargedCredits = creditCharge.amount;
@@ -1555,9 +1583,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           return;
         }
         if (chargedCredits > 0) {
-          await creditService.refundCredits(user, chargedCredits, 'tts_pro', {
-            reason: 'TTS_SYNTHESIS_FAILED'
-          });
+          await creditService.refundCredits(
+            user,
+            chargedCredits,
+            'tts_studio',
+            { reason: 'TTS_SYNTHESIS_FAILED' }
+          );
         }
         console.error('[VoiceScript AI Backend] /tts error:', err);
         res.status(502).json({
@@ -1689,8 +1720,14 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           if (effectiveTier === 'pro') {
             const creditCharge = await creditService.chargeCredits(
               user,
-              'tts_pro',
-              { source: 'tts_video', language: parsed.data.language }
+              'tts_studio',
+              {
+                inputBytes: Buffer.byteLength(normalizedText, 'utf8'),
+                metadata: {
+                  source: 'tts_video',
+                  language: parsed.data.language
+                }
+              }
             );
             chargedCredits = creditCharge.amount;
           }
@@ -1730,9 +1767,12 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
           return;
         }
         if (chargedCredits > 0) {
-          await creditService.refundCredits(user, chargedCredits, 'tts_pro', {
-            reason: 'TTS_VIDEO_EXPORT_FAILED'
-          });
+          await creditService.refundCredits(
+            user,
+            chargedCredits,
+            'tts_studio',
+            { reason: 'TTS_VIDEO_EXPORT_FAILED' }
+          );
         }
         console.error('[VoiceScript AI Backend] /tts/video error:', err);
         res.status(502).json({

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createVoiceScriptApp } from '../app';
 import {
+  AUDIO_EXTENDED_CREDIT_COST,
   CREDIT_COSTS,
   MONTHLY_CREDIT_ALLOWANCE
 } from '../config/creditPolicy';
@@ -17,7 +18,9 @@ function createCreditHarness(overrides?: {
   adminTestEmails?: string[];
   startIso?: string;
 }) {
-  let nowMs = new Date(overrides?.startIso ?? '2026-12-26T05:00:00.000Z').getTime();
+  let nowMs = new Date(
+    overrides?.startIso ?? '2026-12-26T05:00:00.000Z'
+  ).getTime();
 
   const config: AppConfig = {
     port: 8080,
@@ -79,27 +82,31 @@ async function loginSession(
   };
 }
 
-describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admin Adjustments', () => {
-  it('grants 10 credits to FREE accounts, charges exact policy prices across Text/Image/Audio/Video, enforces HTTP 402 INSUFFICIENT_CREDITS, and records credit_ledger', async () => {
+describe('Toorex Credit Wallet v2 — Calibrated Pricing, Telemetry, Rollover, Refunds & Admin Adjustments', () => {
+  it('grants 15 credits to FREE accounts, charges exact calibrated prices across Text/Image/Audio (2 & 3 cr)/Video, enforces HTTP 402 INSUFFICIENT_CREDITS, and records standardized credit_ledger entries', async () => {
     const { app, advanceSeconds } = createCreditHarness();
     const { token, body } = await loginSession(app, 'wallet-free@toorex.test');
 
     expect(CREDIT_COSTS).toEqual({
-      text: 1,
-      image: 2,
-      audio: 2,
+      text_script: 1,
+      image_script: 2,
+      audio_script: 2,
       video_script: 5,
-      video_voiceover: 3,
-      tts_pro: 1
+      tts_studio: 1,
+      dubbed_video: 5
     });
-    expect(MONTHLY_CREDIT_ALLOWANCE.free).toBe(10);
-    expect(MONTHLY_CREDIT_ALLOWANCE.pro).toBe(150);
+    expect(AUDIO_EXTENDED_CREDIT_COST).toBe(3);
+    expect(MONTHLY_CREDIT_ALLOWANCE.free).toBe(15);
+    expect(MONTHLY_CREDIT_ALLOWANCE.pro).toBe(250);
 
-    expect(body.credits.balance).toBe(10);
-    expect(body.credits.monthlyAllowance).toBe(10);
+    expect(body.credits.balance).toBe(15);
+    expect(body.credits.planCredits).toBe(15);
+    expect(body.credits.bonusCredits).toBe(0);
+    expect(body.credits.monthlyAllowance).toBe(15);
+    expect(body.credits.monthlyCreditAllowance).toBe(15);
     expect(body.credits.isUnlimited).toBe(false);
 
-    // 1. Text generation -> -1 credit (10 -> 9)
+    // 1. Text generation -> -1 credit (15 -> 14)
     const textRes = await request(app)
       .post('/api/content/process')
       .set('Authorization', `Bearer ${token}`)
@@ -109,10 +116,10 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
         writingStyle: 'natural'
       });
     expect(textRes.status).toBe(200);
-    expect(textRes.body.credits.balance).toBe(9);
+    expect(textRes.body.credits.balance).toBe(14);
     expect(textRes.body.quota.used).toBe(1);
 
-    // 2. Image OCR -> -2 credits (9 -> 7)
+    // 2. Image OCR -> -2 credits (14 -> 12)
     advanceSeconds(61);
     const imgRes = await request(app)
       .post('/api/content/process')
@@ -123,9 +130,9 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
         contentType: 'image/png'
       });
     expect(imgRes.status).toBe(200);
-    expect(imgRes.body.credits.balance).toBe(7);
+    expect(imgRes.body.credits.balance).toBe(12);
 
-    // 3. Audio generation -> -2 credits (7 -> 5)
+    // 3. Standard Audio (<= 120s & <= 5 MB) -> -2 credits (12 -> 10)
     advanceSeconds(61);
     const audioRes = await request(app)
       .post('/api/voice/process')
@@ -134,9 +141,20 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
       .field('durationSeconds', '30')
       .attach('audio', Buffer.from('audio-bytes'), 'clip.m4a');
     expect(audioRes.status).toBe(200);
-    expect(audioRes.body.credits.balance).toBe(5);
+    expect(audioRes.body.credits.balance).toBe(10);
 
-    // 4. Video script -> -5 credits (5 -> 0)
+    // 4. Extended Audio (> 5 MB, still <= 10 MB) -> -3 credits (10 -> 7)
+    advanceSeconds(61);
+    const largeAudioRes = await request(app)
+      .post('/api/voice/process')
+      .set('Authorization', `Bearer ${token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '110')
+      .attach('audio', Buffer.alloc(5 * 1024 * 1024 + 512, 1), 'large-clip.m4a');
+    expect(largeAudioRes.status).toBe(200);
+    expect(largeAudioRes.body.credits.balance).toBe(7);
+
+    // 5. Video script -> -5 credits (7 -> 2)
     advanceSeconds(61);
     const videoRes = await request(app)
       .post('/api/video/process')
@@ -148,37 +166,60 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
         contentType: 'video/mp4'
       });
     expect(videoRes.status).toBe(200);
-    expect(videoRes.body.credits.balance).toBe(0);
+    expect(videoRes.body.credits.balance).toBe(2);
 
-    // 5. Next request when balance is 0 MUST return HTTP 402 INSUFFICIENT_CREDITS (never negative!)
+    // 6. Another Video script (needs 5 credits, only 2 left) -> MUST return HTTP 402 INSUFFICIENT_CREDITS
     advanceSeconds(61);
     const blockedRes = await request(app)
-      .post('/api/content/process')
+      .post('/api/video/process')
       .set('Authorization', `Bearer ${token}`)
-      .send({
-        text: 'Yêu cầu vượt quá số dư 0 credit.',
-        outputLanguage: 'vi'
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('video', Buffer.from('00000018667479706d703432', 'hex'), {
+        filename: 'clip2.mp4',
+        contentType: 'video/mp4'
       });
     expect(blockedRes.status).toBe(402);
     expect(blockedRes.body.error.code).toBe('INSUFFICIENT_CREDITS');
-    expect(blockedRes.body.error.details.required).toBe(1);
-    expect(blockedRes.body.error.details.balance).toBe(0);
+    expect(blockedRes.body.error.details.required).toBe(5);
+    expect(blockedRes.body.error.details.balance).toBe(2);
+    expect(blockedRes.body.error.details.shortfall).toBe(3);
 
-    // 6. GET /api/credits/ledger lists all transactions and balance stays 0
+    // 7. GET /api/credits/ledger lists standardized reasons & telemetry fields, balance remains 2
     const ledgerRes = await request(app)
       .get('/api/credits/ledger?limit=20')
       .set('Authorization', `Bearer ${token}`);
     expect(ledgerRes.status).toBe(200);
-    expect(ledgerRes.body.credits.balance).toBe(0);
-    expect(ledgerRes.body.items.length).toBeGreaterThanOrEqual(5);
-    const deltas = ledgerRes.body.items.map((e: { delta: number }) => e.delta);
+    expect(ledgerRes.body.credits.balance).toBe(2);
+    const items = ledgerRes.body.items as Array<{
+      delta: number;
+      reason: string;
+      estimatedCostUsd?: number;
+      inputBytes?: number;
+      durationMs?: number;
+    }>;
+    expect(items.length).toBeGreaterThanOrEqual(6);
+    const reasons = items.map((e) => e.reason);
+    expect(reasons).toContain('monthly_reset');
+    expect(reasons).toContain('text_script');
+    expect(reasons).toContain('image_script');
+    expect(reasons).toContain('audio_script');
+    expect(reasons).toContain('video_script');
+
+    const deltas = items.map((e) => e.delta);
     expect(deltas).toContain(-1);
     expect(deltas).toContain(-2);
+    expect(deltas).toContain(-3);
     expect(deltas).toContain(-5);
-    expect(deltas).toContain(10);
+    expect(deltas).toContain(15);
+
+    const videoEntry = items.find((e) => e.reason === 'video_script');
+    expect(videoEntry?.estimatedCostUsd).toBeGreaterThan(0);
+    expect(videoEntry?.durationMs).toBe(45000);
+    expect(videoEntry?.inputBytes).toBeGreaterThan(0);
   });
 
-  it('auto-refunds credits atomically when AI, TTS, or ffmpeg voiceover rendering fails', async () => {
+  it('auto-refunds credits atomically with reason=refund_ai_error when AI, TTS, or ffmpeg voiceover rendering fails', async () => {
     const failingGemini: GeminiGenerator = {
       async generateFromAudio() {
         throw new Error('Simulated Vertex AI outage');
@@ -207,7 +248,7 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
 
     const { token } = await loginSession(app, 'refund-user@toorex.test');
 
-    // 1. Failing Audio AI -> charges 2 then refunds 2 -> balance stays 10
+    // 1. Failing Audio AI -> charges 2 then refunds 2 -> balance stays 15
     const failAudio = await request(app)
       .post('/api/voice/process')
       .set('Authorization', `Bearer ${token}`)
@@ -216,7 +257,7 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
       .attach('audio', Buffer.from('audio-fail'), 'fail.m4a');
     expect(failAudio.status).toBe(502);
 
-    // 2. Failing Video Voiceover Render -> charges 3 then refunds 3 -> balance stays 10
+    // 2. Failing Video Voiceover Render -> charges 5 then refunds 5 -> balance stays 15
     advanceSeconds(61);
     const failDub = await request(app)
       .post('/api/video/render-with-voiceover')
@@ -233,16 +274,21 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
       .get('/api/credits/ledger')
       .set('Authorization', `Bearer ${token}`);
     expect(ledgerRes.status).toBe(200);
-    expect(ledgerRes.body.credits.balance).toBe(10);
+    expect(ledgerRes.body.credits.balance).toBe(15);
 
-    const reasons = ledgerRes.body.items.map((e: { reason: string }) => e.reason);
-    expect(reasons).toContain('charge:audio');
-    expect(reasons).toContain('refund:audio');
-    expect(reasons).toContain('charge:video_voiceover');
-    expect(reasons).toContain('refund:video_voiceover');
+    const items = ledgerRes.body.items as Array<{
+      reason: string;
+      delta: number;
+    }>;
+    const reasons = items.map((e) => e.reason);
+    expect(reasons).toContain('audio_script');
+    expect(reasons).toContain('dubbed_video');
+    const refunds = items.filter((e) => e.reason === 'refund_ai_error');
+    expect(refunds).toHaveLength(2);
+    expect(refunds.map((r) => r.delta).sort()).toEqual([2, 5]);
   });
 
-  it('charges 1 credit for uncached Pro TTS, 0 credits on cache HIT, 3 credits for video voiceover, and exempts ADMIN_TEST_EMAILS', async () => {
+  it('grants 250 credits to PRO, charges 1 credit for uncached Studio TTS (0 on HIT), 5 credits for dubbed_video, and logs delta=0 cost-telemetry for UNLIMITED / ADMIN_TEST_EMAILS', async () => {
     const mockVoiceover: VideoVoiceoverRenderer = {
       async renderVideoWithVoiceover() {
         return {
@@ -258,16 +304,17 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
       adminTestEmails: ['admin@toorex.com.au']
     });
 
-    // Pro user starts with 150 credits upon upgrade
+    // Pro user receives 250 credits upon upgrade
     const pro = await loginSession(app, 'pro-wallet@toorex.test');
     const syncRes = await request(app)
       .post('/api/subscription/sync')
       .set('Authorization', `Bearer ${pro.token}`)
       .send({ provider: 'apple', plan: 'pro' });
     expect(syncRes.status).toBe(200);
-    expect(syncRes.body.credits.balance).toBe(150);
+    expect(syncRes.body.credits.balance).toBe(250);
+    expect(syncRes.body.credits.monthlyCreditAllowance).toBe(250);
 
-    // 1. Uncached Pro TTS -> charges 1 credit (150 -> 149)
+    // 1. Uncached Pro Studio TTS -> charges 1 credit (250 -> 249)
     const ttsMiss = await request(app)
       .post('/api/tts')
       .set('Authorization', `Bearer ${pro.token}`)
@@ -281,9 +328,9 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
     expect(ttsMiss.status).toBe(200);
     expect(ttsMiss.headers['x-tts-cache']).toBe('MISS');
     expect(ttsMiss.headers['x-credits-charged']).toBe('1');
-    expect(ttsMiss.headers['x-credits-balance']).toBe('149');
+    expect(ttsMiss.headers['x-credits-balance']).toBe('249');
 
-    // 2. Repeat identical Pro TTS -> cache HIT -> 0 credits! (stays 149)
+    // 2. Repeat identical Pro TTS -> cache HIT -> 0 credits! (stays 249)
     const ttsHit = await request(app)
       .post('/api/tts')
       .set('Authorization', `Bearer ${pro.token}`)
@@ -297,9 +344,9 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
     expect(ttsHit.status).toBe(200);
     expect(ttsHit.headers['x-tts-cache']).toBe('HIT');
     expect(ttsHit.headers['x-credits-charged']).toBe('0');
-    expect(ttsHit.headers['x-credits-balance']).toBe('149');
+    expect(ttsHit.headers['x-credits-balance']).toBe('249');
 
-    // 3. Video voiceover render -> charges 3 credits (149 -> 146)
+    // 3. Video voiceover render -> charges 5 credits (249 -> 244)
     const dubRes = await request(app)
       .post('/api/video/render-with-voiceover')
       .set('Authorization', `Bearer ${pro.token}`)
@@ -313,10 +360,11 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
         contentType: 'video/mp4'
       });
     expect(dubRes.status).toBe(200);
-    expect(dubRes.headers['x-credits-charged']).toBe('3');
-    expect(dubRes.headers['x-credits-balance']).toBe('146');
+    expect(dubRes.headers['x-credits-charged']).toBe('5');
+    expect(dubRes.headers['x-credits-balance']).toBe('244');
 
-    // 4. ADMIN_TEST_EMAILS account is completely exempt from credit deduction
+    // 4. ADMIN_TEST_EMAILS / UNLIMITED account is exempt from deduction (delta=0)
+    //    AND STILL records cost-telemetry in credit_ledger!
     const admin = await loginSession(app, 'admin@toorex.com.au');
     expect(admin.body.credits.isUnlimited).toBe(true);
 
@@ -324,7 +372,7 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
       .post('/api/content/process')
       .set('Authorization', `Bearer ${admin.token}`)
       .send({
-        text: 'Admin test không bị trừ credit.',
+        text: 'Admin test không bị trừ credit nhưng vẫn ghi log chi phí.',
         outputLanguage: 'vi'
       });
     expect(adminText.status).toBe(200);
@@ -334,17 +382,24 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
       .get('/api/credits/ledger')
       .set('Authorization', `Bearer ${admin.token}`);
     expect(adminLedger.status).toBe(200);
-    expect(adminLedger.body.items).toHaveLength(0);
+    expect(adminLedger.body.items).toHaveLength(1);
+    expect(adminLedger.body.items[0]).toMatchObject({
+      delta: 0,
+      reason: 'text_script'
+    });
+    expect(adminLedger.body.items[0].estimatedCostUsd).toBeGreaterThan(0);
+    expect(adminLedger.body.items[0].inputBytes).toBeGreaterThan(0);
   });
 
-  it('supports Admin add / subtract / set / reset creditBalance via PATCH /api/admin/users/:uid, blocks negative subtract, and writes BOTH credit_ledger and admin_audit_logs', async () => {
-    const { app } = createCreditHarness({
-      adminTestEmails: ['admin@toorex.com.au']
+  it('supports Admin add / subtract / set / reset creditBalance, preserves bonusCredits across monthly rollover, blocks negative subtract, and writes BOTH credit_ledger and admin_audit_logs', async () => {
+    const { app, setDateIso } = createCreditHarness({
+      adminTestEmails: ['admin@toorex.com.au'],
+      startIso: '2026-12-26T05:00:00.000Z'
     });
     const admin = await loginSession(app, 'admin@toorex.com.au');
     const target = await loginSession(app, 'member@toorex.test');
 
-    // 1. Add +25 credits (10 -> 35)
+    // 1. Add +25 bonus credits (15 plan + 25 bonus = 40)
     const addRes = await request(app)
       .patch(`/api/admin/users/${target.uid}`)
       .set('Authorization', `Bearer ${admin.token}`)
@@ -354,49 +409,68 @@ describe('Toorex Credit Wallet — Transactions, 402 Enforcement, Refunds & Admi
         creditNote: 'Bonus welcome pack'
       });
     expect(addRes.status).toBe(200);
-    expect(addRes.body.user.creditBalance).toBe(35);
+    expect(addRes.body.user.creditBalance).toBe(40);
     expect(addRes.body.auditLog.changes.creditBalance).toMatchObject({
       mode: 'add',
-      from: 10,
-      to: 35,
+      from: 15,
+      to: 40,
       delta: 25
     });
 
-    // 2. Subtract 15 credits (35 -> 20)
+    // 2. Spend 1 credit in Dec -> consumes planCredits first (plan 14, bonus 25, total 39)
+    const spendDec = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${target.token}`)
+      .send({ text: 'Kiểm tra tách credit gói và credit nạp thêm.', outputLanguage: 'vi' });
+    expect(spendDec.status).toBe(200);
+    expect(spendDec.body.credits.balance).toBe(39);
+    expect(spendDec.body.credits.planCredits).toBe(14);
+    expect(spendDec.body.credits.bonusCredits).toBe(25);
+
+    // 3. Roll over to January 2027 -> planCredits resets to 15, bonusCredits (25) stays intact -> 40!
+    setDateIso('2027-01-02T05:00:00.000Z');
+    const janMe = await request(app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${target.token}`);
+    expect(janMe.status).toBe(200);
+    expect(janMe.body.credits.planCredits).toBe(15);
+    expect(janMe.body.credits.bonusCredits).toBe(25);
+    expect(janMe.body.credits.balance).toBe(40);
+
+    // 4. Subtract 15 credits (40 -> 25)
     const subRes = await request(app)
       .patch(`/api/admin/users/${target.uid}`)
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ creditAction: 'subtract', creditAmount: 15 });
     expect(subRes.status).toBe(200);
-    expect(subRes.body.user.creditBalance).toBe(20);
+    expect(subRes.body.user.creditBalance).toBe(25);
 
-    // 3. Subtracting more than balance (99 > 20) MUST be blocked with HTTP 400 (no negative balance)
+    // 5. Subtracting more than balance (99 > 25) MUST be blocked with HTTP 400 (no negative balance)
     const negRes = await request(app)
       .patch(`/api/admin/users/${target.uid}`)
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ creditAction: 'subtract', creditAmount: 99 });
     expect(negRes.status).toBe(400);
 
-    // 4. Reset to plan default (FREE -> 10)
+    // 6. Reset to plan default (FREE -> 15)
     const resetRes = await request(app)
       .patch(`/api/admin/users/${target.uid}`)
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ creditAction: 'reset' });
     expect(resetRes.status).toBe(200);
-    expect(resetRes.body.user.creditBalance).toBe(10);
+    expect(resetRes.body.user.creditBalance).toBe(15);
 
-    // Verify both credit_ledger and admin_audit_logs recorded the operations
+    // Verify both credit_ledger (standardized admin_adjust + monthly_reset) and admin_audit_logs
     const targetLedger = await request(app)
       .get('/api/credits/ledger')
       .set('Authorization', `Bearer ${target.token}`);
     expect(targetLedger.status).toBe(200);
-    expect(targetLedger.body.credits.balance).toBe(10);
+    expect(targetLedger.body.credits.balance).toBe(15);
     const ledgerReasons = targetLedger.body.items.map(
       (e: { reason: string }) => e.reason
     );
-    expect(ledgerReasons).toContain('admin_add');
-    expect(ledgerReasons).toContain('admin_subtract');
-    expect(ledgerReasons).toContain('admin_reset');
+    expect(ledgerReasons).toContain('admin_adjust');
+    expect(ledgerReasons).toContain('monthly_reset');
 
     const auditLogs = await request(app)
       .get('/api/admin/audit-logs?limit=10')

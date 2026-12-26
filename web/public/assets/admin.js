@@ -470,7 +470,11 @@
         tdCredit.appendChild(makePill('∞', 'is-amber'));
       } else {
         const bal = Number(user.creditBalance ?? 0);
-        const allow = Number(user.creditMonthlyAllowance ?? (user.plan === 'pro' ? 150 : 10));
+        const allow = Number(
+          user.monthlyCreditAllowance ??
+            user.creditMonthlyAllowance ??
+            (user.plan === 'pro' ? 250 : 15)
+        );
         const tone = bal <= 0 ? 'is-red' : bal <= 3 ? 'is-amber' : 'is-blue';
         tdCredit.appendChild(makePill(`${bal} / ${allow}`, tone));
       }
@@ -632,7 +636,7 @@
         Boolean(user.isUnlimited || user.plan === 'unlimited')
       );
       $('modal-credit-action').value = 'add';
-      $('modal-credit-amount').value = '10';
+      $('modal-credit-amount').value = '15';
       $('modal-credit-note').value = '';
       syncCreditModalAmountVisibility();
     } else if (kind === 'quota') {

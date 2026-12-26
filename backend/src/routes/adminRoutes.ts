@@ -63,6 +63,7 @@ export interface AdminUserSummary {
   usageCount: number;
   quotaLimit: number;
   creditBalance: number;
+  monthlyCreditAllowance: number;
   creditMonthlyAllowance: number;
   isUnlimited: boolean;
   createdAt: string;
@@ -122,6 +123,7 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       usageCount: quotaRec.usedCount,
       quotaLimit: PLAN_POLICIES[effectivePlan].monthlyLimit,
       creditBalance: creditSnap.balance,
+      monthlyCreditAllowance: creditSnap.monthlyCreditAllowance,
       creditMonthlyAllowance: creditSnap.monthlyAllowance,
       isUnlimited: creditSnap.isUnlimited,
       createdAt: user.createdAt,

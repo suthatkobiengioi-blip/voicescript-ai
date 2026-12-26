@@ -15,6 +15,7 @@ import {
   CreditChargeInput,
   CreditChargeResult,
   CreditRefundInput,
+  CreditTelemetryRecordInput,
   QuotaReservationResult,
   StorageRepository
 } from './storageRepository';
@@ -40,11 +41,17 @@ export class MemoryStorageRepository implements StorageRepository {
     return `${uid}::${monthKey}`;
   }
 
-  private resolveStartingCreditBalance(
+  private resolveCreditState(
     user: UserAccount | undefined,
     monthKey: string,
     defaultAllowance: number
-  ): { balance: number; needsGrant: boolean; grantDelta: number } {
+  ): {
+    balance: number;
+    planCredits: number;
+    bonusCredits: number;
+    needsPersist: boolean;
+    resetDelta: number;
+  } {
     if (
       !user ||
       typeof user.creditBalance !== 'number' ||
@@ -52,22 +59,47 @@ export class MemoryStorageRepository implements StorageRepository {
     ) {
       return {
         balance: defaultAllowance,
-        needsGrant: true,
-        grantDelta: defaultAllowance
+        planCredits: defaultAllowance,
+        bonusCredits: 0,
+        needsPersist: true,
+        resetDelta: defaultAllowance
       };
     }
+
+    const currentTotal = Math.max(0, Math.floor(user.creditBalance));
+    const currentBonus =
+      typeof user.bonusCreditBalance === 'number' &&
+      Number.isFinite(user.bonusCreditBalance)
+        ? Math.max(0, Math.floor(user.bonusCreditBalance))
+        : Math.max(0, currentTotal - (user.monthlyCreditAllowance ?? defaultAllowance));
+    const currentPlan =
+      typeof user.planCreditBalance === 'number' &&
+      Number.isFinite(user.planCreditBalance)
+        ? Math.max(0, Math.floor(user.planCreditBalance))
+        : Math.max(0, currentTotal - currentBonus);
+
     if (user.creditMonthKey !== monthKey) {
-      const next = Math.max(user.creditBalance, defaultAllowance);
+      const nextPlan = defaultAllowance;
+      const nextTotal = nextPlan + currentBonus;
       return {
-        balance: next,
-        needsGrant: true,
-        grantDelta: next - user.creditBalance
+        balance: nextTotal,
+        planCredits: nextPlan,
+        bonusCredits: currentBonus,
+        needsPersist: true,
+        resetDelta: nextTotal - currentTotal
       };
     }
+
+    const needsAllowanceMigration =
+      typeof user.monthlyCreditAllowance !== 'number' ||
+      user.monthlyCreditAllowance !== defaultAllowance;
+
     return {
-      balance: Math.max(0, user.creditBalance),
-      needsGrant: false,
-      grantDelta: 0
+      balance: currentPlan + currentBonus,
+      planCredits: currentPlan,
+      bonusCredits: currentBonus,
+      needsPersist: needsAllowanceMigration,
+      resetDelta: 0
     };
   }
 
@@ -102,6 +134,18 @@ export class MemoryStorageRepository implements StorageRepository {
         user.creditBalance !== undefined
           ? user.creditBalance
           : existing?.creditBalance,
+      monthlyCreditAllowance:
+        user.monthlyCreditAllowance !== undefined
+          ? user.monthlyCreditAllowance
+          : existing?.monthlyCreditAllowance,
+      planCreditBalance:
+        user.planCreditBalance !== undefined
+          ? user.planCreditBalance
+          : existing?.planCreditBalance,
+      bonusCreditBalance:
+        user.bonusCreditBalance !== undefined
+          ? user.bonusCreditBalance
+          : existing?.bonusCreditBalance,
       creditMonthKey:
         user.creditMonthKey !== undefined
           ? user.creditMonthKey
@@ -233,78 +277,112 @@ export class MemoryStorageRepository implements StorageRepository {
     monthKey: string,
     defaultAllowance: number,
     nowIso: string
-  ): Promise<{ balance: number; monthKey: string }> {
+  ): Promise<{
+    balance: number;
+    planCredits: number;
+    bonusCredits: number;
+    monthlyCreditAllowance: number;
+    monthKey: string;
+  }> {
     const existing = this.users.get(uid);
-    const { balance, needsGrant, grantDelta } =
-      this.resolveStartingCreditBalance(existing, monthKey, defaultAllowance);
+    const resolved = this.resolveCreditState(
+      existing,
+      monthKey,
+      defaultAllowance
+    );
 
-    if (existing && needsGrant) {
+    if (existing && resolved.needsPersist) {
       this.users.set(uid, {
         ...existing,
-        creditBalance: balance,
+        creditBalance: resolved.balance,
+        monthlyCreditAllowance: defaultAllowance,
+        planCreditBalance: resolved.planCredits,
+        bonusCreditBalance: resolved.bonusCredits,
         creditMonthKey: monthKey,
         updatedAt: nowIso
       });
-      if (grantDelta > 0) {
+      if (resolved.resetDelta !== 0) {
         this.creditLedger.unshift({
           id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
           uid,
-          delta: grantDelta,
-          reason: 'monthly_grant',
-          balanceAfter: balance,
-          metadata: { monthKey },
+          delta: resolved.resetDelta,
+          reason: 'monthly_reset',
+          balanceAfter: resolved.balance,
+          metadata: { monthKey, monthlyCreditAllowance: defaultAllowance },
           createdAt: nowIso
         });
       }
     }
 
-    return { balance, monthKey };
+    return {
+      balance: resolved.balance,
+      planCredits: resolved.planCredits,
+      bonusCredits: resolved.bonusCredits,
+      monthlyCreditAllowance: defaultAllowance,
+      monthKey
+    };
   }
 
   async chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult> {
     const amount = Math.max(0, Math.floor(input.amount));
     const existing = this.users.get(input.uid);
-    const { balance: startBalance, needsGrant, grantDelta } =
-      this.resolveStartingCreditBalance(
-        existing,
-        input.monthKey,
-        input.defaultAllowance
-      );
+    const resolved = this.resolveCreditState(
+      existing,
+      input.monthKey,
+      input.defaultAllowance
+    );
 
-    if (existing && needsGrant) {
-      this.users.set(input.uid, {
-        ...existing,
-        creditBalance: startBalance,
-        creditMonthKey: input.monthKey,
-        updatedAt: input.nowIso
+    if (existing && resolved.needsPersist && resolved.resetDelta !== 0) {
+      this.creditLedger.unshift({
+        id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        uid: input.uid,
+        delta: resolved.resetDelta,
+        reason: 'monthly_reset',
+        balanceAfter: resolved.balance,
+        metadata: {
+          monthKey: input.monthKey,
+          monthlyCreditAllowance: input.defaultAllowance
+        },
+        createdAt: input.nowIso
       });
-      if (grantDelta > 0) {
-        this.creditLedger.unshift({
-          id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-          uid: input.uid,
-          delta: grantDelta,
-          reason: 'monthly_grant',
-          balanceAfter: startBalance,
-          metadata: { monthKey: input.monthKey },
-          createdAt: input.nowIso
-        });
-      }
     }
 
-    if (startBalance < amount) {
+    if (resolved.balance < amount) {
+      if (existing && resolved.needsPersist) {
+        this.users.set(input.uid, {
+          ...existing,
+          creditBalance: resolved.balance,
+          monthlyCreditAllowance: input.defaultAllowance,
+          planCreditBalance: resolved.planCredits,
+          bonusCreditBalance: resolved.bonusCredits,
+          creditMonthKey: input.monthKey,
+          updatedAt: input.nowIso
+        });
+      }
       return {
         allowed: false,
-        balanceBefore: startBalance,
-        balanceAfter: startBalance,
+        balanceBefore: resolved.balance,
+        balanceAfter: resolved.balance,
+        planCreditsAfter: resolved.planCredits,
+        bonusCreditsAfter: resolved.bonusCredits,
         required: amount
       };
     }
 
-    const nextBalance = startBalance - amount;
+    // Spend monthly plan credits first, then bonus/top-up credits
+    const spendFromPlan = Math.min(resolved.planCredits, amount);
+    const spendFromBonus = amount - spendFromPlan;
+    const nextPlan = resolved.planCredits - spendFromPlan;
+    const nextBonus = resolved.bonusCredits - spendFromBonus;
+    const nextBalance = nextPlan + nextBonus;
+
     if (existing) {
       this.users.set(input.uid, {
         ...existing,
         creditBalance: nextBalance,
+        monthlyCreditAllowance: input.defaultAllowance,
+        planCreditBalance: nextPlan,
+        bonusCreditBalance: nextBonus,
         creditMonthKey: input.monthKey,
         updatedAt: input.nowIso
       });
@@ -316,6 +394,11 @@ export class MemoryStorageRepository implements StorageRepository {
       delta: -amount,
       reason: input.reason,
       balanceAfter: nextBalance,
+      ...(input.estimatedCostUsd !== undefined
+        ? { estimatedCostUsd: input.estimatedCostUsd }
+        : {}),
+      ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+      ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
       ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
       createdAt: input.nowIso
     };
@@ -323,29 +406,43 @@ export class MemoryStorageRepository implements StorageRepository {
 
     return {
       allowed: true,
-      balanceBefore: startBalance,
+      balanceBefore: resolved.balance,
       balanceAfter: nextBalance,
+      planCreditsAfter: nextPlan,
+      bonusCreditsAfter: nextBonus,
       required: amount,
       ledgerEntry: { ...ledgerEntry }
     };
   }
 
-  async refundCreditsTx(
-    input: CreditRefundInput
-  ): Promise<{ balanceAfter: number; ledgerEntry: CreditLedgerEntry }> {
+  async refundCreditsTx(input: CreditRefundInput): Promise<{
+    balanceAfter: number;
+    planCreditsAfter: number;
+    bonusCreditsAfter: number;
+    ledgerEntry: CreditLedgerEntry;
+  }> {
     const amount = Math.max(0, Math.floor(input.amount));
     const existing = this.users.get(input.uid);
-    const { balance: startBalance } = this.resolveStartingCreditBalance(
+    const resolved = this.resolveCreditState(
       existing,
       input.monthKey,
       input.defaultAllowance
     );
 
-    const nextBalance = startBalance + amount;
+    const planRoom = Math.max(0, input.defaultAllowance - resolved.planCredits);
+    const restorePlan = Math.min(planRoom, amount);
+    const restoreBonus = amount - restorePlan;
+    const nextPlan = resolved.planCredits + restorePlan;
+    const nextBonus = resolved.bonusCredits + restoreBonus;
+    const nextBalance = nextPlan + nextBonus;
+
     if (existing) {
       this.users.set(input.uid, {
         ...existing,
         creditBalance: nextBalance,
+        monthlyCreditAllowance: input.defaultAllowance,
+        planCreditBalance: nextPlan,
+        bonusCreditBalance: nextBonus,
         creditMonthKey: input.monthKey,
         updatedAt: input.nowIso
       });
@@ -357,6 +454,11 @@ export class MemoryStorageRepository implements StorageRepository {
       delta: amount,
       reason: input.reason,
       balanceAfter: nextBalance,
+      ...(input.estimatedCostUsd !== undefined
+        ? { estimatedCostUsd: input.estimatedCostUsd }
+        : {}),
+      ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+      ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
       ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
       createdAt: input.nowIso
     };
@@ -364,6 +466,8 @@ export class MemoryStorageRepository implements StorageRepository {
 
     return {
       balanceAfter: nextBalance,
+      planCreditsAfter: nextPlan,
+      bonusCreditsAfter: nextBonus,
       ledgerEntry: { ...ledgerEntry }
     };
   }
@@ -371,36 +475,50 @@ export class MemoryStorageRepository implements StorageRepository {
   async adjustCreditsTx(input: CreditAdjustInput): Promise<CreditAdjustResult> {
     const amount = Math.max(0, Math.floor(input.amount));
     const existing = this.users.get(input.uid);
-    const { balance: startBalance } = this.resolveStartingCreditBalance(
+    const resolved = this.resolveCreditState(
       existing,
       input.monthKey,
       input.defaultAllowance
     );
 
-    let nextBalance = startBalance;
+    let nextPlan = resolved.planCredits;
+    let nextBonus = resolved.bonusCredits;
+
     if (input.mode === 'add') {
-      nextBalance = startBalance + amount;
+      nextBonus = resolved.bonusCredits + amount;
     } else if (input.mode === 'subtract') {
-      if (amount > startBalance) {
+      if (amount > resolved.balance) {
         return {
           allowed: false,
-          balanceBefore: startBalance,
-          balanceAfter: startBalance,
+          balanceBefore: resolved.balance,
+          balanceAfter: resolved.balance,
+          planCreditsAfter: resolved.planCredits,
+          bonusCreditsAfter: resolved.bonusCredits,
           delta: 0
         };
       }
-      nextBalance = startBalance - amount;
+      const fromBonus = Math.min(resolved.bonusCredits, amount);
+      const fromPlan = amount - fromBonus;
+      nextBonus = resolved.bonusCredits - fromBonus;
+      nextPlan = resolved.planCredits - fromPlan;
     } else if (input.mode === 'set') {
-      nextBalance = amount;
+      nextPlan = Math.min(amount, input.defaultAllowance);
+      nextBonus = Math.max(0, amount - nextPlan);
     } else if (input.mode === 'reset') {
-      nextBalance = input.defaultAllowance;
+      nextPlan = input.defaultAllowance;
+      nextBonus = 0;
     }
 
-    const delta = nextBalance - startBalance;
+    const nextBalance = nextPlan + nextBonus;
+    const delta = nextBalance - resolved.balance;
+
     if (existing) {
       this.users.set(input.uid, {
         ...existing,
         creditBalance: nextBalance,
+        monthlyCreditAllowance: input.defaultAllowance,
+        planCreditBalance: nextPlan,
+        bonusCreditBalance: nextBonus,
         creditMonthKey: input.monthKey,
         updatedAt: input.nowIso
       });
@@ -419,11 +537,34 @@ export class MemoryStorageRepository implements StorageRepository {
 
     return {
       allowed: true,
-      balanceBefore: startBalance,
+      balanceBefore: resolved.balance,
       balanceAfter: nextBalance,
+      planCreditsAfter: nextPlan,
+      bonusCreditsAfter: nextBonus,
       delta,
       ledgerEntry: { ...ledgerEntry }
     };
+  }
+
+  async recordCreditTelemetry(
+    input: CreditTelemetryRecordInput
+  ): Promise<CreditLedgerEntry> {
+    const entry: CreditLedgerEntry = {
+      id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      uid: input.uid,
+      delta: 0,
+      reason: input.reason,
+      balanceAfter: input.balanceAfter,
+      ...(input.estimatedCostUsd !== undefined
+        ? { estimatedCostUsd: input.estimatedCostUsd }
+        : {}),
+      ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+      ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
+      ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
+      createdAt: input.nowIso
+    };
+    this.creditLedger.unshift(entry);
+    return { ...entry };
   }
 
   async listCreditLedger(uid: string, limit = 50): Promise<CreditLedgerEntry[]> {

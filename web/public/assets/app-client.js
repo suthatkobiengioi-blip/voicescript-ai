@@ -209,9 +209,15 @@
     text: 1,
     image: 2,
     audio: 2,
+    audioExtended: 3,
     video_script: 5,
-    video_voiceover: 3,
-    tts_pro: 1
+    video_voiceover: 5,
+    tts_pro: 1,
+    text_script: 1,
+    image_script: 2,
+    audio_script: 2,
+    tts_studio: 1,
+    dubbed_video: 5
   };
 
   const state = {
@@ -926,30 +932,46 @@
     return bal === 1 ? '1 credit' : `${bal} credits`;
   }
 
+  function computeAudioDisplayCost() {
+    const costs = getCreditCosts();
+    const base = costs.audio_script ?? costs.audio ?? 2;
+    const extended = costs.audioExtended ?? 3;
+    if (!state.audioFile) {
+      return `${base}–${extended}`;
+    }
+    const isExtended =
+      state.audioDurationSeconds > 120 ||
+      state.audioFile.size > 5 * 1024 * 1024;
+    return isExtended ? extended : base;
+  }
+
   function updateCreditCostButtons() {
     const costs = getCreditCosts();
     const unlimited = isUnlimitedCredits();
     const isEn = state.lang === 'en';
-    const costTag = (n) =>
-      unlimited ? '' : ` (${n} ${n === 1 ? 'credit' : 'credits'})`;
+    const costTag = (n) => {
+      if (unlimited) return '';
+      if (typeof n === 'string') return ` (-${n} credits)`;
+      return ` (-${n} ${n === 1 ? 'credit' : 'credits'})`;
+    };
 
     const audioBtn = $('audio-generate-btn');
     if (audioBtn) {
       audioBtn.textContent =
         (isEn ? 'Generate Script from Audio' : 'Tạo kịch bản từ âm thanh') +
-        costTag(costs.audio ?? 2);
+        costTag(computeAudioDisplayCost());
     }
     const textBtn = $('text-generate-btn');
     if (textBtn) {
       textBtn.textContent =
         (isEn ? 'Generate Script from Text' : 'Tạo kịch bản từ văn bản') +
-        costTag(costs.text ?? 1);
+        costTag(costs.text_script ?? costs.text ?? 1);
     }
     const imgBtn = $('image-generate-btn');
     if (imgBtn) {
       imgBtn.textContent =
         (isEn ? 'Scan Image & Generate Script' : 'Đọc ảnh & Tạo kịch bản') +
-        costTag(costs.image ?? 2);
+        costTag(costs.image_script ?? costs.image ?? 2);
     }
     const vidBtn = $('video-generate-btn');
     if (vidBtn) {
@@ -957,7 +979,7 @@
         (isEn ? 'Analyze Video & Generate Script' : 'Phân tích Video & Tạo kịch bản') +
         costTag(costs.video_script ?? 5);
     }
-    const dubTag = costTag(costs.video_voiceover ?? 3);
+    const dubTag = costTag(costs.dubbed_video ?? costs.video_voiceover ?? 5);
     const resCreateBtn = $('res-create-video-btn');
     if (resCreateBtn) {
       resCreateBtn.textContent = (isEn ? 'Create Video' : 'Tạo Video') + dubTag;
@@ -1008,9 +1030,10 @@
     const allow = Math.max(
       1,
       Number(
-        state.credits?.monthlyAllowance ??
+        state.credits?.monthlyCreditAllowance ??
+          state.credits?.monthlyAllowance ??
           state.quota?.creditMonthlyAllowance ??
-          (plan === 'pro' ? 150 : 10)
+          (plan === 'pro' ? 250 : 15)
       )
     );
 
@@ -1139,6 +1162,7 @@
       setVisible(previewCard, false);
       $('audio-input-preview').removeAttribute('src');
       genBtn.disabled = true;
+      updateCreditCostButtons();
       return;
     }
 
@@ -1150,6 +1174,7 @@
     $('audio-input-preview').src = url;
     setVisible(previewCard, true);
     genBtn.disabled = false;
+    updateCreditCostButtons();
   }
 
   async function probeMediaElementDuration(file, tagName) {
@@ -1539,6 +1564,9 @@
     } catch (err) {
       finishProgress(false);
       if (state.authStep === 'authenticated') {
+        if (err.status === 402 || err.code === 'INSUFFICIENT_CREDITS') {
+          void loadCreditLedger();
+        }
         showGlobalError(err.message || t().networkError);
       }
     }
@@ -2079,21 +2107,32 @@
   function formatLedgerReason(reason) {
     const isEn = state.lang === 'en';
     const map = {
+      // Standardized Credit Wallet v2 reason codes
+      text_script: isEn ? 'Text → Script' : 'Văn bản → Kịch bản',
+      image_script: isEn ? 'Image → Script (OCR)' : 'Hình ảnh → Kịch bản',
+      audio_script: isEn ? 'Audio → Script' : 'Ghi âm → Kịch bản',
+      video_script: isEn ? 'Video → Script' : 'Video → Kịch bản',
+      tts_studio: isEn ? 'New Studio AI Voice' : 'Giọng đọc AI Studio (mới)',
+      dubbed_video: isEn ? 'Dubbed AI Voiceover MP4' : 'Tạo Video lồng tiếng AI',
+      admin_adjust: isEn ? 'Admin credit adjustment' : 'Quản trị viên điều chỉnh Credit',
+      monthly_reset: isEn ? 'Monthly credit allowance' : 'Cấp Credit định kỳ hàng tháng',
+      refund_ai_error: isEn ? 'Auto-refund (AI/Render error)' : 'Hoàn Credit tự động (lỗi AI)',
+      // Legacy v1 aliases for older Firestore records
       monthly_grant: isEn ? 'Monthly credit grant' : 'Cấp Credit định kỳ hàng tháng',
-      'charge:text': isEn ? 'Text script generation' : 'Tạo kịch bản từ Văn bản',
-      'charge:image': isEn ? 'Image OCR script generation' : 'Tạo kịch bản từ Hình ảnh',
-      'charge:audio': isEn ? 'Audio script generation' : 'Tạo kịch bản từ Ghi âm',
-      'charge:video_script': isEn ? 'Video script generation' : 'Tạo kịch bản từ Video',
-      'charge:video_voiceover': isEn ? 'AI voiceover video render' : 'Tạo Video lồng tiếng AI',
-      'charge:tts_pro': isEn ? 'Pro AI voice synthesis' : 'Giọng đọc AI Pro (tạo mới)',
+      'charge:text': isEn ? 'Text → Script' : 'Văn bản → Kịch bản',
+      'charge:image': isEn ? 'Image → Script (OCR)' : 'Hình ảnh → Kịch bản',
+      'charge:audio': isEn ? 'Audio → Script' : 'Ghi âm → Kịch bản',
+      'charge:video_script': isEn ? 'Video → Script' : 'Video → Kịch bản',
+      'charge:video_voiceover': isEn ? 'Dubbed AI Voiceover MP4' : 'Tạo Video lồng tiếng AI',
+      'charge:tts_pro': isEn ? 'New Studio AI Voice' : 'Giọng đọc AI Studio (mới)',
       'refund:text': isEn ? 'Auto-refund (Text AI error)' : 'Hoàn Credit tự động (lỗi Văn bản)',
       'refund:image': isEn ? 'Auto-refund (Image AI error)' : 'Hoàn Credit tự động (lỗi Hình ảnh)',
       'refund:audio': isEn ? 'Auto-refund (Audio AI error)' : 'Hoàn Credit tự động (lỗi Ghi âm)',
       'refund:video_script': isEn ? 'Auto-refund (Video AI error)' : 'Hoàn Credit tự động (lỗi Video)',
       'refund:video_voiceover': isEn ? 'Auto-refund (Voiceover error)' : 'Hoàn Credit tự động (lỗi Tạo Video)',
-      'refund:tts_pro': isEn ? 'Auto-refund (TTS error)' : 'Hoàn Credit tự động (lỗi TTS Pro)',
+      'refund:tts_pro': isEn ? 'Auto-refund (TTS error)' : 'Hoàn Credit tự động (lỗi TTS)',
       admin_add: isEn ? 'Admin credit top-up' : 'Quản trị viên cộng Credit',
-      admin_subtract: isEn ? 'Admin credit adjustment' : 'Quản trị viên trừ Credit',
+      admin_subtract: isEn ? 'Admin credit deduction' : 'Quản trị viên trừ Credit',
       admin_set: isEn ? 'Admin set balance' : 'Quản trị viên đặt số dư Credit',
       admin_reset: isEn ? 'Admin reset balance' : 'Quản trị viên đặt lại số dư Credit'
     };
@@ -2114,8 +2153,8 @@
       empty.className = 'ledger-empty';
       empty.textContent = isUnlimitedCredits()
         ? state.lang === 'en'
-          ? 'UNLIMITED account — exempt from credit deductions.'
-          : 'Tài khoản UNLIMITED — miễn trừ trừ credit cho mọi thao tác.'
+          ? 'UNLIMITED account — exempt from credit deductions (usage telemetry logs appear here).'
+          : 'Tài khoản UNLIMITED — miễn trừ trừ credit (lịch sử telemetry sử dụng sẽ hiển thị tại đây).'
         : state.lang === 'en'
           ? 'No credit transactions recorded yet.'
           : 'Chưa có giao dịch credit nào.';
@@ -2136,18 +2175,27 @@
       const metaEl = document.createElement('div');
       metaEl.className = 'ledger-meta';
       const dateTxt = `${formatLocalDdMmYyyy(entry.createdAt)} ${formatLocalTime(entry.createdAt)}`;
+      const isUnlimitedBal = Number(entry.balanceAfter) >= 999999;
+      const balStr = isUnlimitedBal ? '∞' : String(entry.balanceAfter ?? 0);
       const balLabel =
-        state.lang === 'en'
-          ? `Balance after: ${entry.balanceAfter}`
-          : `Số dư sau GD: ${entry.balanceAfter}`;
+        state.lang === 'en' ? `Balance: ${balStr}` : `Số dư sau GD: ${balStr}`;
+      const costTxt =
+        typeof entry.estimatedCostUsd === 'number' && entry.estimatedCostUsd > 0 && Number(entry.delta || 0) === 0
+          ? ` • ~$${entry.estimatedCostUsd.toFixed(4)}`
+          : '';
       const noteTxt = entry.metadata?.note ? ` • ${entry.metadata.note}` : '';
-      metaEl.textContent = `${dateTxt} • ${balLabel}${noteTxt}`;
+      metaEl.textContent = `${dateTxt} • ${balLabel}${costTxt}${noteTxt}`;
       main.append(reasonEl, metaEl);
 
       const deltaVal = Number(entry.delta || 0);
       const deltaEl = document.createElement('span');
-      deltaEl.className = `ledger-delta ${deltaVal >= 0 ? 'is-plus' : 'is-minus'}`;
-      deltaEl.textContent = deltaVal >= 0 ? `+${deltaVal}` : String(deltaVal);
+      if (deltaVal === 0) {
+        deltaEl.className = 'ledger-delta';
+        deltaEl.textContent = '0 cr';
+      } else {
+        deltaEl.className = `ledger-delta ${deltaVal > 0 ? 'is-plus' : 'is-minus'}`;
+        deltaEl.textContent = deltaVal > 0 ? `+${deltaVal}` : String(deltaVal);
+      }
 
       row.append(main, deltaEl);
       list.appendChild(row);
@@ -2201,10 +2249,12 @@
       state.credits?.balance ?? state.quota?.creditBalance ?? state.user?.creditBalance ?? 0
     );
     const allow = Number(
-      state.credits?.monthlyAllowance ??
+      state.credits?.monthlyCreditAllowance ??
+        state.credits?.monthlyAllowance ??
         state.quota?.creditMonthlyAllowance ??
-        (plan === 'pro' ? 150 : 10)
+        (plan === 'pro' ? 250 : 15)
     );
+    const bonus = Number(state.credits?.bonusCredits ?? 0);
     const creditPill = $('settings-credit-balance-pill');
     if (creditPill) {
       creditPill.textContent = formatCreditBadgeText();
@@ -2214,13 +2264,19 @@
     }
     const creditSub = $('settings-credit-sub');
     if (creditSub) {
+      const bonusPart =
+        bonus > 0
+          ? state.lang === 'en'
+            ? ` (includes ${bonus} bonus)`
+            : ` (gồm ${bonus} credit nạp thêm)`
+          : '';
       creditSub.textContent = unlimited
         ? state.lang === 'en'
           ? 'Exempt from credit deductions (Admin / Unlimited)'
           : 'Miễn trừ trừ credit (Tài khoản Unlimited / Admin)'
         : state.lang === 'en'
-          ? `Monthly allowance: ${allow} credits • Period: ${state.credits?.monthKey || '—'}`
-          : `Hạn mức mặc định: ${allow} credits/tháng • Kỳ: ${state.credits?.monthKey || '—'}`;
+          ? `Monthly allowance: ${allow} credits${bonusPart} • Period: ${state.credits?.monthKey || '—'}`
+          : `Hạn mức mặc định: ${allow} credits/tháng${bonusPart} • Kỳ: ${state.credits?.monthKey || '—'}`;
     }
     renderCreditLedger();
 

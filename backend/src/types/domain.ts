@@ -37,6 +37,9 @@ export interface UserAccount {
   plan: PlanTier;
   disabled?: boolean;
   creditBalance?: number;
+  monthlyCreditAllowance?: number;
+  planCreditBalance?: number;
+  bonusCreditBalance?: number;
   creditMonthKey?: string;
   emailVerified?: boolean;
   authProvider?: 'email' | 'google' | 'apple' | 'local';
@@ -54,22 +57,34 @@ export interface CreditLedgerEntry {
   delta: number;
   reason: string;
   balanceAfter: number;
+  estimatedCostUsd?: number;
+  durationMs?: number;
+  inputBytes?: number;
   metadata?: Record<string, unknown>;
   createdAt: string;
 }
 
 export interface CreditSnapshot {
   balance: number;
+  planCredits: number;
+  bonusCredits: number;
   monthlyAllowance: number;
+  monthlyCreditAllowance: number;
   monthKey: string;
   isUnlimited: boolean;
   costs: {
     text: number;
     image: number;
     audio: number;
+    audioExtended: number;
     video_script: number;
     video_voiceover: number;
     tts_pro: number;
+    text_script: number;
+    image_script: number;
+    audio_script: number;
+    tts_studio: number;
+    dubbed_video: number;
   };
 }
 
