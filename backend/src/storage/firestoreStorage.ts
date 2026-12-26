@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Firestore } from '@google-cloud/firestore';
+import { roundUsd } from '../config/creditPolicy';
 import {
   AdminAuditLogRecord,
   CreditLedgerEntry,
@@ -125,6 +126,39 @@ export class FirestoreStorageRepository implements StorageRepository {
       { merge: true }
     );
     return updated;
+  }
+
+  async updateUserCostBudget(
+    uid: string,
+    params: {
+      monthKey: string;
+      periodCostCapUsd?: number | null;
+      resetPeriodSpend?: boolean;
+      nowIso: string;
+    }
+  ): Promise<UserAccount | null> {
+    const ref = this.userDoc(uid);
+    const snap = await ref.get();
+    if (!snap.exists) return null;
+    const current = snap.data() as UserAccount;
+    const patch: Record<string, unknown> = {
+      creditMonthKey: current.creditMonthKey || params.monthKey,
+      updatedAt: params.nowIso
+    };
+    if (params.periodCostCapUsd !== undefined) {
+      patch.periodCostCapUsd =
+        params.periodCostCapUsd === null
+          ? null
+          : roundUsd(params.periodCostCapUsd);
+    }
+    if (params.resetPeriodSpend) {
+      patch.periodSpendUsd = 0;
+    }
+    await ref.set(patch, { merge: true });
+    return {
+      ...current,
+      ...(patch as Partial<UserAccount>)
+    };
   }
 
   async isUserDeleted(uid: string): Promise<boolean> {
@@ -354,26 +388,62 @@ export class FirestoreStorageRepository implements StorageRepository {
     return this.db.collection('credit_ledger');
   }
 
+  private resolveEffectiveCostCap(
+    user: UserAccount | undefined,
+    defaultPeriodCostCapUsd?: number | null
+  ): number | null {
+    if (
+      defaultPeriodCostCapUsd === null ||
+      defaultPeriodCostCapUsd === undefined
+    ) {
+      return null;
+    }
+    if (
+      typeof user?.periodCostCapUsd === 'number' &&
+      Number.isFinite(user.periodCostCapUsd) &&
+      user.periodCostCapUsd >= 0
+    ) {
+      return roundUsd(user.periodCostCapUsd);
+    }
+    return roundUsd(defaultPeriodCostCapUsd);
+  }
+
   private resolveCreditState(
     user: UserAccount | undefined,
     monthKey: string,
-    defaultAllowance: number
+    defaultAllowance: number,
+    defaultPeriodCostCapUsd?: number | null
   ): {
     balance: number;
     planCredits: number;
     bonusCredits: number;
+    periodSpendUsd: number;
+    periodCostCapUsd: number | null;
     needsPersist: boolean;
     resetDelta: number;
   } {
+    const periodCostCapUsd = this.resolveEffectiveCostCap(
+      user,
+      defaultPeriodCostCapUsd
+    );
+
     if (
       !user ||
       typeof user.creditBalance !== 'number' ||
       !Number.isFinite(user.creditBalance)
     ) {
+      const sameMonthSpend =
+        user?.creditMonthKey === monthKey &&
+        typeof user.periodSpendUsd === 'number' &&
+        Number.isFinite(user.periodSpendUsd)
+          ? roundUsd(user.periodSpendUsd)
+          : 0;
       return {
         balance: defaultAllowance,
         planCredits: defaultAllowance,
         bonusCredits: 0,
+        periodSpendUsd: sameMonthSpend,
+        periodCostCapUsd,
         needsPersist: true,
         resetDelta: defaultAllowance
       };
@@ -384,7 +454,10 @@ export class FirestoreStorageRepository implements StorageRepository {
       typeof user.bonusCreditBalance === 'number' &&
       Number.isFinite(user.bonusCreditBalance)
         ? Math.max(0, Math.floor(user.bonusCreditBalance))
-        : Math.max(0, currentTotal - (user.monthlyCreditAllowance ?? defaultAllowance));
+        : Math.max(
+            0,
+            currentTotal - (user.monthlyCreditAllowance ?? defaultAllowance)
+          );
     const currentPlan =
       typeof user.planCreditBalance === 'number' &&
       Number.isFinite(user.planCreditBalance)
@@ -398,20 +471,33 @@ export class FirestoreStorageRepository implements StorageRepository {
         balance: nextTotal,
         planCredits: nextPlan,
         bonusCredits: currentBonus,
+        periodSpendUsd: 0,
+        periodCostCapUsd,
         needsPersist: true,
         resetDelta: nextTotal - currentTotal
       };
     }
 
-    const needsAllowanceMigration =
+    const currentSpendUsd =
+      typeof user.periodSpendUsd === 'number' &&
+      Number.isFinite(user.periodSpendUsd)
+        ? roundUsd(user.periodSpendUsd)
+        : 0;
+
+    const needsMigration =
       typeof user.monthlyCreditAllowance !== 'number' ||
-      user.monthlyCreditAllowance !== defaultAllowance;
+      user.monthlyCreditAllowance !== defaultAllowance ||
+      typeof user.periodSpendUsd !== 'number' ||
+      (periodCostCapUsd !== null &&
+        (user.periodCostCapUsd === undefined || user.periodCostCapUsd === null));
 
     return {
       balance: currentPlan + currentBonus,
       planCredits: currentPlan,
       bonusCredits: currentBonus,
-      needsPersist: needsAllowanceMigration,
+      periodSpendUsd: currentSpendUsd,
+      periodCostCapUsd,
+      needsPersist: needsMigration,
       resetDelta: 0
     };
   }
@@ -420,12 +506,15 @@ export class FirestoreStorageRepository implements StorageRepository {
     uid: string,
     monthKey: string,
     defaultAllowance: number,
-    nowIso: string
+    nowIso: string,
+    defaultPeriodCostCapUsd?: number | null
   ): Promise<{
     balance: number;
     planCredits: number;
     bonusCredits: number;
     monthlyCreditAllowance: number;
+    periodSpendUsd: number;
+    periodCostCapUsd: number | null;
     monthKey: string;
   }> {
     const ref = this.userDoc(uid);
@@ -435,7 +524,8 @@ export class FirestoreStorageRepository implements StorageRepository {
       const resolved = this.resolveCreditState(
         user,
         monthKey,
-        defaultAllowance
+        defaultAllowance,
+        defaultPeriodCostCapUsd
       );
 
       if (snap.exists && resolved.needsPersist) {
@@ -446,6 +536,8 @@ export class FirestoreStorageRepository implements StorageRepository {
             monthlyCreditAllowance: defaultAllowance,
             planCreditBalance: resolved.planCredits,
             bonusCreditBalance: resolved.bonusCredits,
+            periodSpendUsd: resolved.periodSpendUsd,
+            periodCostCapUsd: resolved.periodCostCapUsd,
             creditMonthKey: monthKey,
             updatedAt: nowIso
           },
@@ -470,6 +562,8 @@ export class FirestoreStorageRepository implements StorageRepository {
         planCredits: resolved.planCredits,
         bonusCredits: resolved.bonusCredits,
         monthlyCreditAllowance: defaultAllowance,
+        periodSpendUsd: resolved.periodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         monthKey
       };
     });
@@ -477,6 +571,7 @@ export class FirestoreStorageRepository implements StorageRepository {
 
   async chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult> {
     const amount = Math.max(0, Math.floor(input.amount));
+    const taskCostUsd = roundUsd(input.estimatedCostUsd ?? 0);
     const userRef = this.userDoc(input.uid);
 
     return this.db.runTransaction(async (tx) => {
@@ -485,7 +580,8 @@ export class FirestoreStorageRepository implements StorageRepository {
       const resolved = this.resolveCreditState(
         user,
         input.monthKey,
-        input.defaultAllowance
+        input.defaultAllowance,
+        input.defaultPeriodCostCapUsd
       );
 
       if (snap.exists && resolved.needsPersist && resolved.resetDelta !== 0) {
@@ -504,6 +600,7 @@ export class FirestoreStorageRepository implements StorageRepository {
         tx.set(this.creditLedgerCol().doc(grantEntry.id), grantEntry);
       }
 
+      // Gate 1: Credit Wallet balance check
       if (resolved.balance < amount) {
         if (snap.exists && resolved.needsPersist) {
           tx.set(
@@ -513,6 +610,8 @@ export class FirestoreStorageRepository implements StorageRepository {
               monthlyCreditAllowance: input.defaultAllowance,
               planCreditBalance: resolved.planCredits,
               bonusCreditBalance: resolved.bonusCredits,
+              periodSpendUsd: resolved.periodSpendUsd,
+              periodCostCapUsd: resolved.periodCostCapUsd,
               creditMonthKey: input.monthKey,
               updatedAt: input.nowIso
             },
@@ -521,10 +620,51 @@ export class FirestoreStorageRepository implements StorageRepository {
         }
         return {
           allowed: false,
+          blockReason: 'INSUFFICIENT_CREDITS',
           balanceBefore: resolved.balance,
           balanceAfter: resolved.balance,
           planCreditsAfter: resolved.planCredits,
           bonusCreditsAfter: resolved.bonusCredits,
+          periodSpendUsdBefore: resolved.periodSpendUsd,
+          periodSpendUsdAfter: resolved.periodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
+          required: amount
+        };
+      }
+
+      // Gate 2: PRO cycle Hard Cost Cap check (periodSpendUsd + taskCostUsd <= periodCostCapUsd)
+      if (
+        input.enforceCostCap &&
+        resolved.periodCostCapUsd !== null &&
+        roundUsd(resolved.periodSpendUsd + taskCostUsd) >
+          resolved.periodCostCapUsd + 1e-9
+      ) {
+        if (snap.exists && resolved.needsPersist) {
+          tx.set(
+            userRef,
+            {
+              creditBalance: resolved.balance,
+              monthlyCreditAllowance: input.defaultAllowance,
+              planCreditBalance: resolved.planCredits,
+              bonusCreditBalance: resolved.bonusCredits,
+              periodSpendUsd: resolved.periodSpendUsd,
+              periodCostCapUsd: resolved.periodCostCapUsd,
+              creditMonthKey: input.monthKey,
+              updatedAt: input.nowIso
+            },
+            { merge: true }
+          );
+        }
+        return {
+          allowed: false,
+          blockReason: 'COST_CAP_EXCEEDED',
+          balanceBefore: resolved.balance,
+          balanceAfter: resolved.balance,
+          planCreditsAfter: resolved.planCredits,
+          bonusCreditsAfter: resolved.bonusCredits,
+          periodSpendUsdBefore: resolved.periodSpendUsd,
+          periodSpendUsdAfter: resolved.periodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
           required: amount
         };
       }
@@ -534,6 +674,7 @@ export class FirestoreStorageRepository implements StorageRepository {
       const nextPlan = resolved.planCredits - spendFromPlan;
       const nextBonus = resolved.bonusCredits - spendFromBonus;
       const nextBalance = nextPlan + nextBonus;
+      const nextPeriodSpendUsd = roundUsd(resolved.periodSpendUsd + taskCostUsd);
 
       tx.set(
         userRef,
@@ -542,6 +683,8 @@ export class FirestoreStorageRepository implements StorageRepository {
           monthlyCreditAllowance: input.defaultAllowance,
           planCreditBalance: nextPlan,
           bonusCreditBalance: nextBonus,
+          periodSpendUsd: nextPeriodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
           creditMonthKey: input.monthKey,
           updatedAt: input.nowIso
         },
@@ -555,7 +698,7 @@ export class FirestoreStorageRepository implements StorageRepository {
         reason: input.reason,
         balanceAfter: nextBalance,
         ...(input.estimatedCostUsd !== undefined
-          ? { estimatedCostUsd: input.estimatedCostUsd }
+          ? { estimatedCostUsd: taskCostUsd }
           : {}),
         ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
         ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
@@ -570,6 +713,9 @@ export class FirestoreStorageRepository implements StorageRepository {
         balanceAfter: nextBalance,
         planCreditsAfter: nextPlan,
         bonusCreditsAfter: nextBonus,
+        periodSpendUsdBefore: resolved.periodSpendUsd,
+        periodSpendUsdAfter: nextPeriodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         required: amount,
         ledgerEntry
       };
@@ -580,9 +726,12 @@ export class FirestoreStorageRepository implements StorageRepository {
     balanceAfter: number;
     planCreditsAfter: number;
     bonusCreditsAfter: number;
+    periodSpendUsdAfter: number;
+    periodCostCapUsd: number | null;
     ledgerEntry: CreditLedgerEntry;
   }> {
     const amount = Math.max(0, Math.floor(input.amount));
+    const refundCostUsd = roundUsd(input.estimatedCostUsd ?? 0);
     const userRef = this.userDoc(input.uid);
 
     return this.db.runTransaction(async (tx) => {
@@ -591,7 +740,8 @@ export class FirestoreStorageRepository implements StorageRepository {
       const resolved = this.resolveCreditState(
         user,
         input.monthKey,
-        input.defaultAllowance
+        input.defaultAllowance,
+        input.defaultPeriodCostCapUsd
       );
 
       const planRoom = Math.max(0, input.defaultAllowance - resolved.planCredits);
@@ -600,6 +750,9 @@ export class FirestoreStorageRepository implements StorageRepository {
       const nextPlan = resolved.planCredits + restorePlan;
       const nextBonus = resolved.bonusCredits + restoreBonus;
       const nextBalance = nextPlan + nextBonus;
+      const nextPeriodSpendUsd = roundUsd(
+        Math.max(0, resolved.periodSpendUsd - refundCostUsd)
+      );
 
       tx.set(
         userRef,
@@ -608,6 +761,8 @@ export class FirestoreStorageRepository implements StorageRepository {
           monthlyCreditAllowance: input.defaultAllowance,
           planCreditBalance: nextPlan,
           bonusCreditBalance: nextBonus,
+          periodSpendUsd: nextPeriodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
           creditMonthKey: input.monthKey,
           updatedAt: input.nowIso
         },
@@ -620,9 +775,7 @@ export class FirestoreStorageRepository implements StorageRepository {
         delta: amount,
         reason: input.reason,
         balanceAfter: nextBalance,
-        ...(input.estimatedCostUsd !== undefined
-          ? { estimatedCostUsd: input.estimatedCostUsd }
-          : {}),
+        ...(refundCostUsd > 0 ? { estimatedCostUsd: -refundCostUsd } : {}),
         ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
         ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
         ...(input.metadata ? { metadata: input.metadata } : {}),
@@ -634,6 +787,8 @@ export class FirestoreStorageRepository implements StorageRepository {
         balanceAfter: nextBalance,
         planCreditsAfter: nextPlan,
         bonusCreditsAfter: nextBonus,
+        periodSpendUsdAfter: nextPeriodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         ledgerEntry
       };
     });
@@ -649,7 +804,8 @@ export class FirestoreStorageRepository implements StorageRepository {
       const resolved = this.resolveCreditState(
         user,
         input.monthKey,
-        input.defaultAllowance
+        input.defaultAllowance,
+        input.defaultPeriodCostCapUsd
       );
 
       let nextPlan = resolved.planCredits;
@@ -665,6 +821,8 @@ export class FirestoreStorageRepository implements StorageRepository {
             balanceAfter: resolved.balance,
             planCreditsAfter: resolved.planCredits,
             bonusCreditsAfter: resolved.bonusCredits,
+            periodSpendUsd: resolved.periodSpendUsd,
+            periodCostCapUsd: resolved.periodCostCapUsd,
             delta: 0
           };
         }
@@ -690,6 +848,8 @@ export class FirestoreStorageRepository implements StorageRepository {
           monthlyCreditAllowance: input.defaultAllowance,
           planCreditBalance: nextPlan,
           bonusCreditBalance: nextBonus,
+          periodSpendUsd: resolved.periodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
           creditMonthKey: input.monthKey,
           updatedAt: input.nowIso
         },
@@ -713,6 +873,8 @@ export class FirestoreStorageRepository implements StorageRepository {
         balanceAfter: nextBalance,
         planCreditsAfter: nextPlan,
         bonusCreditsAfter: nextBonus,
+        periodSpendUsd: resolved.periodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         delta,
         ledgerEntry
       };
@@ -721,23 +883,61 @@ export class FirestoreStorageRepository implements StorageRepository {
 
   async recordCreditTelemetry(
     input: CreditTelemetryRecordInput
-  ): Promise<CreditLedgerEntry> {
-    const entry: CreditLedgerEntry = {
-      id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-      uid: input.uid,
-      delta: 0,
-      reason: input.reason,
-      balanceAfter: input.balanceAfter,
-      ...(input.estimatedCostUsd !== undefined
-        ? { estimatedCostUsd: input.estimatedCostUsd }
-        : {}),
-      ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
-      ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
-      ...(input.metadata ? { metadata: input.metadata } : {}),
-      createdAt: input.nowIso
-    };
-    await this.creditLedgerCol().doc(entry.id).set(entry);
-    return entry;
+  ): Promise<{
+    ledgerEntry: CreditLedgerEntry;
+    periodSpendUsdAfter: number;
+  }> {
+    const taskCostUsd = roundUsd(input.estimatedCostUsd ?? 0);
+    const userRef = this.userDoc(input.uid);
+
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const user = snap.exists ? (snap.data() as UserAccount) : undefined;
+      const prevSpend =
+        user &&
+        user.creditMonthKey === input.monthKey &&
+        typeof user.periodSpendUsd === 'number' &&
+        Number.isFinite(user.periodSpendUsd)
+          ? roundUsd(user.periodSpendUsd)
+          : 0;
+      const nextPeriodSpendUsd = roundUsd(prevSpend + taskCostUsd);
+
+      if (snap.exists) {
+        tx.set(
+          userRef,
+          {
+            creditMonthKey: input.monthKey,
+            periodSpendUsd: nextPeriodSpendUsd,
+            updatedAt: input.nowIso
+          },
+          { merge: true }
+        );
+      }
+
+      const entry: CreditLedgerEntry = {
+        id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        uid: input.uid,
+        delta: 0,
+        reason: input.reason,
+        balanceAfter: input.balanceAfter,
+        ...(input.estimatedCostUsd !== undefined
+          ? { estimatedCostUsd: taskCostUsd }
+          : {}),
+        ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+        ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
+        metadata: {
+          ...(input.metadata ?? {}),
+          periodSpendUsdAfter: nextPeriodSpendUsd
+        },
+        createdAt: input.nowIso
+      };
+      tx.set(this.creditLedgerCol().doc(entry.id), entry);
+
+      return {
+        ledgerEntry: entry,
+        periodSpendUsdAfter: nextPeriodSpendUsd
+      };
+    });
   }
 
   async listCreditLedger(uid: string, limit = 50): Promise<CreditLedgerEntry[]> {

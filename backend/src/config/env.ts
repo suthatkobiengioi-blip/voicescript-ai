@@ -1,4 +1,5 @@
 import { PlanPolicy, PlanTier } from '../types/domain';
+import { CostBudgetConfig, loadCostBudgetConfig } from './creditPolicy';
 
 export const DEFAULT_GCP_PROJECT_ID = 'project-06e7aa23-67ed-4e16-802';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
@@ -121,6 +122,7 @@ export interface AppConfig {
   termsOfUseUrl: string;
   revenueCatWebhookSecret: string;
   adminTestEmails: string[];
+  costBudget?: CostBudgetConfig;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -173,6 +175,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     termsOfUseUrl:
       env.TERMS_OF_USE_URL || 'https://voicescript-ai.example.com/terms',
     revenueCatWebhookSecret: env.REVENUECAT_WEBHOOK_SECRET || '',
-    adminTestEmails: parseAdminTestEmails(env.ADMIN_TEST_EMAILS)
+    adminTestEmails: parseAdminTestEmails(env.ADMIN_TEST_EMAILS),
+    costBudget: loadCostBudgetConfig(env)
   };
 }

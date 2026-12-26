@@ -752,13 +752,37 @@
      ======================================================================== */
 
   function extractErrorFromJson(data, status) {
-    const msg =
+    const code = data?.error?.code || 'API_ERROR';
+    const details = data?.error?.details || null;
+    let msg =
       state.lang === 'en' && data?.error?.messageEn
         ? data.error.messageEn
         : data?.error?.message || `HTTP ${status}`;
+
+    if (code === 'COST_CAP_EXCEEDED' && !data?.error?.message) {
+      const spent =
+        typeof details?.periodSpendUsd === 'number'
+          ? `$${details.periodSpendUsd.toFixed(2)}`
+          : '';
+      const cap =
+        typeof details?.periodCostCapUsd === 'number'
+          ? `$${details.periodCostCapUsd.toFixed(2)}`
+          : '';
+      const ratioTxt = spent && cap ? ` (${spent} / ${cap} USD)` : '';
+      msg =
+        state.lang === 'en'
+          ? `Your Pro account has reached the monthly safety cost cap${ratioTxt}. Your budget resets automatically next month.`
+          : `Tài khoản Pro của bạn đã đạt trần ngân sách an toàn của chu kỳ tháng này${ratioTxt}. Ngân sách sẽ tự động đặt lại vào đầu tháng sau.`;
+    }
+
+    if (status === 402 && state.authStep === 'authenticated') {
+      void loadCreditLedger();
+    }
+
     const err = new Error(msg);
     err.status = status;
-    err.code = data?.error?.code || 'API_ERROR';
+    err.code = code;
+    err.details = details;
     err.retryAfterSeconds = data?.error?.retryAfterSeconds;
     return err;
   }

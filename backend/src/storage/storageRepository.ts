@@ -31,16 +31,24 @@ export interface CreditChargeInput extends CreditTelemetryFields {
   reason: string;
   monthKey: string;
   defaultAllowance: number;
+  enforceCostCap?: boolean;
+  defaultPeriodCostCapUsd?: number | null;
   metadata?: Record<string, unknown>;
   nowIso: string;
 }
 
+export type CreditChargeBlockReason = 'INSUFFICIENT_CREDITS' | 'COST_CAP_EXCEEDED';
+
 export interface CreditChargeResult {
   allowed: boolean;
+  blockReason?: CreditChargeBlockReason;
   balanceBefore: number;
   balanceAfter: number;
   planCreditsAfter: number;
   bonusCreditsAfter: number;
+  periodSpendUsdBefore: number;
+  periodSpendUsdAfter: number;
+  periodCostCapUsd: number | null;
   required: number;
   ledgerEntry?: CreditLedgerEntry;
 }
@@ -51,6 +59,7 @@ export interface CreditRefundInput extends CreditTelemetryFields {
   reason: string;
   monthKey: string;
   defaultAllowance: number;
+  defaultPeriodCostCapUsd?: number | null;
   metadata?: Record<string, unknown>;
   nowIso: string;
 }
@@ -62,6 +71,7 @@ export interface CreditAdjustInput {
   reason: string;
   monthKey: string;
   defaultAllowance: number;
+  defaultPeriodCostCapUsd?: number | null;
   metadata?: Record<string, unknown>;
   nowIso: string;
 }
@@ -72,6 +82,8 @@ export interface CreditAdjustResult {
   balanceAfter: number;
   planCreditsAfter: number;
   bonusCreditsAfter: number;
+  periodSpendUsd: number;
+  periodCostCapUsd: number | null;
   delta: number;
   ledgerEntry?: CreditLedgerEntry;
 }
@@ -80,6 +92,7 @@ export interface CreditTelemetryRecordInput extends CreditTelemetryFields {
   uid: string;
   reason: string;
   balanceAfter: number;
+  monthKey: string;
   metadata?: Record<string, unknown>;
   nowIso: string;
 }
@@ -98,6 +111,15 @@ export interface StorageRepository {
   updateUserDisabled(
     uid: string,
     disabled: boolean
+  ): Promise<UserAccount | null>;
+  updateUserCostBudget(
+    uid: string,
+    params: {
+      monthKey: string;
+      periodCostCapUsd?: number | null;
+      resetPeriodSpend?: boolean;
+      nowIso: string;
+    }
   ): Promise<UserAccount | null>;
   isUserDeleted(uid: string): Promise<boolean>;
 
@@ -119,12 +141,15 @@ export interface StorageRepository {
     uid: string,
     monthKey: string,
     defaultAllowance: number,
-    nowIso: string
+    nowIso: string,
+    defaultPeriodCostCapUsd?: number | null
   ): Promise<{
     balance: number;
     planCredits: number;
     bonusCredits: number;
     monthlyCreditAllowance: number;
+    periodSpendUsd: number;
+    periodCostCapUsd: number | null;
     monthKey: string;
   }>;
   chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult>;
@@ -132,12 +157,17 @@ export interface StorageRepository {
     balanceAfter: number;
     planCreditsAfter: number;
     bonusCreditsAfter: number;
+    periodSpendUsdAfter: number;
+    periodCostCapUsd: number | null;
     ledgerEntry: CreditLedgerEntry;
   }>;
   adjustCreditsTx(input: CreditAdjustInput): Promise<CreditAdjustResult>;
   recordCreditTelemetry(
     input: CreditTelemetryRecordInput
-  ): Promise<CreditLedgerEntry>;
+  ): Promise<{
+    ledgerEntry: CreditLedgerEntry;
+    periodSpendUsdAfter: number;
+  }>;
   listCreditLedger(uid: string, limit?: number): Promise<CreditLedgerEntry[]>;
 
   saveScript(item: GeneratedScriptItem): Promise<GeneratedScriptItem>;

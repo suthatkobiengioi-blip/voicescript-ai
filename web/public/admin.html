@@ -19,7 +19,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/admin.css?v=4" />
+    <link rel="stylesheet" href="/assets/admin.css?v=5" />
   </head>
   <body class="admin-body">
     <header class="site-header">
@@ -348,6 +348,7 @@
                   <th data-vi="Người dùng" data-en="User">Người dùng</th>
                   <th data-vi="Gói" data-en="Plan">Gói</th>
                   <th data-vi="Số dư Credit" data-en="Credits">Số dư Credit</th>
+                  <th data-vi="Chi phí kỳ / Trần" data-en="Period Spend / Cap">Chi phí kỳ / Trần</th>
                   <th data-vi="Bảo mật" data-en="Security">Bảo mật</th>
                   <th data-vi="Hạn mức tháng" data-en="Monthly Usage">Hạn mức tháng</th>
                   <th data-vi="Trạng thái" data-en="Status">Trạng thái</th>
@@ -357,7 +358,7 @@
               </thead>
               <tbody id="users-table-body">
                 <tr>
-                  <td colspan="8" class="empty-state" data-vi="Đang tải danh sách người dùng..." data-en="Loading users...">
+                  <td colspan="9" class="empty-state" data-vi="Đang tải danh sách người dùng..." data-en="Loading users...">
                     Đang tải danh sách người dùng...
                   </td>
                 </tr>
@@ -410,6 +411,7 @@
       <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <h2 id="modal-title"></h2>
         <p id="modal-desc" class="modal-desc"></p>
+        <div id="modal-budget-box" class="modal-budget-box" hidden></div>
 
         <div id="modal-plan-wrap" class="field-group" hidden>
           <label for="modal-plan-select" class="field-label" data-vi="Chọn gói dịch vụ mới" data-en="Select New Plan">
@@ -498,6 +500,6 @@
       </div>
     </div>
 
-    <script src="/assets/admin.js?v=4" defer></script>
+    <script src="/assets/admin.js?v=5" defer></script>
   </body>
 </html>

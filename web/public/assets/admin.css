@@ -570,6 +570,50 @@ button:disabled {
   line-height: 1.55;
 }
 
+.cost-cap-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.cost-cap-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.cost-cap-sub.is-warn {
+  color: var(--secondary-text);
+}
+
+.cost-cap-sub.is-danger {
+  color: var(--danger);
+}
+
+.modal-budget-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--primary-soft-border);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.48;
+}
+
+.modal-budget-box.is-warn {
+  border-color: var(--secondary-soft-border);
+  background: var(--secondary-soft-strong);
+  color: var(--secondary-text);
+}
+
+.modal-budget-box.is-danger {
+  border-color: var(--danger-soft-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;

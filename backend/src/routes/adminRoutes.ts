@@ -38,7 +38,9 @@ const patchAdminUserSchema = z
     creditAction: z.enum(['add', 'subtract', 'set', 'reset']).optional(),
     creditAmount: z.number().int().min(0).max(1_000_000).optional(),
     creditBalance: z.number().int().min(0).max(1_000_000).optional(),
-    creditNote: z.string().trim().max(240).optional()
+    creditNote: z.string().trim().max(240).optional(),
+    periodCostCapUsd: z.number().min(0).max(1000).nullable().optional(),
+    resetPeriodSpend: z.boolean().optional()
   })
   .refine(
     (data) =>
@@ -47,7 +49,9 @@ const patchAdminUserSchema = z
       data.quotaUsedCount !== undefined ||
       data.disabled !== undefined ||
       data.creditAction !== undefined ||
-      data.creditBalance !== undefined,
+      data.creditBalance !== undefined ||
+      data.periodCostCapUsd !== undefined ||
+      data.resetPeriodSpend !== undefined,
     { message: 'At least one change field must be provided.' }
   );
 
@@ -65,6 +69,9 @@ export interface AdminUserSummary {
   creditBalance: number;
   monthlyCreditAllowance: number;
   creditMonthlyAllowance: number;
+  periodSpendUsd: number;
+  periodCostCapUsd: number | null;
+  periodCostUsagePercent: number | null;
   isUnlimited: boolean;
   createdAt: string;
   updatedAt: string;
@@ -125,6 +132,9 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
       creditBalance: creditSnap.balance,
       monthlyCreditAllowance: creditSnap.monthlyCreditAllowance,
       creditMonthlyAllowance: creditSnap.monthlyAllowance,
+      periodSpendUsd: creditSnap.periodSpendUsd,
+      periodCostCapUsd: creditSnap.periodCostCapUsd,
+      periodCostUsagePercent: creditSnap.periodCostUsagePercent,
       isUnlimited: creditSnap.isUnlimited,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt
@@ -406,6 +416,36 @@ export function createAdminRouter(deps: AdminRouterDeps): Router {
             return;
           }
           throw err;
+        }
+      }
+
+      if (
+        parsed.data.periodCostCapUsd !== undefined ||
+        parsed.data.resetPeriodSpend === true
+      ) {
+        const beforeCap = updatedUser.periodCostCapUsd ?? null;
+        const beforeSpend = updatedUser.periodSpendUsd ?? 0;
+        const saved = await storage.updateUserCostBudget(updatedUser.uid, {
+          monthKey,
+          periodCostCapUsd: parsed.data.periodCostCapUsd,
+          resetPeriodSpend: parsed.data.resetPeriodSpend,
+          nowIso: nowFn().toISOString()
+        });
+        if (saved) {
+          updatedUser = saved;
+          if (parsed.data.periodCostCapUsd !== undefined) {
+            changes.periodCostCapUsd = {
+              from: beforeCap,
+              to: saved.periodCostCapUsd ?? null
+            };
+          }
+          if (parsed.data.resetPeriodSpend === true) {
+            changes.periodSpendUsd = {
+              monthKey,
+              from: beforeSpend,
+              to: 0
+            };
+          }
         }
       }
 

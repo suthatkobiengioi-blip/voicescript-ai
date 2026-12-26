@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { roundUsd } from '../config/creditPolicy';
 import {
   AdminAuditLogRecord,
   CreditLedgerEntry,
@@ -41,26 +42,62 @@ export class MemoryStorageRepository implements StorageRepository {
     return `${uid}::${monthKey}`;
   }
 
+  private resolveEffectiveCostCap(
+    user: UserAccount | undefined,
+    defaultPeriodCostCapUsd?: number | null
+  ): number | null {
+    if (
+      defaultPeriodCostCapUsd === null ||
+      defaultPeriodCostCapUsd === undefined
+    ) {
+      return null;
+    }
+    if (
+      typeof user?.periodCostCapUsd === 'number' &&
+      Number.isFinite(user.periodCostCapUsd) &&
+      user.periodCostCapUsd >= 0
+    ) {
+      return roundUsd(user.periodCostCapUsd);
+    }
+    return roundUsd(defaultPeriodCostCapUsd);
+  }
+
   private resolveCreditState(
     user: UserAccount | undefined,
     monthKey: string,
-    defaultAllowance: number
+    defaultAllowance: number,
+    defaultPeriodCostCapUsd?: number | null
   ): {
     balance: number;
     planCredits: number;
     bonusCredits: number;
+    periodSpendUsd: number;
+    periodCostCapUsd: number | null;
     needsPersist: boolean;
     resetDelta: number;
   } {
+    const periodCostCapUsd = this.resolveEffectiveCostCap(
+      user,
+      defaultPeriodCostCapUsd
+    );
+
     if (
       !user ||
       typeof user.creditBalance !== 'number' ||
       !Number.isFinite(user.creditBalance)
     ) {
+      const sameMonthSpend =
+        user?.creditMonthKey === monthKey &&
+        typeof user.periodSpendUsd === 'number' &&
+        Number.isFinite(user.periodSpendUsd)
+          ? roundUsd(user.periodSpendUsd)
+          : 0;
       return {
         balance: defaultAllowance,
         planCredits: defaultAllowance,
         bonusCredits: 0,
+        periodSpendUsd: sameMonthSpend,
+        periodCostCapUsd,
         needsPersist: true,
         resetDelta: defaultAllowance
       };
@@ -71,7 +108,10 @@ export class MemoryStorageRepository implements StorageRepository {
       typeof user.bonusCreditBalance === 'number' &&
       Number.isFinite(user.bonusCreditBalance)
         ? Math.max(0, Math.floor(user.bonusCreditBalance))
-        : Math.max(0, currentTotal - (user.monthlyCreditAllowance ?? defaultAllowance));
+        : Math.max(
+            0,
+            currentTotal - (user.monthlyCreditAllowance ?? defaultAllowance)
+          );
     const currentPlan =
       typeof user.planCreditBalance === 'number' &&
       Number.isFinite(user.planCreditBalance)
@@ -85,20 +125,33 @@ export class MemoryStorageRepository implements StorageRepository {
         balance: nextTotal,
         planCredits: nextPlan,
         bonusCredits: currentBonus,
+        periodSpendUsd: 0,
+        periodCostCapUsd,
         needsPersist: true,
         resetDelta: nextTotal - currentTotal
       };
     }
 
-    const needsAllowanceMigration =
+    const currentSpendUsd =
+      typeof user.periodSpendUsd === 'number' &&
+      Number.isFinite(user.periodSpendUsd)
+        ? roundUsd(user.periodSpendUsd)
+        : 0;
+
+    const needsMigration =
       typeof user.monthlyCreditAllowance !== 'number' ||
-      user.monthlyCreditAllowance !== defaultAllowance;
+      user.monthlyCreditAllowance !== defaultAllowance ||
+      typeof user.periodSpendUsd !== 'number' ||
+      (periodCostCapUsd !== null &&
+        (user.periodCostCapUsd === undefined || user.periodCostCapUsd === null));
 
     return {
       balance: currentPlan + currentBonus,
       planCredits: currentPlan,
       bonusCredits: currentBonus,
-      needsPersist: needsAllowanceMigration,
+      periodSpendUsd: currentSpendUsd,
+      periodCostCapUsd,
+      needsPersist: needsMigration,
       resetDelta: 0
     };
   }
@@ -149,7 +202,15 @@ export class MemoryStorageRepository implements StorageRepository {
       creditMonthKey:
         user.creditMonthKey !== undefined
           ? user.creditMonthKey
-          : existing?.creditMonthKey
+          : existing?.creditMonthKey,
+      periodCostCapUsd:
+        user.periodCostCapUsd !== undefined
+          ? user.periodCostCapUsd
+          : existing?.periodCostCapUsd,
+      periodSpendUsd:
+        user.periodSpendUsd !== undefined
+          ? user.periodSpendUsd
+          : existing?.periodSpendUsd
     };
     this.users.set(user.uid, merged);
     return { ...merged };
@@ -185,6 +246,35 @@ export class MemoryStorageRepository implements StorageRepository {
       ...existing,
       disabled,
       updatedAt: new Date().toISOString()
+    };
+    this.users.set(uid, updated);
+    return { ...updated };
+  }
+
+  async updateUserCostBudget(
+    uid: string,
+    params: {
+      monthKey: string;
+      periodCostCapUsd?: number | null;
+      resetPeriodSpend?: boolean;
+      nowIso: string;
+    }
+  ): Promise<UserAccount | null> {
+    const existing = this.users.get(uid);
+    if (!existing) return null;
+    const updated: UserAccount = {
+      ...existing,
+      creditMonthKey: existing.creditMonthKey || params.monthKey,
+      ...(params.periodCostCapUsd !== undefined
+        ? {
+            periodCostCapUsd:
+              params.periodCostCapUsd === null
+                ? null
+                : roundUsd(params.periodCostCapUsd)
+          }
+        : {}),
+      ...(params.resetPeriodSpend ? { periodSpendUsd: 0 } : {}),
+      updatedAt: params.nowIso
     };
     this.users.set(uid, updated);
     return { ...updated };
@@ -276,19 +366,23 @@ export class MemoryStorageRepository implements StorageRepository {
     uid: string,
     monthKey: string,
     defaultAllowance: number,
-    nowIso: string
+    nowIso: string,
+    defaultPeriodCostCapUsd?: number | null
   ): Promise<{
     balance: number;
     planCredits: number;
     bonusCredits: number;
     monthlyCreditAllowance: number;
+    periodSpendUsd: number;
+    periodCostCapUsd: number | null;
     monthKey: string;
   }> {
     const existing = this.users.get(uid);
     const resolved = this.resolveCreditState(
       existing,
       monthKey,
-      defaultAllowance
+      defaultAllowance,
+      defaultPeriodCostCapUsd
     );
 
     if (existing && resolved.needsPersist) {
@@ -298,6 +392,8 @@ export class MemoryStorageRepository implements StorageRepository {
         monthlyCreditAllowance: defaultAllowance,
         planCreditBalance: resolved.planCredits,
         bonusCreditBalance: resolved.bonusCredits,
+        periodSpendUsd: resolved.periodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         creditMonthKey: monthKey,
         updatedAt: nowIso
       });
@@ -319,17 +415,21 @@ export class MemoryStorageRepository implements StorageRepository {
       planCredits: resolved.planCredits,
       bonusCredits: resolved.bonusCredits,
       monthlyCreditAllowance: defaultAllowance,
+      periodSpendUsd: resolved.periodSpendUsd,
+      periodCostCapUsd: resolved.periodCostCapUsd,
       monthKey
     };
   }
 
   async chargeCreditsTx(input: CreditChargeInput): Promise<CreditChargeResult> {
     const amount = Math.max(0, Math.floor(input.amount));
+    const taskCostUsd = roundUsd(input.estimatedCostUsd ?? 0);
     const existing = this.users.get(input.uid);
     const resolved = this.resolveCreditState(
       existing,
       input.monthKey,
-      input.defaultAllowance
+      input.defaultAllowance,
+      input.defaultPeriodCostCapUsd
     );
 
     if (existing && resolved.needsPersist && resolved.resetDelta !== 0) {
@@ -347,6 +447,7 @@ export class MemoryStorageRepository implements StorageRepository {
       });
     }
 
+    // Gate 1: Credit Wallet balance check
     if (resolved.balance < amount) {
       if (existing && resolved.needsPersist) {
         this.users.set(input.uid, {
@@ -355,16 +456,56 @@ export class MemoryStorageRepository implements StorageRepository {
           monthlyCreditAllowance: input.defaultAllowance,
           planCreditBalance: resolved.planCredits,
           bonusCreditBalance: resolved.bonusCredits,
+          periodSpendUsd: resolved.periodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
           creditMonthKey: input.monthKey,
           updatedAt: input.nowIso
         });
       }
       return {
         allowed: false,
+        blockReason: 'INSUFFICIENT_CREDITS',
         balanceBefore: resolved.balance,
         balanceAfter: resolved.balance,
         planCreditsAfter: resolved.planCredits,
         bonusCreditsAfter: resolved.bonusCredits,
+        periodSpendUsdBefore: resolved.periodSpendUsd,
+        periodSpendUsdAfter: resolved.periodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
+        required: amount
+      };
+    }
+
+    // Gate 2: PRO cycle Hard Cost Cap check (periodSpendUsd + taskCostUsd <= periodCostCapUsd)
+    if (
+      input.enforceCostCap &&
+      resolved.periodCostCapUsd !== null &&
+      roundUsd(resolved.periodSpendUsd + taskCostUsd) >
+        resolved.periodCostCapUsd + 1e-9
+    ) {
+      if (existing && resolved.needsPersist) {
+        this.users.set(input.uid, {
+          ...existing,
+          creditBalance: resolved.balance,
+          monthlyCreditAllowance: input.defaultAllowance,
+          planCreditBalance: resolved.planCredits,
+          bonusCreditBalance: resolved.bonusCredits,
+          periodSpendUsd: resolved.periodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
+          creditMonthKey: input.monthKey,
+          updatedAt: input.nowIso
+        });
+      }
+      return {
+        allowed: false,
+        blockReason: 'COST_CAP_EXCEEDED',
+        balanceBefore: resolved.balance,
+        balanceAfter: resolved.balance,
+        planCreditsAfter: resolved.planCredits,
+        bonusCreditsAfter: resolved.bonusCredits,
+        periodSpendUsdBefore: resolved.periodSpendUsd,
+        periodSpendUsdAfter: resolved.periodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         required: amount
       };
     }
@@ -375,6 +516,7 @@ export class MemoryStorageRepository implements StorageRepository {
     const nextPlan = resolved.planCredits - spendFromPlan;
     const nextBonus = resolved.bonusCredits - spendFromBonus;
     const nextBalance = nextPlan + nextBonus;
+    const nextPeriodSpendUsd = roundUsd(resolved.periodSpendUsd + taskCostUsd);
 
     if (existing) {
       this.users.set(input.uid, {
@@ -383,6 +525,8 @@ export class MemoryStorageRepository implements StorageRepository {
         monthlyCreditAllowance: input.defaultAllowance,
         planCreditBalance: nextPlan,
         bonusCreditBalance: nextBonus,
+        periodSpendUsd: nextPeriodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         creditMonthKey: input.monthKey,
         updatedAt: input.nowIso
       });
@@ -395,7 +539,7 @@ export class MemoryStorageRepository implements StorageRepository {
       reason: input.reason,
       balanceAfter: nextBalance,
       ...(input.estimatedCostUsd !== undefined
-        ? { estimatedCostUsd: input.estimatedCostUsd }
+        ? { estimatedCostUsd: taskCostUsd }
         : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
       ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
@@ -410,6 +554,9 @@ export class MemoryStorageRepository implements StorageRepository {
       balanceAfter: nextBalance,
       planCreditsAfter: nextPlan,
       bonusCreditsAfter: nextBonus,
+      periodSpendUsdBefore: resolved.periodSpendUsd,
+      periodSpendUsdAfter: nextPeriodSpendUsd,
+      periodCostCapUsd: resolved.periodCostCapUsd,
       required: amount,
       ledgerEntry: { ...ledgerEntry }
     };
@@ -419,14 +566,18 @@ export class MemoryStorageRepository implements StorageRepository {
     balanceAfter: number;
     planCreditsAfter: number;
     bonusCreditsAfter: number;
+    periodSpendUsdAfter: number;
+    periodCostCapUsd: number | null;
     ledgerEntry: CreditLedgerEntry;
   }> {
     const amount = Math.max(0, Math.floor(input.amount));
+    const refundCostUsd = roundUsd(input.estimatedCostUsd ?? 0);
     const existing = this.users.get(input.uid);
     const resolved = this.resolveCreditState(
       existing,
       input.monthKey,
-      input.defaultAllowance
+      input.defaultAllowance,
+      input.defaultPeriodCostCapUsd
     );
 
     const planRoom = Math.max(0, input.defaultAllowance - resolved.planCredits);
@@ -435,6 +586,9 @@ export class MemoryStorageRepository implements StorageRepository {
     const nextPlan = resolved.planCredits + restorePlan;
     const nextBonus = resolved.bonusCredits + restoreBonus;
     const nextBalance = nextPlan + nextBonus;
+    const nextPeriodSpendUsd = roundUsd(
+      Math.max(0, resolved.periodSpendUsd - refundCostUsd)
+    );
 
     if (existing) {
       this.users.set(input.uid, {
@@ -443,6 +597,8 @@ export class MemoryStorageRepository implements StorageRepository {
         monthlyCreditAllowance: input.defaultAllowance,
         planCreditBalance: nextPlan,
         bonusCreditBalance: nextBonus,
+        periodSpendUsd: nextPeriodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         creditMonthKey: input.monthKey,
         updatedAt: input.nowIso
       });
@@ -454,9 +610,7 @@ export class MemoryStorageRepository implements StorageRepository {
       delta: amount,
       reason: input.reason,
       balanceAfter: nextBalance,
-      ...(input.estimatedCostUsd !== undefined
-        ? { estimatedCostUsd: input.estimatedCostUsd }
-        : {}),
+      ...(refundCostUsd > 0 ? { estimatedCostUsd: -refundCostUsd } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
       ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
       ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
@@ -468,6 +622,8 @@ export class MemoryStorageRepository implements StorageRepository {
       balanceAfter: nextBalance,
       planCreditsAfter: nextPlan,
       bonusCreditsAfter: nextBonus,
+      periodSpendUsdAfter: nextPeriodSpendUsd,
+      periodCostCapUsd: resolved.periodCostCapUsd,
       ledgerEntry: { ...ledgerEntry }
     };
   }
@@ -478,7 +634,8 @@ export class MemoryStorageRepository implements StorageRepository {
     const resolved = this.resolveCreditState(
       existing,
       input.monthKey,
-      input.defaultAllowance
+      input.defaultAllowance,
+      input.defaultPeriodCostCapUsd
     );
 
     let nextPlan = resolved.planCredits;
@@ -494,6 +651,8 @@ export class MemoryStorageRepository implements StorageRepository {
           balanceAfter: resolved.balance,
           planCreditsAfter: resolved.planCredits,
           bonusCreditsAfter: resolved.bonusCredits,
+          periodSpendUsd: resolved.periodSpendUsd,
+          periodCostCapUsd: resolved.periodCostCapUsd,
           delta: 0
         };
       }
@@ -519,6 +678,8 @@ export class MemoryStorageRepository implements StorageRepository {
         monthlyCreditAllowance: input.defaultAllowance,
         planCreditBalance: nextPlan,
         bonusCreditBalance: nextBonus,
+        periodSpendUsd: resolved.periodSpendUsd,
+        periodCostCapUsd: resolved.periodCostCapUsd,
         creditMonthKey: input.monthKey,
         updatedAt: input.nowIso
       });
@@ -541,6 +702,8 @@ export class MemoryStorageRepository implements StorageRepository {
       balanceAfter: nextBalance,
       planCreditsAfter: nextPlan,
       bonusCreditsAfter: nextBonus,
+      periodSpendUsd: resolved.periodSpendUsd,
+      periodCostCapUsd: resolved.periodCostCapUsd,
       delta,
       ledgerEntry: { ...ledgerEntry }
     };
@@ -548,7 +711,30 @@ export class MemoryStorageRepository implements StorageRepository {
 
   async recordCreditTelemetry(
     input: CreditTelemetryRecordInput
-  ): Promise<CreditLedgerEntry> {
+  ): Promise<{
+    ledgerEntry: CreditLedgerEntry;
+    periodSpendUsdAfter: number;
+  }> {
+    const taskCostUsd = roundUsd(input.estimatedCostUsd ?? 0);
+    const existing = this.users.get(input.uid);
+    const prevSpend =
+      existing &&
+      existing.creditMonthKey === input.monthKey &&
+      typeof existing.periodSpendUsd === 'number' &&
+      Number.isFinite(existing.periodSpendUsd)
+        ? roundUsd(existing.periodSpendUsd)
+        : 0;
+    const nextPeriodSpendUsd = roundUsd(prevSpend + taskCostUsd);
+
+    if (existing) {
+      this.users.set(input.uid, {
+        ...existing,
+        creditMonthKey: input.monthKey,
+        periodSpendUsd: nextPeriodSpendUsd,
+        updatedAt: input.nowIso
+      });
+    }
+
     const entry: CreditLedgerEntry = {
       id: `crd_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
       uid: input.uid,
@@ -556,15 +742,25 @@ export class MemoryStorageRepository implements StorageRepository {
       reason: input.reason,
       balanceAfter: input.balanceAfter,
       ...(input.estimatedCostUsd !== undefined
-        ? { estimatedCostUsd: input.estimatedCostUsd }
+        ? { estimatedCostUsd: taskCostUsd }
         : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
       ...(input.inputBytes !== undefined ? { inputBytes: input.inputBytes } : {}),
-      ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
+      ...(input.metadata
+        ? {
+            metadata: {
+              ...input.metadata,
+              periodSpendUsdAfter: nextPeriodSpendUsd
+            }
+          }
+        : { metadata: { periodSpendUsdAfter: nextPeriodSpendUsd } }),
       createdAt: input.nowIso
     };
     this.creditLedger.unshift(entry);
-    return { ...entry };
+    return {
+      ledgerEntry: { ...entry },
+      periodSpendUsdAfter: nextPeriodSpendUsd
+    };
   }
 
   async listCreditLedger(uid: string, limit = 50): Promise<CreditLedgerEntry[]> {

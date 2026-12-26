@@ -117,7 +117,8 @@ export function createVoiceScriptApp(
   const creditService = new CreditService(
     storage,
     quotaService,
-    options.nowFn
+    options.nowFn,
+    config.costBudget
   );
   const rateLimiter = new AiRateLimiter(
     options.rateLimitWindowMs ?? RATE_LIMIT_WINDOW_MS,

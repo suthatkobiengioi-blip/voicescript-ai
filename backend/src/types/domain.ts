@@ -41,6 +41,8 @@ export interface UserAccount {
   planCreditBalance?: number;
   bonusCreditBalance?: number;
   creditMonthKey?: string;
+  periodCostCapUsd?: number | null;
+  periodSpendUsd?: number;
   emailVerified?: boolean;
   authProvider?: 'email' | 'google' | 'apple' | 'local';
   passwordSalt?: string | null;
@@ -72,6 +74,9 @@ export interface CreditSnapshot {
   monthlyCreditAllowance: number;
   monthKey: string;
   isUnlimited: boolean;
+  periodSpendUsd: number;
+  periodCostCapUsd: number | null;
+  periodCostUsagePercent: number | null;
   costs: {
     text: number;
     image: number;
@@ -212,6 +217,7 @@ export type ApiErrorCode =
   | 'DURATION_EXCEEDED'
   | 'QUOTA_EXCEEDED'
   | 'INSUFFICIENT_CREDITS'
+  | 'COST_CAP_EXCEEDED'
   | 'RATE_LIMITED'
   | 'AI_PROCESSING_FAILED'
   | 'TWO_FACTOR_REQUIRED'

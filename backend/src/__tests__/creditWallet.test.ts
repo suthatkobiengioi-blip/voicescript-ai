@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { createVoiceScriptApp } from '../app';
 import {
   AUDIO_EXTENDED_CREDIT_COST,
+  CostBudgetConfig,
   CREDIT_COSTS,
+  loadCostBudgetConfig,
   MONTHLY_CREDIT_ALLOWANCE
 } from '../config/creditPolicy';
 import { AppConfig } from '../config/env';
@@ -17,6 +19,7 @@ function createCreditHarness(overrides?: {
   videoVoiceoverService?: VideoVoiceoverRenderer;
   adminTestEmails?: string[];
   startIso?: string;
+  costBudget?: CostBudgetConfig;
 }) {
   let nowMs = new Date(
     overrides?.startIso ?? '2026-12-26T05:00:00.000Z'
@@ -44,7 +47,8 @@ function createCreditHarness(overrides?: {
     privacyPolicyUrl: 'https://toorex.com.au/privacy',
     termsOfUseUrl: 'https://toorex.com.au/terms',
     revenueCatWebhookSecret: '',
-    adminTestEmails: overrides?.adminTestEmails ?? ['admin@toorex.com.au']
+    adminTestEmails: overrides?.adminTestEmails ?? ['admin@toorex.com.au'],
+    costBudget: overrides?.costBudget ?? loadCostBudgetConfig({})
   };
 
   const bundle = createVoiceScriptApp({
@@ -477,5 +481,224 @@ describe('Toorex Credit Wallet v2 — Calibrated Pricing, Telemetry, Rollover, R
       .set('Authorization', `Bearer ${admin.token}`);
     expect(auditLogs.status).toBe(200);
     expect(auditLogs.body.items.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('enforces PRO Hard Cost Cap (HTTP 402 COST_CAP_EXCEEDED before AI call), supports env overrides, and resets periodSpendUsd on calendar month rollover', async () => {
+    const defaultBudget = loadCostBudgetConfig({});
+    expect(defaultBudget.proSubscriptionPriceAud).toBe(9.99);
+    expect(defaultBudget.proHardCostCapRatio).toBe(0.35);
+    expect(defaultBudget.audToUsdRate).toBe(0.65);
+    expect(defaultBudget.proHardCostCapAud).toBe(3.5);
+    expect(defaultBudget.proHardCostCapUsd).toBe(2.27);
+
+    // Override via env vars: tight cap $0.03 USD (allows 2 video_script calls @ $0.015 = $0.03, blocks 3rd!)
+    const tightBudget = loadCostBudgetConfig({
+      PRO_HARD_COST_CAP_USD: '0.03'
+    });
+    expect(tightBudget.proHardCostCapUsd).toBe(0.03);
+
+    let aiInvocationCount = 0;
+    const countingGemini: GeminiGenerator = {
+      async generateFromAudio() {
+        aiInvocationCount += 1;
+        return {
+          transcript: 't',
+          videoScript60s: '[HOOK 0-3s] Test',
+          socialPost: 'Post 1.\n\nPost 2.',
+          modelUsed: 'mock-counting'
+        };
+      },
+      async generateFromText() {
+        aiInvocationCount += 1;
+        return {
+          transcript: 't',
+          videoScript60s: '[HOOK 0-3s] Test text',
+          socialPost: 'Post 1.\n\nPost 2.',
+          modelUsed: 'mock-counting'
+        };
+      },
+      async generateFromVideo() {
+        aiInvocationCount += 1;
+        return {
+          transcript: 't',
+          videoScript60s: '[HOOK 0-3s] Test video',
+          socialPost: 'Post 1.\n\nPost 2.',
+          modelUsed: 'mock-counting',
+          wordCount: 10
+        };
+      }
+    };
+
+    const { app, advanceSeconds, setDateIso } = createCreditHarness({
+      geminiService: countingGemini,
+      costBudget: tightBudget,
+      startIso: '2026-12-26T05:00:00.000Z'
+    });
+
+    const pro = await loginSession(app, 'pro-cap@toorex.test');
+    const upg = await request(app)
+      .post('/api/subscription/sync')
+      .set('Authorization', `Bearer ${pro.token}`)
+      .send({ provider: 'apple', plan: 'pro' });
+    expect(upg.status).toBe(200);
+    expect(upg.body.credits.balance).toBe(250);
+    expect(upg.body.credits.periodCostCapUsd).toBe(0.03);
+    expect(upg.body.credits.periodSpendUsd).toBe(0);
+
+    // Call 1: video_script ($0.015) -> spend = 0.015, balance = 245
+    const v1 = await request(app)
+      .post('/api/video/process')
+      .set('Authorization', `Bearer ${pro.token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('video', Buffer.from('00000018667479706d703432', 'hex'), {
+        filename: 'v1.mp4',
+        contentType: 'video/mp4'
+      });
+    expect(v1.status).toBe(200);
+    expect(v1.body.credits.periodSpendUsd).toBe(0.015);
+    expect(v1.body.credits.periodCostUsagePercent).toBe(50);
+
+    // Call 2: video_script ($0.015) -> spend = 0.030 (100% of cap), balance = 240
+    advanceSeconds(61);
+    const v2 = await request(app)
+      .post('/api/video/process')
+      .set('Authorization', `Bearer ${pro.token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('video', Buffer.from('00000018667479706d703432', 'hex'), {
+        filename: 'v2.mp4',
+        contentType: 'video/mp4'
+      });
+    expect(v2.status).toBe(200);
+    expect(v2.body.credits.periodSpendUsd).toBe(0.03);
+    expect(v2.body.credits.balance).toBe(240);
+    expect(aiInvocationCount).toBe(2);
+
+    // Call 3: text_script ($0.001) even though user still has 240 credits -> MUST return 402 COST_CAP_EXCEEDED BEFORE calling Gemini!
+    advanceSeconds(61);
+    const blocked = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${pro.token}`)
+      .send({
+        text: 'Yêu cầu vượt trần chi phí chu kỳ PRO.',
+        outputLanguage: 'vi'
+      });
+    expect(blocked.status).toBe(402);
+    expect(blocked.body.error.code).toBe('COST_CAP_EXCEEDED');
+    expect(blocked.body.error.details.periodSpendUsd).toBe(0.03);
+    expect(blocked.body.error.details.periodCostCapUsd).toBe(0.03);
+    expect(blocked.body.error.details.estimatedTaskCostUsd).toBe(0.001);
+    expect(aiInvocationCount).toBe(2); // AI was NEVER invoked!
+
+    // Verify credit balance stayed intact at 240
+    const meStill = await request(app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${pro.token}`);
+    expect(meStill.body.credits.balance).toBe(240);
+    expect(meStill.body.credits.periodSpendUsd).toBe(0.03);
+
+    // Roll over to next calendar month (2027-01) -> periodSpendUsd resets to 0 & requests succeed again!
+    setDateIso('2027-01-02T05:00:00.000Z');
+    const janText = await request(app)
+      .post('/api/content/process')
+      .set('Authorization', `Bearer ${pro.token}`)
+      .send({
+        text: 'Chu kỳ tháng mới đã reset ngân sách chi phí.',
+        outputLanguage: 'vi'
+      });
+    expect(janText.status).toBe(200);
+    expect(janText.body.credits.periodSpendUsd).toBe(0.001);
+    expect(janText.body.credits.monthKey).toBe('2027-01');
+    expect(aiInvocationCount).toBe(3);
+  });
+
+  it('refunds BOTH creditBalance and periodSpendUsd atomically on PRO AI/ffmpeg failure, and exempts UNLIMITED/ADMIN_TEST_EMAILS while tracking spend', async () => {
+    const tightBudget = loadCostBudgetConfig({
+      PRO_HARD_COST_CAP_USD: '0.02'
+    });
+
+    const failingGemini: GeminiGenerator = {
+      async generateFromAudio() {
+        throw new Error('Vertex AI transient failure');
+      },
+      async generateFromText() {
+        return {
+          transcript: 'ok',
+          videoScript60s: '[HOOK 0-3s] Admin ok',
+          socialPost: 'A.\n\nB.',
+          modelUsed: 'mock-ok'
+        };
+      },
+      async generateFromVideo() {
+        throw new Error('Video AI failure');
+      }
+    };
+
+    const { app, advanceSeconds } = createCreditHarness({
+      geminiService: failingGemini,
+      costBudget: tightBudget,
+      adminTestEmails: ['admin@toorex.com.au']
+    });
+
+    // 1. PRO user tries video_script ($0.015) which fails -> BOTH 5 credits AND $0.015 spend are refunded!
+    const pro = await loginSession(app, 'pro-refund-cap@toorex.test');
+    await request(app)
+      .post('/api/subscription/sync')
+      .set('Authorization', `Bearer ${pro.token}`)
+      .send({ provider: 'apple', plan: 'pro' });
+
+    const failVideo = await request(app)
+      .post('/api/video/process')
+      .set('Authorization', `Bearer ${pro.token}`)
+      .field('outputLanguage', 'vi')
+      .field('durationSeconds', '30')
+      .attach('video', Buffer.from('00000018667479706d703432', 'hex'), {
+        filename: 'fail.mp4',
+        contentType: 'video/mp4'
+      });
+    expect(failVideo.status).toBe(502);
+
+    const meAfterRefund = await request(app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${pro.token}`);
+    expect(meAfterRefund.status).toBe(200);
+    expect(meAfterRefund.body.credits.balance).toBe(250);
+    expect(meAfterRefund.body.credits.periodSpendUsd).toBe(0);
+
+    // 2. UNLIMITED / ADMIN_TEST_EMAILS can exceed the $0.02 cap freely AND still records periodSpendUsd + credit_ledger!
+    const admin = await loginSession(app, 'admin@toorex.com.au');
+    for (let i = 0; i < 25; i += 1) {
+      advanceSeconds(1);
+      const ok = await request(app)
+        .post('/api/content/process')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ text: `Admin unlimited billing telemetry ${i}`, outputLanguage: 'vi' });
+      expect(ok.status).toBe(200);
+    }
+
+    const adminMe = await request(app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(adminMe.status).toBe(200);
+    expect(adminMe.body.credits.isUnlimited).toBe(true);
+    expect(adminMe.body.credits.periodCostCapUsd).toBeNull();
+    expect(adminMe.body.credits.periodSpendUsd).toBe(0.025);
+
+    // Verify Admin Users API also exposes periodSpendUsd & periodCostCapUsd
+    const adminUsers = await request(app)
+      .get('/api/admin/users')
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(adminUsers.status).toBe(200);
+    const proRow = adminUsers.body.users.find(
+      (u: { email: string }) => u.email === 'pro-refund-cap@toorex.test'
+    );
+    const adminRow = adminUsers.body.users.find(
+      (u: { email: string }) => u.email === 'admin@toorex.com.au'
+    );
+    expect(proRow.periodCostCapUsd).toBe(0.02);
+    expect(proRow.periodSpendUsd).toBe(0);
+    expect(adminRow.periodCostCapUsd).toBeNull();
+    expect(adminRow.periodSpendUsd).toBe(0.025);
   });
 });

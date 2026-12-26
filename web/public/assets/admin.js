@@ -423,6 +423,52 @@
     return span;
   }
 
+  function formatUsd(val) {
+    const num = Number(val || 0);
+    if (!Number.isFinite(num) || num <= 0) return '$0.00';
+    return `$${num < 0.01 ? num.toFixed(4) : num.toFixed(2)}`;
+  }
+
+  function buildBudgetSummaryText(user) {
+    const isEn = state.lang === 'en';
+    const spend = Number(user.periodSpendUsd ?? 0);
+    const hasCap =
+      user.periodCostCapUsd !== null && user.periodCostCapUsd !== undefined;
+    if (!hasCap) {
+      return {
+        tone: '',
+        text: isEn
+          ? `Current cycle spend: ${formatUsd(spend)} USD • Hard cap: Unlimited (exempt)`
+          : `Chi phí chu kỳ hiện tại: ${formatUsd(spend)} USD • Trần chi phí: Không giới hạn (miễn trừ)`
+      };
+    }
+    const cap = Number(user.periodCostCapUsd);
+    const pct =
+      user.periodCostUsagePercent !== null &&
+      user.periodCostUsagePercent !== undefined
+        ? Number(user.periodCostUsagePercent)
+        : cap > 0
+          ? Math.round((spend / cap) * 1000) / 10
+          : 100;
+    const tone = pct >= 100 ? 'is-danger' : pct >= 80 ? 'is-warn' : '';
+    const warnSuffix =
+      pct >= 100
+        ? isEn
+          ? ' — HARD CAP REACHED (402 blocked)'
+          : ' — ĐÃ CHẠM TRẦN CỨNG (đang chặn 402)'
+        : pct >= 80
+          ? isEn
+            ? ' — Warning: ≥80% of monthly cap used'
+            : ' — Cảnh báo: Đã dùng ≥80% ngân sách kỳ'
+          : '';
+    return {
+      tone,
+      text: isEn
+        ? `Cycle budget: ${formatUsd(spend)} / ${formatUsd(cap)} USD (${pct.toFixed(1)}%)${warnSuffix}`
+        : `Ngân sách chu kỳ: ${formatUsd(spend)} / ${formatUsd(cap)} USD (${pct.toFixed(1)}%)${warnSuffix}`
+    };
+  }
+
   function renderUsersTable() {
     const tbody = $('users-table-body');
     if (!tbody) return;
@@ -431,7 +477,7 @@
     if (!state.users.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 8;
+      td.colSpan = 9;
       td.className = 'empty-state';
       td.textContent = t().noUsers;
       tr.appendChild(td);
@@ -478,6 +524,45 @@
         const tone = bal <= 0 ? 'is-red' : bal <= 3 ? 'is-amber' : 'is-blue';
         tdCredit.appendChild(makePill(`${bal} / ${allow}`, tone));
       }
+
+      // Period Spend / Hard Cost Cap col
+      const tdCost = document.createElement('td');
+      const costWrap = document.createElement('div');
+      costWrap.className = 'cost-cap-cell';
+      const spend = Number(user.periodSpendUsd ?? 0);
+      const hasCap =
+        user.periodCostCapUsd !== null && user.periodCostCapUsd !== undefined;
+      if (hasCap) {
+        const cap = Number(user.periodCostCapUsd);
+        const pct =
+          user.periodCostUsagePercent !== null &&
+          user.periodCostUsagePercent !== undefined
+            ? Number(user.periodCostUsagePercent)
+            : cap > 0
+              ? Math.round((spend / cap) * 1000) / 10
+              : 100;
+        const costTone = pct >= 100 ? 'is-red' : pct >= 80 ? 'is-amber' : 'is-blue';
+        costWrap.appendChild(
+          makePill(`${formatUsd(spend)} / ${formatUsd(cap)}`, costTone)
+        );
+        const sub = document.createElement('span');
+        sub.className = `cost-cap-sub${pct >= 100 ? ' is-danger' : pct >= 80 ? ' is-warn' : ''}`;
+        const pctStr = `${Math.round(pct)}%`;
+        sub.textContent =
+          pct >= 100
+            ? state.lang === 'en'
+              ? `${pctStr} • Cap hit`
+              : `${pctStr} • Chạm trần`
+            : pct >= 80
+              ? state.lang === 'en'
+                ? `${pctStr} • Warn ≥80%`
+                : `${pctStr} • Cảnh báo ≥80%`
+              : pctStr;
+        costWrap.appendChild(sub);
+      } else {
+        costWrap.appendChild(makePill(`${formatUsd(spend)} / ∞`, ''));
+      }
+      tdCost.appendChild(costWrap);
 
       // Security col
       const tdSec = document.createElement('td');
@@ -558,6 +643,7 @@
         tdUser,
         tdPlan,
         tdCredit,
+        tdCost,
         tdSec,
         tdUsage,
         tdStatus,
@@ -623,6 +709,20 @@
     setVisible($('modal-plan-wrap'), kind === 'plan');
     setVisible($('modal-quota-wrap'), kind === 'quota');
     setVisible($('modal-credit-wrap'), kind === 'credit');
+
+    const budgetBox = $('modal-budget-box');
+    const showBudget = kind === 'credit' || kind === 'quota';
+    if (budgetBox) {
+      if (showBudget) {
+        const info = buildBudgetSummaryText(user);
+        budgetBox.textContent = info.text;
+        budgetBox.className = `modal-budget-box${info.tone ? ` ${info.tone}` : ''}`;
+        setVisible(budgetBox, true);
+      } else {
+        budgetBox.textContent = '';
+        setVisible(budgetBox, false);
+      }
+    }
 
     if (kind === 'plan') {
       $('modal-title').textContent = t().modalPlanTitle;

@@ -46,14 +46,105 @@ export const CREDIT_COSTS: Readonly<Record<CreditAction, number>> = {
 
 export const AUDIO_EXTENDED_CREDIT_COST = 3;
 
+export const DEFAULT_PRO_SUBSCRIPTION_PRICE_AUD = 9.99;
+export const DEFAULT_PRO_HARD_COST_CAP_RATIO = 0.35;
+export const DEFAULT_AUD_TO_USD_RATE = 0.65;
+
+export interface CostBudgetConfig {
+  proSubscriptionPriceAud: number;
+  proHardCostCapRatio: number;
+  audToUsdRate: number;
+  proHardCostCapAud: number;
+  proHardCostCapUsd: number;
+}
+
+export function roundUsd(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value * 10000) / 10000;
+}
+
+function parsePositiveNumber(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
+ * Loads PRO cycle Hard Cost Cap budget parameters (all overridable via env):
+ * - PRO_SUBSCRIPTION_PRICE_AUD (default 9.99)
+ * - PRO_HARD_COST_CAP_RATIO (default 0.35 -> ~$3.50 AUD/month)
+ * - AUD_TO_USD_RATE (default 0.65 -> ~$2.27 USD/month)
+ * - Optional direct override: PRO_HARD_COST_CAP_USD
+ */
+export function loadCostBudgetConfig(
+  env: NodeJS.ProcessEnv = process.env
+): CostBudgetConfig {
+  const proSubscriptionPriceAud = parsePositiveNumber(
+    env.PRO_SUBSCRIPTION_PRICE_AUD,
+    DEFAULT_PRO_SUBSCRIPTION_PRICE_AUD
+  );
+  const proHardCostCapRatio = parsePositiveNumber(
+    env.PRO_HARD_COST_CAP_RATIO,
+    DEFAULT_PRO_HARD_COST_CAP_RATIO
+  );
+  const audToUsdRate = parsePositiveNumber(
+    env.AUD_TO_USD_RATE,
+    DEFAULT_AUD_TO_USD_RATE
+  );
+
+  const proHardCostCapAud =
+    Math.round(proSubscriptionPriceAud * proHardCostCapRatio * 100) / 100;
+
+  const explicitUsdCap =
+    env.PRO_HARD_COST_CAP_USD !== undefined &&
+    env.PRO_HARD_COST_CAP_USD.trim() !== ''
+      ? Number(env.PRO_HARD_COST_CAP_USD)
+      : NaN;
+
+  const computedUsdCap =
+    Math.round(
+      proSubscriptionPriceAud * proHardCostCapRatio * audToUsdRate * 100
+    ) / 100;
+
+  const proHardCostCapUsd =
+    Number.isFinite(explicitUsdCap) && explicitUsdCap > 0
+      ? roundUsd(explicitUsdCap)
+      : computedUsdCap;
+
+  return {
+    proSubscriptionPriceAud,
+    proHardCostCapRatio,
+    audToUsdRate,
+    proHardCostCapAud,
+    proHardCostCapUsd
+  };
+}
+
+export function getDefaultPeriodCostCapUsd(
+  plan: PlanTier,
+  budget?: CostBudgetConfig
+): number | null {
+  if (plan === 'pro') {
+    return (budget ?? loadCostBudgetConfig()).proHardCostCapUsd;
+  }
+  return null;
+}
+
+/**
+ * Conservative per-task infrastructure & AI cost estimates (USD) used for
+ * real-time PRO Hard Cost Cap enforcement and billing telemetry.
+ * Note: Studio TTS cache HIT = $0.00 (never calls chargeCredits).
+ */
 export const ESTIMATED_COST_USD: Readonly<Record<CreditAction, number>> = {
-  text_script: 0.0008,
-  image_script: 0.0016,
-  audio_script: 0.0022,
-  video_script: 0.0055,
-  tts_studio: 0.0012,
-  dubbed_video: 0.0052
+  text_script: 0.001,
+  image_script: 0.002,
+  audio_script: 0.004,
+  video_script: 0.015,
+  tts_studio: 0.004,
+  dubbed_video: 0.015
 };
+
+export const AUDIO_EXTENDED_ESTIMATED_COST_USD = 0.006;
 
 export const UNLIMITED_CREDIT_SENTINEL = 999_999;
 
@@ -110,7 +201,7 @@ export function estimateActionCostUsd(
   creditsCharged?: number
 ): number {
   if (action === 'audio_script' && creditsCharged === AUDIO_EXTENDED_CREDIT_COST) {
-    return 0.0033;
+    return AUDIO_EXTENDED_ESTIMATED_COST_USD;
   }
   return ESTIMATED_COST_USD[action];
 }

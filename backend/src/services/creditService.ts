@@ -1,10 +1,14 @@
 import {
   buildCreditCostsSummary,
+  CostBudgetConfig,
   CREDIT_ACTION_LABELS,
   CreditAction,
   estimateActionCostUsd,
   getCreditCost,
   getDefaultMonthlyCredits,
+  getDefaultPeriodCostCapUsd,
+  loadCostBudgetConfig,
+  roundUsd,
   UNLIMITED_CREDIT_SENTINEL
 } from '../config/creditPolicy';
 import {
@@ -22,7 +26,10 @@ import { getMonthKey, QuotaService } from './quotaService';
 export class CreditError extends Error {
   constructor(
     public readonly statusCode: number,
-    public readonly code: 'INSUFFICIENT_CREDITS' | 'INVALID_INPUT',
+    public readonly code:
+      | 'INSUFFICIENT_CREDITS'
+      | 'COST_CAP_EXCEEDED'
+      | 'INVALID_INPUT',
     public readonly messageVi: string,
     public readonly messageEn: string,
     public readonly details?: Record<string, unknown>
@@ -42,17 +49,27 @@ export interface CreditChargeOptions {
 export interface CreditChargeOutcome {
   charged: boolean;
   amount: number;
+  estimatedCostUsd: number;
   isUnlimited: boolean;
   snapshot: CreditSnapshot;
   ledgerEntry?: CreditLedgerEntry;
 }
 
 export class CreditService {
+  private readonly costBudget: CostBudgetConfig;
+
   constructor(
     private readonly storage: StorageRepository,
     private readonly quotaService: QuotaService,
-    private readonly nowFn: () => Date = () => new Date()
-  ) {}
+    private readonly nowFn: () => Date = () => new Date(),
+    costBudget?: CostBudgetConfig
+  ) {
+    this.costBudget = costBudget ?? loadCostBudgetConfig();
+  }
+
+  getCostBudgetConfig(): CostBudgetConfig {
+    return { ...this.costBudget };
+  }
 
   resolveEffectivePlan(user: Pick<UserAccount, 'email' | 'plan'>): PlanTier {
     return this.quotaService.resolveEffectivePlan(user);
@@ -62,15 +79,31 @@ export class CreditService {
     return this.resolveEffectivePlan(user) === 'unlimited';
   }
 
+  private computeUsagePercent(
+    spendUsd: number,
+    capUsd: number | null
+  ): number | null {
+    if (capUsd === null) return null;
+    if (capUsd <= 0) return spendUsd > 0 ? 100 : 100;
+    return Math.round((spendUsd / capUsd) * 1000) / 10;
+  }
+
   private buildSnapshot(
     plan: PlanTier,
     monthKey: string,
     balance: number,
     planCredits: number,
-    bonusCredits: number
+    bonusCredits: number,
+    periodSpendUsd: number,
+    periodCostCapUsd: number | null
   ): CreditSnapshot {
     const isUnlimited = plan === 'unlimited';
     const monthlyAllowance = getDefaultMonthlyCredits(plan);
+    const safeSpend = roundUsd(periodSpendUsd);
+    const safeCap =
+      isUnlimited || periodCostCapUsd === null
+        ? null
+        : roundUsd(periodCostCapUsd);
     return {
       balance: isUnlimited ? UNLIMITED_CREDIT_SENTINEL : Math.max(0, balance),
       planCredits: isUnlimited
@@ -81,6 +114,9 @@ export class CreditService {
       monthlyCreditAllowance: monthlyAllowance,
       monthKey,
       isUnlimited,
+      periodSpendUsd: safeSpend,
+      periodCostCapUsd: safeCap,
+      periodCostUsagePercent: this.computeUsagePercent(safeSpend, safeCap),
       costs: buildCreditCostsSummary()
     };
   }
@@ -89,37 +125,51 @@ export class CreditService {
     const plan = this.resolveEffectivePlan(user);
     const monthKey = getMonthKey(this.nowFn());
     if (plan === 'unlimited') {
+      const fresh = (await this.storage.getUser(user.uid)) ?? user;
+      const spend =
+        fresh.creditMonthKey === monthKey &&
+        typeof fresh.periodSpendUsd === 'number' &&
+        Number.isFinite(fresh.periodSpendUsd)
+          ? roundUsd(fresh.periodSpendUsd)
+          : 0;
       return this.buildSnapshot(
         'unlimited',
         monthKey,
         UNLIMITED_CREDIT_SENTINEL,
         UNLIMITED_CREDIT_SENTINEL,
-        0
+        0,
+        spend,
+        null
       );
     }
 
     const allowance = getDefaultMonthlyCredits(plan);
+    const defaultCapUsd = getDefaultPeriodCostCapUsd(plan, this.costBudget);
     const ensured = await this.storage.ensureCreditBalance(
       user.uid,
       monthKey,
       allowance,
-      this.nowFn().toISOString()
+      this.nowFn().toISOString(),
+      defaultCapUsd
     );
     return this.buildSnapshot(
       plan,
       monthKey,
       ensured.balance,
       ensured.planCredits,
-      ensured.bonusCredits
+      ensured.bonusCredits,
+      ensured.periodSpendUsd,
+      ensured.periodCostCapUsd
     );
   }
 
   /**
-   * Atomically deducts credits inside a Firestore Transaction.
-   * - UNLIMITED / ADMIN_TEST_EMAILS accounts are exempt from deduction (delta = 0),
-   *   yet still write a cost-telemetry entry (`estimatedCostUsd`, `durationMs`, `inputBytes`)
-   *   to `credit_ledger` so real API/infra spend is always observable.
-   * - Blocks negative balances and throws HTTP 402 INSUFFICIENT_CREDITS when balance < cost.
+   * Dual-gate atomic check inside a Firestore Transaction:
+   * - Gate 1: creditBalance >= cost (else HTTP 402 INSUFFICIENT_CREDITS)
+   * - Gate 2 (PRO plan): periodSpendUsd + estimatedCostUsd <= periodCostCapUsd
+   *   (else HTTP 402 COST_CAP_EXCEEDED — blocks AI/TTS/ffmpeg before incurring spend)
+   * - UNLIMITED / ADMIN_TEST_EMAILS: exempt from blocking (delta = 0), still accumulates
+   *   `periodSpendUsd` and writes cost-telemetry to `credit_ledger` for billing reconciliation.
    */
   async chargeCredits(
     user: UserAccount,
@@ -141,10 +191,11 @@ export class CreditService {
     const nowIso = this.nowFn().toISOString();
 
     if (plan === 'unlimited') {
-      const ledgerEntry = await this.storage.recordCreditTelemetry({
+      const telemetry = await this.storage.recordCreditTelemetry({
         uid: user.uid,
         reason: action,
         balanceAfter: UNLIMITED_CREDIT_SENTINEL,
+        monthKey,
         estimatedCostUsd,
         durationMs,
         inputBytes: options?.inputBytes,
@@ -158,25 +209,30 @@ export class CreditService {
       return {
         charged: false,
         amount: 0,
+        estimatedCostUsd,
         isUnlimited: true,
         snapshot: this.buildSnapshot(
           'unlimited',
           monthKey,
           UNLIMITED_CREDIT_SENTINEL,
           UNLIMITED_CREDIT_SENTINEL,
-          0
+          0,
+          telemetry.periodSpendUsdAfter,
+          null
         ),
-        ledgerEntry
+        ledgerEntry: telemetry.ledgerEntry
       };
     }
 
     const allowance = getDefaultMonthlyCredits(plan);
+    const defaultCapUsd = getDefaultPeriodCostCapUsd(plan, this.costBudget);
 
     if (cost <= 0) {
       const snap = await this.getCreditSnapshot(user);
       return {
         charged: false,
         amount: 0,
+        estimatedCostUsd: 0,
         isUnlimited: false,
         snapshot: snap
       };
@@ -188,6 +244,8 @@ export class CreditService {
       reason: action,
       monthKey,
       defaultAllowance: allowance,
+      enforceCostCap: plan === 'pro',
+      defaultPeriodCostCapUsd: defaultCapUsd,
       estimatedCostUsd,
       durationMs,
       inputBytes: options?.inputBytes,
@@ -200,6 +258,29 @@ export class CreditService {
 
     if (!result.allowed) {
       const actionLabel = CREDIT_ACTION_LABELS[action];
+      if (result.blockReason === 'COST_CAP_EXCEEDED') {
+        const spent = result.periodSpendUsdBefore.toFixed(2);
+        const cap = (result.periodCostCapUsd ?? 0).toFixed(2);
+        throw new CreditError(
+          402,
+          'COST_CAP_EXCEEDED',
+          `Tài khoản Pro của bạn đã đạt trần chi phí an toàn của chu kỳ tháng này ($${spent} / $${cap} USD) cho tác vụ "${actionLabel.vi}". Ngân sách chu kỳ sẽ tự động đặt lại vào đầu tháng sau hoặc liên hệ hỗ trợ để mở rộng.`,
+          `Your Pro account has reached the monthly safety cost cap ($${spent} / $${cap} USD) for "${actionLabel.en}". Your cycle budget resets automatically next month, or contact support to expand your limit.`,
+          {
+            action,
+            periodSpendUsd: result.periodSpendUsdBefore,
+            periodCostCapUsd: result.periodCostCapUsd,
+            estimatedTaskCostUsd: estimatedCostUsd,
+            periodCostUsagePercent: this.computeUsagePercent(
+              result.periodSpendUsdBefore,
+              result.periodCostCapUsd
+            ),
+            monthKey,
+            plan
+          }
+        );
+      }
+
       throw new CreditError(
         402,
         'INSUFFICIENT_CREDITS',
@@ -219,27 +300,31 @@ export class CreditService {
     return {
       charged: true,
       amount: cost,
+      estimatedCostUsd,
       isUnlimited: false,
       snapshot: this.buildSnapshot(
         plan,
         monthKey,
         result.balanceAfter,
         result.planCreditsAfter,
-        result.bonusCreditsAfter
+        result.bonusCreditsAfter,
+        result.periodSpendUsdAfter,
+        result.periodCostCapUsd
       ),
       ledgerEntry: result.ledgerEntry
     };
   }
 
   /**
-   * Atomically refunds previously charged credits inside a Firestore Transaction
-   * whenever Vertex AI / TTS / ffmpeg fails mid-request (`reason: 'refund_ai_error'`).
+   * Atomically refunds BOTH charged credits AND accumulated `periodSpendUsd` inside
+   * a Firestore Transaction whenever Vertex AI / TTS / ffmpeg fails mid-request.
    */
   async refundCredits(
     user: UserAccount,
     amount: number,
     action: CreditAction,
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown>,
+    refundCostUsd?: number
   ): Promise<CreditSnapshot | null> {
     const safeAmount = Math.max(0, Math.floor(amount));
     if (safeAmount <= 0 || this.isExemptFromCredits(user)) {
@@ -249,6 +334,11 @@ export class CreditService {
     const plan = this.resolveEffectivePlan(user);
     const monthKey = getMonthKey(this.nowFn());
     const allowance = getDefaultMonthlyCredits(plan);
+    const defaultCapUsd = getDefaultPeriodCostCapUsd(plan, this.costBudget);
+    const estimatedCostUsd =
+      refundCostUsd !== undefined
+        ? roundUsd(refundCostUsd)
+        : estimateActionCostUsd(action, safeAmount);
 
     const res = await this.storage.refundCreditsTx({
       uid: user.uid,
@@ -256,6 +346,8 @@ export class CreditService {
       reason: 'refund_ai_error',
       monthKey,
       defaultAllowance: allowance,
+      defaultPeriodCostCapUsd: defaultCapUsd,
+      estimatedCostUsd,
       metadata: {
         refundedAction: action,
         ...(metadata ?? {})
@@ -268,13 +360,15 @@ export class CreditService {
       monthKey,
       res.balanceAfter,
       res.planCreditsAfter,
-      res.bonusCreditsAfter
+      res.bonusCreditsAfter,
+      res.periodSpendUsdAfter,
+      res.periodCostCapUsd
     );
   }
 
   /**
    * Top up monthly plan credits when a user upgrades plan (e.g., FREE -> PRO grants 250 plan credits)
-   * while keeping any separate bonus/top-up credits intact.
+   * while keeping any separate bonus/top-up credits intact and applying PRO default Hard Cost Cap.
    */
   async grantOnPlanUpgrade(
     user: UserAccount,
@@ -282,24 +376,37 @@ export class CreditService {
   ): Promise<CreditSnapshot> {
     const monthKey = getMonthKey(this.nowFn());
     if (nextPlan === 'unlimited' || this.isExemptFromCredits(user)) {
+      const fresh = (await this.storage.getUser(user.uid)) ?? user;
+      const spend =
+        fresh.creditMonthKey === monthKey &&
+        typeof fresh.periodSpendUsd === 'number'
+          ? roundUsd(fresh.periodSpendUsd)
+          : 0;
       return this.buildSnapshot(
         'unlimited',
         monthKey,
         UNLIMITED_CREDIT_SENTINEL,
         UNLIMITED_CREDIT_SENTINEL,
-        0
+        0,
+        spend,
+        null
       );
     }
 
     const allowance = getDefaultMonthlyCredits(nextPlan);
+    const nextCapUsd = getDefaultPeriodCostCapUsd(nextPlan, this.costBudget);
     const current = await this.storage.ensureCreditBalance(
       user.uid,
       monthKey,
       getDefaultMonthlyCredits(user.plan),
-      this.nowFn().toISOString()
+      this.nowFn().toISOString(),
+      nextCapUsd
     );
 
-    const targetTotal = Math.max(current.balance, allowance + current.bonusCredits);
+    const targetTotal = Math.max(
+      current.balance,
+      allowance + current.bonusCredits
+    );
     if (targetTotal > current.balance) {
       const res = await this.storage.adjustCreditsTx({
         uid: user.uid,
@@ -308,7 +415,12 @@ export class CreditService {
         reason: 'monthly_reset',
         monthKey,
         defaultAllowance: allowance,
-        metadata: { fromPlan: user.plan, toPlan: nextPlan, trigger: 'plan_upgrade' },
+        defaultPeriodCostCapUsd: nextCapUsd,
+        metadata: {
+          fromPlan: user.plan,
+          toPlan: nextPlan,
+          trigger: 'plan_upgrade'
+        },
         nowIso: this.nowFn().toISOString()
       });
       return this.buildSnapshot(
@@ -316,7 +428,9 @@ export class CreditService {
         monthKey,
         res.balanceAfter,
         res.planCreditsAfter,
-        res.bonusCreditsAfter
+        res.bonusCreditsAfter,
+        res.periodSpendUsd,
+        res.periodCostCapUsd
       );
     }
 
@@ -325,7 +439,9 @@ export class CreditService {
       monthKey,
       current.balance,
       current.planCredits,
-      current.bonusCredits
+      current.bonusCredits,
+      current.periodSpendUsd,
+      current.periodCostCapUsd
     );
   }
 
@@ -352,6 +468,7 @@ export class CreditService {
     const defaultAllowance = getDefaultMonthlyCredits(
       storedPlan === 'unlimited' ? 'pro' : storedPlan
     );
+    const defaultCapUsd = getDefaultPeriodCostCapUsd(plan, this.costBudget);
 
     const result = await this.storage.adjustCreditsTx({
       uid: params.targetUser.uid,
@@ -360,6 +477,7 @@ export class CreditService {
       reason: 'admin_adjust',
       monthKey,
       defaultAllowance,
+      defaultPeriodCostCapUsd: defaultCapUsd,
       metadata: {
         adminEmail: params.adminEmail,
         mode: params.mode,
@@ -391,7 +509,9 @@ export class CreditService {
         monthKey,
         result.balanceAfter,
         result.planCreditsAfter,
-        result.bonusCreditsAfter
+        result.bonusCreditsAfter,
+        result.periodSpendUsd,
+        result.periodCostCapUsd
       )
     };
   }
