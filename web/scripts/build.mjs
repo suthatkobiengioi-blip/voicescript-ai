@@ -86,6 +86,10 @@ for (const page of PUBLIC_PAGES) {
     errors.push(`${page}: MUST NOT expose /admin link on public pages`);
   }
 
+  if (html.includes('admin-alerts-card') || html.includes('/api/admin/alerts')) {
+    errors.push(`${page}: MUST NOT expose admin anomaly alerts on public pages`);
+  }
+
   const hrefMatches = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
   for (const href of hrefMatches) {
     if (
@@ -123,6 +127,9 @@ if (!appHtml.includes('data-set-lang="vi"') || !appHtml.includes('data-set-lang=
 if (/href="\/admin\b/i.test(appHtml)) {
   errors.push('app.html: MUST NOT expose /admin link');
 }
+if (appHtml.includes('admin-alerts-card') || appHtml.includes('/api/admin/alerts')) {
+  errors.push('app.html: MUST NOT expose admin anomaly alerts');
+}
 for (const step of ['login', 'register', 'email_otp', 'totp_2fa', 'authenticated']) {
   if (!appHtml.includes(`data-auth-step="${step}"`)) {
     errors.push(`app.html: missing data-auth-step="${step}" container`);
@@ -140,6 +147,9 @@ if (!/<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/?>/i.test(adminH
 }
 if (!adminHtml.includes('/assets/admin.css') || !adminHtml.includes('/assets/admin.js')) {
   errors.push('admin.html: missing /assets/admin.css or /assets/admin.js');
+}
+if (!adminHtml.includes('id="admin-alerts-card"')) {
+  errors.push('admin.html: missing #admin-alerts-card Anomaly Alerts section');
 }
 if (!adminHtml.includes('data-set-lang="vi"') || !adminHtml.includes('data-set-lang="en"')) {
   errors.push('admin.html: missing VI/EN switcher');

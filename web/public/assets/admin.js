@@ -47,6 +47,7 @@
     users: [],
     selectedUids: new Set(),
     deleteModalTargets: [],
+    alertsReport: null,
     auditLogs: [],
     modalAction: null,
     aiOpen: false,
@@ -69,6 +70,11 @@
       legacyQuotaLabel: (used, limit) => `Quota cũ: ${used}/${limit}`,
       legacyQuotaTitle:
         'Trường hạn mức cũ (legacy) — giữ tương thích ngược với ứng dụng di động',
+      alertsNominalTitle: 'Hệ thống bình thường',
+      alertsActiveTitle: 'Cảnh báo bất thường',
+      alertsUpdatedAt: (time) => `Cập nhật ${time}`,
+      alertsAskAiPrompt:
+        'Kiểm tra và phân tích chi tiết các cảnh báo bất thường hiện tại bằng get_anomaly_alerts, nêu nguyên nhân khả dĩ và đề xuất hướng xử lý an toàn (không tự động khóa tài khoản).',
       changePlan: 'Đổi gói',
       adjustCredit: 'Credit',
       resetQuota: 'Quota',
@@ -139,6 +145,11 @@
       legacyQuotaLabel: (used, limit) => `Legacy quota: ${used}/${limit}`,
       legacyQuotaTitle:
         'Legacy monthly quota field — kept for mobile app backward compatibility',
+      alertsNominalTitle: 'All systems normal',
+      alertsActiveTitle: 'Anomaly Alerts',
+      alertsUpdatedAt: (time) => `Updated ${time}`,
+      alertsAskAiPrompt:
+        'Inspect and analyze all current anomaly alerts using get_anomaly_alerts, summarize root causes, and suggest safe next steps (do not auto-lock any accounts).',
       changePlan: 'Change Plan',
       adjustCredit: 'Credits',
       resetQuota: 'Quota',
@@ -265,6 +276,7 @@
     if (state.token) {
       renderUsersTable();
       renderAuditTable();
+      renderAlertsPanel();
       renderAiMessages();
     }
   }
@@ -350,6 +362,21 @@
     return data;
   }
 
+  function clearAlertsPanel() {
+    state.alertsReport = null;
+    const card = $('admin-alerts-card');
+    const badges = $('alerts-badges');
+    const updatedAt = $('alerts-updated-at');
+    const list = $('admin-alerts-list');
+    if (badges) badges.replaceChildren();
+    if (updatedAt) updatedAt.textContent = '';
+    if (list) {
+      list.replaceChildren();
+      setVisible(list, false);
+    }
+    setVisible(card, false);
+  }
+
   function setAuthStep(nextStep) {
     const step = AUTH_STEPS.has(nextStep) ? nextStep : 'credentials';
     state.step = step;
@@ -375,6 +402,7 @@
       showDashError('');
       showDashToast('');
       setAiDrawerOpen(false);
+      clearAlertsPanel();
     }
   }
 
@@ -387,6 +415,7 @@
     state.selectedUids.clear();
     state.deleteModalTargets = [];
     state.aiMessages = [];
+    clearAlertsPanel();
     setAiDrawerOpen(false);
     setVisible($('admin-delete-backdrop'), false);
     setVisible($('users-bulk-bar'), false);
@@ -418,7 +447,7 @@
     setAuthStep('authenticated');
 
     renderOverview(overview);
-    await Promise.all([loadUsers(), loadAuditLogs()]);
+    await Promise.all([loadUsers(), loadAuditLogs(), loadAlerts()]);
   }
 
   function renderOverview(data) {
@@ -443,6 +472,122 @@
     $('kpi-month-key').textContent = data.monthKey || '—';
     if (data.monthKey) {
       $('admin-month-subtitle').textContent = t().monthSubtitle(data.monthKey);
+    }
+  }
+
+  function formatShortTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function renderAlertsPanel() {
+    const card = $('admin-alerts-card');
+    const titleEl = $('alerts-title');
+    const badgesEl = $('alerts-badges');
+    const updatedEl = $('alerts-updated-at');
+    const listEl = $('admin-alerts-list');
+    if (!card || !titleEl || !badgesEl || !updatedEl || !listEl) return;
+
+    if (state.step !== 'authenticated' || !state.token || !state.alertsReport) {
+      setVisible(card, false);
+      return;
+    }
+
+    const report = state.alertsReport;
+    const summary = report.summary || { critical: 0, warning: 0, info: 0 };
+    const critical = Number(summary.critical || 0);
+    const warning = Number(summary.warning || 0);
+    const info = Number(summary.info || 0);
+    const alerts = Array.isArray(report.alerts) ? report.alerts : [];
+    const isEn = state.lang === 'en';
+    const hasCriticalOrWarning = critical > 0 || warning > 0;
+
+    card.classList.remove('is-nominal', 'is-warning', 'is-critical');
+    badgesEl.replaceChildren();
+    listEl.replaceChildren();
+
+    const shortTime = formatShortTime(report.generatedAt);
+    updatedEl.textContent = shortTime ? t().alertsUpdatedAt(shortTime) : '';
+
+    if (!hasCriticalOrWarning) {
+      card.classList.add('is-nominal');
+      titleEl.textContent = t().alertsNominalTitle;
+      if (info > 0) {
+        badgesEl.appendChild(makePill(`Info: ${info}`, 'is-blue'));
+      }
+      setVisible(listEl, false);
+      setVisible(card, true);
+      return;
+    }
+
+    card.classList.add(critical > 0 ? 'is-critical' : 'is-warning');
+    titleEl.textContent = t().alertsActiveTitle;
+
+    if (critical > 0) {
+      badgesEl.appendChild(makePill(`Critical: ${critical}`, 'is-red'));
+    }
+    if (warning > 0) {
+      badgesEl.appendChild(makePill(`Warning: ${warning}`, 'is-amber'));
+    }
+    if (info > 0) {
+      badgesEl.appendChild(makePill(`Info: ${info}`, 'is-blue'));
+    }
+
+    for (const alert of alerts.slice(0, 6)) {
+      const row = document.createElement('div');
+      row.className = 'alert-row';
+
+      const main = document.createElement('div');
+      main.className = 'alert-row-main';
+
+      const sev = String(alert.severity || 'info').toLowerCase();
+      const sevTone =
+        sev === 'critical' ? 'is-red' : sev === 'warning' ? 'is-amber' : 'is-blue';
+      main.appendChild(makePill(sev.toUpperCase(), sevTone));
+
+      const body = document.createElement('div');
+      body.className = 'alert-row-body';
+
+      const rowTitle = document.createElement('div');
+      rowTitle.className = 'alert-row-title';
+      rowTitle.textContent = isEn
+        ? alert.titleEn || alert.titleVi || alert.code
+        : alert.titleVi || alert.titleEn || alert.code;
+
+      const rowMsg = document.createElement('div');
+      rowMsg.className = 'alert-row-msg';
+      rowMsg.textContent = isEn
+        ? alert.messageEn || alert.messageVi || ''
+        : alert.messageVi || alert.messageEn || '';
+
+      body.append(rowTitle, rowMsg);
+      main.appendChild(body);
+      row.appendChild(main);
+
+      if (alert.windowLabel) {
+        row.appendChild(makePill(String(alert.windowLabel), ''));
+      }
+
+      listEl.appendChild(row);
+    }
+
+    setVisible(listEl, alerts.length > 0);
+    setVisible(card, true);
+  }
+
+  async function loadAlerts() {
+    if (!state.token) return;
+    try {
+      const data = await apiRequest('/api/admin/alerts');
+      state.alertsReport = data;
+      renderAlertsPanel();
+    } catch {
+      // Keep dashboard operational even if alerts endpoint encounters transient failure
+      if (!state.alertsReport) {
+        clearAlertsPanel();
+      }
     }
   }
 
@@ -743,7 +888,7 @@
         closeDeleteModal();
         showDashToast(t().deleteSuccessBulk(resp.deletedCount ?? uids.length));
       }
-      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs(), loadAlerts()]);
     } catch (err) {
       closeDeleteModal();
       showDashError(err.message || t().networkError);
@@ -1141,7 +1286,7 @@
 
       closeActionModal();
       showDashToast(t().updateSuccess(user.email));
-      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs(), loadAlerts()]);
     } catch (err) {
       closeActionModal();
       showDashError(err.message || t().networkError);
@@ -1297,7 +1442,7 @@
     $('admin-refresh-btn').addEventListener('click', async () => {
       showDashError('');
       try {
-        await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+        await Promise.all([loadOverview(), loadUsers(), loadAuditLogs(), loadAlerts()]);
       } catch (err) {
         if (err.status === 401 || err.status === 403) {
           clearSession();
@@ -1314,6 +1459,25 @@
         await loadAuditLogs();
       } catch (err) {
         showDashError(err.message || t().networkError);
+      }
+    });
+
+    // Anomaly Alerts controls
+    $('alerts-refresh-btn').addEventListener('click', async () => {
+      const btn = $('alerts-refresh-btn');
+      if (btn) btn.disabled = true;
+      try {
+        await loadAlerts();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    $('alerts-ask-ai-btn').addEventListener('click', () => {
+      if (!state.token || state.step !== 'authenticated') return;
+      setAiDrawerOpen(true);
+      if (!state.aiBusy) {
+        void sendAiMessage(t().alertsAskAiPrompt);
       }
     });
 
@@ -1671,7 +1835,7 @@
           ? `Admin AI executed action (${msg.auditId || resp.actionId}).`
           : `Trợ lý Admin AI đã thực thi thành công (${msg.auditId || resp.actionId}).`
       );
-      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs()]);
+      await Promise.all([loadOverview(), loadUsers(), loadAuditLogs(), loadAlerts()]);
     } catch (err) {
       msg.actionStatus = 'pending';
       state.aiMessages.push({
@@ -1704,6 +1868,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     setAuthStep('credentials');
+    clearAlertsPanel();
     setVisible($('admin-modal-backdrop'), false);
     setVisible($('admin-delete-backdrop'), false);
     setVisible($('users-bulk-bar'), false);

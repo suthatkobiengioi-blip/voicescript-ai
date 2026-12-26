@@ -19,7 +19,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/assets/styles.css" />
-    <link rel="stylesheet" href="/assets/admin.css?v=8" />
+    <link rel="stylesheet" href="/assets/admin.css?v=9" />
   </head>
   <body class="admin-body">
     <header class="site-header">
@@ -302,6 +302,45 @@
               <span id="kpi-month-key" class="mini-pill">—</span>
             </div>
           </article>
+        </section>
+
+        <!-- Anomaly Alerts Strip / Card (Authenticated Admin Only) -->
+        <section
+          id="admin-alerts-card"
+          class="alerts-card is-nominal"
+          aria-label="Anomaly Alerts"
+          hidden
+          aria-hidden="true"
+        >
+          <div class="alerts-head">
+            <div class="alerts-head-left">
+              <span id="alerts-status-dot" class="alerts-status-dot" aria-hidden="true"></span>
+              <strong id="alerts-title" class="alerts-title">Hệ thống bình thường</strong>
+              <div id="alerts-badges" class="alerts-badges"></div>
+              <span id="alerts-updated-at" class="alerts-updated-at"></span>
+            </div>
+            <div class="alerts-head-actions">
+              <button
+                type="button"
+                id="alerts-refresh-btn"
+                class="btn-outline btn-sm"
+                data-vi="Làm mới"
+                data-en="Refresh"
+              >
+                Làm mới
+              </button>
+              <button
+                type="button"
+                id="alerts-ask-ai-btn"
+                class="btn-primary-soft btn-sm"
+                data-vi="✦ Hỏi AI phân tích"
+                data-en="✦ Ask AI to Analyze"
+              >
+                ✦ Hỏi AI phân tích
+              </button>
+            </div>
+          </div>
+          <div id="admin-alerts-list" class="alerts-list" hidden aria-hidden="true"></div>
         </section>
 
         <!-- Panel Tabs -->
@@ -702,6 +741,6 @@
       </aside>
     </div>
 
-    <script src="/assets/admin.js?v=8" defer></script>
+    <script src="/assets/admin.js?v=9" defer></script>
   </body>
 </html>

@@ -383,6 +383,159 @@ button:disabled {
   color: var(--danger);
 }
 
+/* Anomaly Alerts Card (Authenticated Admin Only) */
+.alerts-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 13px 18px;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.alerts-card.is-nominal {
+  background: var(--success-soft);
+  border-color: var(--success-soft-border);
+}
+
+.alerts-card.is-warning {
+  background: var(--secondary-soft);
+  border-color: var(--secondary-soft-border);
+  border-left: 4px solid var(--secondary);
+}
+
+.alerts-card.is-critical {
+  background: var(--danger-soft);
+  border-color: var(--danger-soft-border);
+  border-left: 4px solid var(--danger);
+}
+
+.alerts-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.alerts-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.alerts-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+.alerts-card.is-warning .alerts-status-dot {
+  background: var(--secondary);
+}
+
+.alerts-card.is-critical .alerts-status-dot {
+  background: var(--danger);
+}
+
+.alerts-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--success-text);
+  white-space: nowrap;
+}
+
+.alerts-card.is-warning .alerts-title {
+  color: var(--secondary-text);
+}
+
+.alerts-card.is-critical .alerts-title {
+  color: var(--danger);
+}
+
+.alerts-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.alerts-updated-at {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.alerts-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alerts-head-actions button {
+  white-space: nowrap;
+}
+
+.alerts-card.is-nominal .alerts-head-actions .btn-outline,
+.alerts-card.is-warning .alerts-head-actions .btn-outline,
+.alerts-card.is-critical .alerts-head-actions .btn-outline {
+  background: var(--surface);
+}
+
+.alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.alert-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.alert-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.alert-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.alert-row-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.alert-row-msg {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 /* Segmented Tabs */
 .admin-tabs {
   display: inline-flex;
