@@ -16,13 +16,22 @@ function createTestHarness(overrides?: {
     overrides?.startIso ?? '2026-12-10T00:00:00.000Z'
   ).getTime();
 
+  const nodeEnv = overrides?.nodeEnv ?? 'test';
   const config = loadConfig({
-    NODE_ENV: overrides?.nodeEnv ?? 'test',
+    NODE_ENV: nodeEnv,
     GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
     GEMINI_MODEL: 'gemini-3.5-flash',
     AI_MODE: 'mock',
     STORAGE_MODE: 'memory',
     AUTH_MODE: 'local',
+    LOCAL_AUTH_SECRET:
+      nodeEnv === 'production'
+        ? 'unit-test-production-local-auth-secret-32chars'
+        : undefined,
+    TWO_FACTOR_ENCRYPTION_KEY:
+      nodeEnv === 'production'
+        ? 'unit-test-production-two-factor-key-32chars'
+        : undefined,
     GEMINI_API_KEY: 'test-secret-do-not-leak',
     ADMIN_TEST_EMAILS: overrides?.adminTestEmails
   });

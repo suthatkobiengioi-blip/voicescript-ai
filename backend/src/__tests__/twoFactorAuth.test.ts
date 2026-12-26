@@ -275,4 +275,181 @@ describe('Per-Account 2FA (TOTP + One-Time Recovery Codes) & Milestone 2 Readine
       'APPLE_SIGN_IN_NOT_CONFIGURED'
     );
   });
+
+  it('fails fast in production when Secret Manager secrets are missing or use dev fallbacks', () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        AUTH_MODE: 'local',
+        GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802'
+      })
+    ).toThrow(/LOCAL_AUTH_SECRET/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        AUTH_MODE: 'local',
+        GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+        LOCAL_AUTH_SECRET: 'voicescript-local-project-06e7aa23-67ed-4e16-802',
+        TWO_FACTOR_ENCRYPTION_KEY: 'a-strong-production-2fa-key-32-chars'
+      })
+    ).toThrow(/LOCAL_AUTH_SECRET/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        AUTH_MODE: 'local',
+        GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+        LOCAL_AUTH_SECRET: 'a-strong-production-local-auth-secret'
+      })
+    ).toThrow(/TWO_FACTOR_ENCRYPTION_KEY/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        AUTH_MODE: 'local',
+        GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+        LOCAL_AUTH_SECRET: 'a-strong-production-local-auth-secret',
+        TWO_FACTOR_ENCRYPTION_KEY: 'toorex-2fa-dev-project-06e7aa23-67ed-4e16-802'
+      })
+    ).toThrow(/TWO_FACTOR_ENCRYPTION_KEY/);
+
+    const validProd = loadConfig({
+      NODE_ENV: 'production',
+      AUTH_MODE: 'local',
+      GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+      LOCAL_AUTH_SECRET: 'prod-secret-manager-local-auth-value-64',
+      TWO_FACTOR_ENCRYPTION_KEY: 'prod-secret-manager-two-factor-value-64'
+    });
+    expect(validProd.localAuthSecret).toBe('prod-secret-manager-local-auth-value-64');
+    expect(validProd.twoFactorEncryptionKey).toBe(
+      'prod-secret-manager-two-factor-value-64'
+    );
+  });
+
+  it('transparently decrypts and re-encrypts legacy 2FA secrets during key rotation without locking out users', async () => {
+    const legacyKey = 'toorex-2fa-dev-project-06e7aa23-67ed-4e16-802';
+    const rotatedKey = 'new-secret-manager-2fa-key-material-64-chars';
+    let currentMs = new Date('2026-12-26T09:00:00.000Z').getTime();
+
+    // 1. Enroll a user using the legacy key
+    const legacyConfig = loadConfig({
+      NODE_ENV: 'test',
+      GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+      AI_MODE: 'mock',
+      STORAGE_MODE: 'memory',
+      AUTH_MODE: 'local',
+      LOCAL_AUTH_SECRET: 'old-local-auth-secret-material-32',
+      TWO_FACTOR_ENCRYPTION_KEY: legacyKey
+    });
+    const legacyBundle = createVoiceScriptApp({
+      config: legacyConfig,
+      nowFn: () => new Date(currentMs),
+      nowMsFn: () => currentMs
+    });
+
+    const adminLoginOld = await signIn(legacyBundle.app, 'admin@toorex.app');
+    const setupRes = await request(legacyBundle.app)
+      .post('/api/auth/2fa/totp/setup')
+      .set('Authorization', `Bearer ${adminLoginOld.token}`);
+    expect(setupRes.status).toBe(200);
+    const totpSecret = setupRes.body.manualKey as string;
+
+    const enrollRes = await request(legacyBundle.app)
+      .post('/api/auth/2fa/totp/verify-enroll')
+      .set('Authorization', `Bearer ${adminLoginOld.token}`)
+      .send({ code: generateTotpCode(totpSecret, currentMs) });
+    expect(enrollRes.status).toBe(200);
+
+    const beforeRecord = await legacyBundle.storage.getTwoFactorRecord(
+      adminLoginOld.user.uid
+    );
+    expect(beforeRecord?.encryptedSecret).toBeTruthy();
+    // Confirm ciphertext cannot be decrypted by the new key yet
+    expect(() =>
+      decryptTotpSecret(
+        beforeRecord!.encryptedSecret!,
+        adminLoginOld.user.uid,
+        rotatedKey
+      )
+    ).toThrow();
+
+    // 2. Rotate BOTH LOCAL_AUTH_SECRET and TWO_FACTOR_ENCRYPTION_KEY (with previous key set for transition)
+    const migrationConfig = loadConfig({
+      NODE_ENV: 'production',
+      GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+      AI_MODE: 'mock',
+      STORAGE_MODE: 'memory',
+      AUTH_MODE: 'local',
+      LOCAL_AUTH_SECRET: 'new-secret-manager-local-auth-secret-64',
+      TWO_FACTOR_ENCRYPTION_KEY: rotatedKey,
+      TWO_FACTOR_PREVIOUS_ENCRYPTION_KEY: legacyKey
+    });
+    const migrationBundle = createVoiceScriptApp({
+      config: migrationConfig,
+      storage: legacyBundle.storage,
+      nowFn: () => new Date(currentMs),
+      nowMsFn: () => currentMs
+    });
+
+    // Old session token is invalidated immediately after LOCAL_AUTH_SECRET rotation
+    const staleMe = await request(migrationBundle.app)
+      .get('/api/me')
+      .set('Authorization', `Bearer ${adminLoginOld.token}`);
+    expect(staleMe.status).toBe(401);
+
+    // User signs in again and passes TOTP challenge -> triggers automatic re-encryption
+    const adminLoginNew = await signIn(migrationBundle.app, 'admin@toorex.app');
+    expect(adminLoginNew.requiresTwoFactor).toBe(true);
+
+    currentMs += 30_000;
+    const challengeRes = await request(migrationBundle.app)
+      .post('/api/auth/2fa/challenge')
+      .set('Authorization', `Bearer ${adminLoginNew.token}`)
+      .send({ code: generateTotpCode(totpSecret, currentMs) });
+    expect(challengeRes.status).toBe(200);
+    expect(challengeRes.body.verified).toBe(true);
+    expect(challengeRes.body.methodUsed).toBe('totp');
+
+    const upgradedRecord = await legacyBundle.storage.getTwoFactorRecord(
+      adminLoginOld.user.uid
+    );
+    expect(upgradedRecord?.encryptedSecret).toBeTruthy();
+    expect(upgradedRecord?.encryptedSecret).not.toBe(
+      beforeRecord?.encryptedSecret
+    );
+    // Stored secret is now encrypted under the NEW key
+    expect(
+      decryptTotpSecret(
+        upgradedRecord!.encryptedSecret!,
+        adminLoginOld.user.uid,
+        rotatedKey
+      )
+    ).toBe(totpSecret);
+
+    // 3. Remove TWO_FACTOR_PREVIOUS_ENCRYPTION_KEY -> TOTP still works with new key alone
+    const finalConfig = loadConfig({
+      NODE_ENV: 'production',
+      GOOGLE_CLOUD_PROJECT: 'project-06e7aa23-67ed-4e16-802',
+      AI_MODE: 'mock',
+      STORAGE_MODE: 'memory',
+      AUTH_MODE: 'local',
+      LOCAL_AUTH_SECRET: 'new-secret-manager-local-auth-secret-64',
+      TWO_FACTOR_ENCRYPTION_KEY: rotatedKey
+    });
+    const finalBundle = createVoiceScriptApp({
+      config: finalConfig,
+      storage: legacyBundle.storage,
+      nowFn: () => new Date(currentMs),
+      nowMsFn: () => currentMs
+    });
+
+    currentMs += 30_000;
+    const postCleanupChallenge = await request(finalBundle.app)
+      .post('/api/auth/2fa/challenge')
+      .set('Authorization', `Bearer ${adminLoginNew.token}`)
+      .send({ code: generateTotpCode(totpSecret, currentMs) });
+    expect(postCleanupChallenge.status).toBe(200);
+    expect(postCleanupChallenge.body.verified).toBe(true);
+  });
 });

@@ -111,7 +111,9 @@ export interface AppConfig {
   aiMode: 'live' | 'mock';
   storageMode: 'firestore' | 'memory';
   authMode: 'firebase' | 'local';
+  localAuthSecret?: string;
   twoFactorEncryptionKey: string;
+  twoFactorPreviousEncryptionKey?: string;
   appleSignInEnabled: boolean;
   appleServiceId: string;
   googleSignInEnabled: boolean;
@@ -127,11 +129,14 @@ export interface AppConfig {
   adminAiAssistantEnabled?: boolean;
 }
 
+const MIN_PRODUCTION_SECRET_LENGTH = 16;
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const gcpProjectId = env.GOOGLE_CLOUD_PROJECT || DEFAULT_GCP_PROJECT_ID;
   const geminiApiKey = env.GEMINI_API_KEY || '';
   const useVertexAi = env.GOOGLE_GENAI_USE_VERTEXAI === 'true';
   const nodeEnv = env.NODE_ENV || 'development';
+  const isProduction = nodeEnv === 'production';
 
   const aiMode: 'live' | 'mock' =
     env.AI_MODE === 'mock'
@@ -148,10 +153,44 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const authMode: 'firebase' | 'local' =
     env.AUTH_MODE === 'firebase' ? 'firebase' : 'local';
 
+  const rawLocalAuthSecret = env.LOCAL_AUTH_SECRET?.trim() || '';
+  const rawTwoFactorKey = env.TWO_FACTOR_ENCRYPTION_KEY?.trim() || '';
+  const rawPreviousTwoFactorKey =
+    env.TWO_FACTOR_PREVIOUS_ENCRYPTION_KEY?.trim() || '';
+
+  if (isProduction) {
+    if (authMode === 'local') {
+      if (
+        rawLocalAuthSecret.length < MIN_PRODUCTION_SECRET_LENGTH ||
+        rawLocalAuthSecret.startsWith('voicescript-local-')
+      ) {
+        throw new Error(
+          'LOCAL_AUTH_SECRET is required in production (min 16 chars, no dev fallback) when AUTH_MODE=local. Mount it via GCP Secret Manager.'
+        );
+      }
+    }
+    if (
+      rawTwoFactorKey.length < MIN_PRODUCTION_SECRET_LENGTH ||
+      rawTwoFactorKey.startsWith('toorex-2fa-dev-')
+    ) {
+      throw new Error(
+        'TWO_FACTOR_ENCRYPTION_KEY is required in production (min 16 chars, no dev fallback). Mount it via GCP Secret Manager.'
+      );
+    }
+  }
+
+  const localAuthSecret =
+    rawLocalAuthSecret || `voicescript-local-${gcpProjectId}`;
+
   const twoFactorEncryptionKey =
-    env.TWO_FACTOR_ENCRYPTION_KEY ||
-    env.LOCAL_AUTH_SECRET ||
+    rawTwoFactorKey ||
+    rawLocalAuthSecret ||
     `toorex-2fa-dev-${gcpProjectId}`;
+
+  const twoFactorPreviousEncryptionKey =
+    rawPreviousTwoFactorKey && rawPreviousTwoFactorKey !== twoFactorEncryptionKey
+      ? rawPreviousTwoFactorKey
+      : undefined;
 
   return {
     port: Number(env.PORT || 8080),
@@ -165,7 +204,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     aiMode,
     storageMode,
     authMode,
+    localAuthSecret,
     twoFactorEncryptionKey,
+    twoFactorPreviousEncryptionKey,
     appleSignInEnabled: env.APPLE_SIGN_IN_ENABLED === 'true',
     appleServiceId: env.APPLE_SERVICE_ID || '',
     googleSignInEnabled: env.GOOGLE_SIGN_IN_ENABLED === 'true',

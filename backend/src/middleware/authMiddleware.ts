@@ -27,9 +27,21 @@ export class AuthService {
     private readonly config: AppConfig,
     private readonly storage: StorageRepository
   ) {
+    const configuredSecret =
+      config.localAuthSecret?.trim() || process.env.LOCAL_AUTH_SECRET?.trim() || '';
+
+    if (
+      config.nodeEnv === 'production' &&
+      config.authMode === 'local' &&
+      (!configuredSecret || configuredSecret.startsWith('voicescript-local-'))
+    ) {
+      throw new Error(
+        'LOCAL_AUTH_SECRET must be configured via Secret Manager in production.'
+      );
+    }
+
     this.localSecret =
-      process.env.LOCAL_AUTH_SECRET ||
-      `voicescript-local-${config.gcpProjectId}`;
+      configuredSecret || `voicescript-local-${config.gcpProjectId}`;
 
     if (config.authMode === 'firebase' && admin.apps.length === 0) {
       admin.initializeApp({ projectId: config.gcpProjectId });

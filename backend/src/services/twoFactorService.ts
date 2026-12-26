@@ -288,6 +288,33 @@ export function decryptTotpSecret(
   return decrypted.toString('utf8');
 }
 
+/**
+ * Decrypts a stored TOTP secret using the primary key first, falling back to
+ * `previousKeyMaterial` during a key-rotation window so existing 2FA accounts
+ * can be transparently re-encrypted without locking out users.
+ */
+export function decryptTotpSecretWithFallback(
+  envelope: string,
+  uid: string,
+  primaryKeyMaterial: string,
+  previousKeyMaterial?: string
+): { secret: string; rotatedFromPrevious: boolean } {
+  try {
+    return {
+      secret: decryptTotpSecret(envelope, uid, primaryKeyMaterial),
+      rotatedFromPrevious: false
+    };
+  } catch (primaryErr) {
+    if (previousKeyMaterial && previousKeyMaterial !== primaryKeyMaterial) {
+      return {
+        secret: decryptTotpSecret(envelope, uid, previousKeyMaterial),
+        rotatedFromPrevious: true
+      };
+    }
+    throw primaryErr;
+  }
+}
+
 export interface TotpSetupResult {
   otpauthUri: string;
   manualKey: string;
@@ -464,10 +491,11 @@ export class TwoFactorService {
       );
     }
 
-    const secret = decryptTotpSecret(
+    const { secret, rotatedFromPrevious } = decryptTotpSecretWithFallback(
       record.pendingEncryptedSecret,
       user.uid,
-      this.config.twoFactorEncryptionKey
+      this.config.twoFactorEncryptionKey,
+      this.config.twoFactorPreviousEncryptionKey
     );
 
     const check = verifyTotpCode(secret, rawCode, {
@@ -492,13 +520,16 @@ export class TwoFactorService {
       hashRecoveryCode(code)
     );
     const nowIso = new Date(this.nowMsFn()).toISOString();
+    const persistedEncryptedSecret = rotatedFromPrevious
+      ? encryptTotpSecret(secret, user.uid, this.config.twoFactorEncryptionKey)
+      : record.pendingEncryptedSecret;
 
     const updated: UserTwoFactorRecord = {
       uid: user.uid,
       email: user.email.trim().toLowerCase(),
       status: 'enabled',
       method: 'totp',
-      encryptedSecret: record.pendingEncryptedSecret,
+      encryptedSecret: persistedEncryptedSecret,
       pendingEncryptedSecret: null,
       recoveryCodes: hashedRecoveryCodes,
       lastUsedTotpStep: check.matchedStep,
@@ -535,13 +566,14 @@ export class TwoFactorService {
     const nowIso = new Date(nowMs).toISOString();
     const trimmed = rawCode.trim();
 
-    // 1. Check 6-digit TOTP code first (with anti-replay step tracking)
+    // 1. Check 6-digit TOTP code first (with anti-replay step tracking + lazy key re-encryption)
     const normalizedTotp = normalizeTotpInput(trimmed);
     if (/^\d{6}$/.test(normalizedTotp)) {
-      const secret = decryptTotpSecret(
+      const { secret, rotatedFromPrevious } = decryptTotpSecretWithFallback(
         record.encryptedSecret,
         user.uid,
-        this.config.twoFactorEncryptionKey
+        this.config.twoFactorEncryptionKey,
+        this.config.twoFactorPreviousEncryptionKey
       );
       const totpCheck = verifyTotpCode(secret, normalizedTotp, {
         timestampMs: nowMs,
@@ -560,8 +592,16 @@ export class TwoFactorService {
 
       if (totpCheck.valid && totpCheck.matchedStep !== null) {
         this.clearUserRateLimit(user.uid);
+        const nextEncryptedSecret = rotatedFromPrevious
+          ? encryptTotpSecret(
+              secret,
+              user.uid,
+              this.config.twoFactorEncryptionKey
+            )
+          : record.encryptedSecret;
         const saved = await this.storage.saveTwoFactorRecord({
           ...record,
+          encryptedSecret: nextEncryptedSecret,
           lastUsedTotpStep: totpCheck.matchedStep,
           updatedAt: nowIso
         });
@@ -576,18 +616,39 @@ export class TwoFactorService {
       }
     }
 
-    // 2. Check one-time Recovery Codes (mark matched code as used atomically)
+    // 2. Check one-time Recovery Codes (mark matched code as used atomically + opportunistically re-encrypt legacy secret)
     const matchedIndex = record.recoveryCodes.findIndex((entry) =>
       verifyRecoveryCodeAgainstRecord(trimmed, entry)
     );
 
     if (matchedIndex !== -1) {
       this.clearUserRateLimit(user.uid);
+      let nextEncryptedSecret = record.encryptedSecret;
+      if (this.config.twoFactorPreviousEncryptionKey && record.encryptedSecret) {
+        try {
+          const { secret, rotatedFromPrevious } = decryptTotpSecretWithFallback(
+            record.encryptedSecret,
+            user.uid,
+            this.config.twoFactorEncryptionKey,
+            this.config.twoFactorPreviousEncryptionKey
+          );
+          if (rotatedFromPrevious) {
+            nextEncryptedSecret = encryptTotpSecret(
+              secret,
+              user.uid,
+              this.config.twoFactorEncryptionKey
+            );
+          }
+        } catch {
+          // Do not block valid recovery code login if secret re-encryption is unavailable
+        }
+      }
       const nextRecoveryCodes = record.recoveryCodes.map((entry, idx) =>
         idx === matchedIndex ? { ...entry, usedAt: nowIso } : entry
       );
       const saved = await this.storage.saveTwoFactorRecord({
         ...record,
+        encryptedSecret: nextEncryptedSecret,
         recoveryCodes: nextRecoveryCodes,
         updatedAt: nowIso
       });
